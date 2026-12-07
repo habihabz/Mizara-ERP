@@ -1,0 +1,213 @@
+﻿@import 'ag-grid-community/styles/ag-grid.css';
+@import 'ag-grid-community/styles/ag-theme-quartz.css';
+@import '~@angular/material/prebuilt-themes/indigo-pink.css';
+@import 'sweetalert2/dist/sweetalert2.min.css';
+
+.select2-container {
+  width: 100% !important;
+  padding: 0;
+}
+
+.parent-container {
+  width: auto;
+  /* Make sure it's not too wide */
+  overflow: hidden;
+  /* Prevent the dropdown from causing horizontal scroll */
+}
+
+table.jambo_table thead {
+  background: #1ABB9C !important;
+  color: #ECF0F1;
+}
+
+
+.modal-xl {
+  max-width: 1600px !important;
+}
+
+/*.main-wrapper{
+  width: 100%;
+  overflow-x: auto;
+  padding: 0 30px;
+  box-sizing: border-box;
+}
+
+.responsive-table{
+  display: inline-block;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+
+.responsive-table > table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.responsive-table > table td, th {
+  padding: 8px;
+  font-family: Arial;
+  font-size: 16px;
+}*/
+
+/* Core Data Grid CSS */
+/* Quartz Theme Specific CSS */
+
+.ag-theme-acmecorp {
+  --ag-borders: none;
+  --ag-header-foreground-color: white;
+  --ag-header-background-color: #3bb89f;
+  --ag-grid-size: 10px;
+  --ag-font-size: 12px;
+  --ag-font-family: "Helvetica Neue", Roboto, Arial, "Droid Sans", sans-serif;
+  --ag-range-selection-border-color: #fff;
+  --ag-border-radius: 0px;
+  --ag-wrapper-border-radius: 0px;
+}
+
+.select2-container--default .select2-results__options {
+  overflow-y: auto !important;
+  /* Ensures the dropdown itself scrolls if needed */
+}
+
+.cdk-overlay-container {
+  z-index: 100000 !important;
+}
+
+.mat-mdc-snack-bar-container {
+  &.success-snackbar {
+    --mdc-snackbar-container-color: #3bb89f;
+    --mat-mdc-snack-bar-button-color: #fff;
+    --mdc-snackbar-supporting-text-color: #fff;
+  }
+
+  &.danger-snackbar {
+    --mdc-snackbar-container-color: #dc3545;
+    --mat-mdc-snack-bar-button-color: #fff;
+    --mdc-snackbar-supporting-text-color: #fff;
+  }
+
+  &.warning-snackbar {
+    --mdc-snackbar-container-color: #ffc107;
+    --mat-mdc-snack-bar-button-color: #000;
+    --mdc-snackbar-supporting-text-color: #000;
+  }
+}
+
+.ag-root .ag-cell ::selection {
+  color: blue;
+  /* Text color */
+  text-shadow: 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+
+.row-returned {
+  background-color: lightcoral;
+  /* Or any color you prefer */
+}
+
+
+/* Custom styles to adjust the logo size for different screen widths */
+.logo-responsive {
+  height: auto;
+  max-width: 170px;
+  /* Maintains aspect ratio */
+}
+
+@media (max-width: 768px) {
+  .logo-responsive {
+    width: 50%;
+    /* Smaller logo on smaller screens */
+  }
+}
+
+@media (max-width: 576px) {
+  .logo-responsive {
+    width: 40%;
+    /* Even smaller logo on extra small screens */
+  }
+}
+
+
+.example-form mat-slide-toggle {
+  margin: 8px 0;
+  display: block;
+  outline: none;
+  border: none;
+  box-shadow: none;
+  transform: scale(1.5);
+  /* Increase the size of the toggle */
+  font-size: 1.2rem;
+  /* Increase the size of the label */
+  margin: 8px 0;
+}
+
+.toggle-text {
+  margin-bottom: 8px;
+  /* Add space between the text and the toggle */
+  font-size: 1.1rem;
+  /* Adjust the font size if needed */
+}
+
+/* Ensure the container for the start and end dates has enough space */
+.mat-calendar-range-bottom {
+  white-space: nowrap;
+  /* Prevents text from wrapping */
+  display: flex;
+  justify-content: space-between;
+  /* Aligns the start and end dates */
+  padding: 0 10px;
+  /* Adds padding to avoid overflow */
+}
+
+.mat-calendar-range-label {
+  font-size: 0.9rem;
+  /* Adjust the font size if needed */
+  overflow: hidden;
+  /* Hides overflowed text */
+  text-overflow: ellipsis;
+  /* Adds ellipsis for long text */
+}
+
+.main_container {
+  background-color: #2A3F54;
+}
+
+
+
+
+.ag-center-aligned-cell {
+  text-align: center !important;
+  justify-content: center !important;
+  align-items: center !important;
+  display: flex;
+}
+
+.ag-header-cell-label {
+  text-align: center !important;
+  justify-content: center !important;
+  align-items: center !important;
+  display: flex;
+}
+
+.ag-cell-value {
+  text-align: center !important;
+  justify-content: center !important;
+  align-items: center !important;
+  display: flex;
+}
+
+.btn-outline-default {
+  color: #6c757d;
+  border-color: #6c757d;
+  background-color: transparent;
+}
+
+.btn-outline-default:hover,
+.btn-outline-default:focus,
+.btn-outline-default:active {
+  color: #fff !important;
+  background-color: #6c757d !important;
+  border-color: #6c757d !important;
+}.swal2-checkbox { display: none !important; }
+
+

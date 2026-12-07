@@ -1,0 +1,217 @@
+<div class="right_col" role="main" style="min-height: 100vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Monthly SKU Sales Variance Report</li>
+        </ol>
+    </nav>
+    <div class="row align-items-end mb-3">
+        <div class="col-md-2">
+            <div class="form-group mb-0">
+                <label for="rp_country_code">Country</label>
+                <select appSelect2 id="rp_country_code" class="form-control" [(ngModel)]="reportParms.rp_country_code"
+                    name="rp_country_code" (selectionChanged)="onCountryChange($event)">
+                    <option value="All">All</option>
+                    <option *ngFor="let c of countrycodes" [value]="c.cc_noon_code">
+                        {{ c.cc_noon_code }} - {{ c.cc_name }}
+                    </option>
+                </select>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="form-group mb-0">
+                <label for="fromMonth">From Month</label>
+                <input type="month" class="form-control" id="fromMonth" [(ngModel)]="fromMonth" name="fromMonth"
+                    (change)="onMonthChange()">
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="form-group mb-0">
+                <label for="toMonth">To Month</label>
+                <input type="month" class="form-control" id="toMonth" [(ngModel)]="toMonth" name="toMonth"
+                    (change)="onMonthChange()">
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="form-group mb-0">
+                <label class="d-block" style="visibility: hidden;">Specs</label>
+                <div class="form-check pt-1">
+                    <input class="form-check-input" type="checkbox" id="includeSpecs" [(ngModel)]="includeSpecs"
+                        (change)="onSpecsToggle()">
+                    <label class="form-check-label fw-bold text-secondary" for="includeSpecs" style="margin-left: 5px;">
+                        Include Specs
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-1">
+            <div class="form-group mb-0">
+                <button class="btn btn-primary" (click)="getMonthlySkuSalesVarianceReport()">
+                    <i class="fa fa-search"></i> Search
+                </button>
+            </div>
+        </div>
+        <div class="col-md-3 text-end">
+            <div class="form-group mb-0">
+                <div class="btn-group shadow-sm" role="group" aria-label="View Mode">
+                    <button type="button" class="btn"
+                        [ngClass]="activeView === 'tabular' ? 'btn-primary' : 'btn-outline-secondary'"
+                        (click)="setView('tabular')">
+                        <i class="fa fa-table me-1" style="margin-right: 4px;"></i> Tabular
+                    </button>
+                    <button type="button" class="btn"
+                        [ngClass]="activeView === 'graph' ? 'btn-primary' : 'btn-outline-secondary'"
+                        (click)="setView('graph')">
+                        <i class="fa fa-bar-chart me-1" style="margin-right: 4px;"></i> Graph
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <hr />
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+
+            <!-- Tabular View -->
+            <div [style.display]="activeView === 'tabular' ? 'block' : 'none'">
+                <div class="row mb-2">
+                    <div class="col-md-12">
+                        <button type="button" class="btn btn-outline-secondary pull-right" (click)="onExport()"
+                            [disabled]="reportdata.length === 0">
+                            <i class="fa fa-file-excel-o" aria-hidden="true" style="margin-right: 4px;"></i> Export to
+                            Excel
+                        </button>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-12">
+                        <ag-grid-angular #varianceGrid class="ag-theme-quartz ag-theme-acmecorp"
+                            style="height: 100%; width: 100%;" [rowData]="reportdata" [columnDefs]="colDefs"
+                            [defaultColDef]="defaultColDef" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                            [components]="frameworkComponents" [pagination]="true"
+                            [paginationPageSize]="paginationPageSize15" (filterChanged)="onFilterChanged()"
+                            [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                            (gridReady)="onGridReady($event)">
+                        </ag-grid-angular>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Graph View -->
+            <div [style.display]="activeView === 'graph' ? 'block' : 'none'">
+                <!-- Summary KPI Cards -->
+                <div class="row mb-3">
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="card kpi-card shadow-sm p-3">
+                            <span class="text-muted kpi-title">Active SKUs</span>
+                            <div class="kpi-value text-primary mt-1">
+                                {{ reportdata.length | number }} <small class="text-muted"
+                                    style="font-size: 13px;">SKUs</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="card kpi-card shadow-sm p-3">
+                            <span class="text-muted kpi-title">Months In Range</span>
+                            <div class="kpi-value text-secondary mt-1">
+                                {{ monthCols.length }} <small class="text-muted" style="font-size: 13px;">months</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="card kpi-card shadow-sm p-3">
+                            <span class="text-muted kpi-title">Latest Month Daily Avg ({{ getMonthLabel(lastMonth)
+                                }})</span>
+                            <div class="kpi-value text-info mt-1">
+                                {{ latestMonthTotal | number:'1.2-2' }} <small class="text-muted"
+                                    style="font-size: 13px;">units/day</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3 col-sm-6 mb-2">
+                        <div class="card kpi-card shadow-sm p-3">
+                            <span class="text-muted kpi-title">Peak Month Daily Avg</span>
+                            <div class="kpi-value text-success mt-1">
+                                {{ highestMonthTotal | number:'1.2-2' }} <small class="text-muted"
+                                    style="font-size: 13px;">({{ highestMonthLabel }})</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Graph Options Toolbar -->
+                <div class="graph-toolbar">
+                    <div class="graph-toolbar-group">
+                        <span class="graph-toolbar-label"><i class="fa fa-sliders" style="margin-right: 4px;"></i> Chart
+                            Type:</span>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn"
+                                [ngClass]="activeGraphType === 'bar-compare' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="setGraphType('bar-compare')">
+                                <i class="fa fa-bar-chart" style="margin-right: 4px;"></i> Monthly Comparison (Bar)
+                            </button>
+                            <button type="button" class="btn"
+                                [ngClass]="activeGraphType === 'line-trend' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="setGraphType('line-trend')">
+                                <i class="fa fa-line-chart" style="margin-right: 4px;"></i> Monthly Trend (Line)
+                            </button>
+                            <button type="button" class="btn"
+                                [ngClass]="activeGraphType === 'pie-sku' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="setGraphType('pie-sku')">
+                                <i class="fa fa-pie-chart" style="margin-right: 4px;"></i> SKU Share (Pie)
+                            </button>
+                            <button type="button" class="btn"
+                                [ngClass]="activeGraphType === 'doughnut-make' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="setGraphType('doughnut-make')">
+                                <i class="fa fa-circle-o-notch" style="margin-right: 4px;"></i> Make Share
+                            </button>
+                            <button type="button" class="btn"
+                                [ngClass]="activeGraphType === 'doughnut-model' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="setGraphType('doughnut-model')">
+                                <i class="fa fa-laptop" style="margin-right: 4px;"></i> Model Share
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="graph-toolbar-right">
+                        <div class="graph-display-group">
+                            <span class="graph-display-label">Display:</span>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn"
+                                    [ngClass]="graphLimit === 10 ? 'btn-dark' : 'btn-outline-secondary'"
+                                    (click)="setGraphLimit(10)">Top 10</button>
+                                <button type="button" class="btn"
+                                    [ngClass]="graphLimit === 20 ? 'btn-dark' : 'btn-outline-secondary'"
+                                    (click)="setGraphLimit(20)">Top 20</button>
+                                <button type="button" class="btn"
+                                    [ngClass]="graphLimit === 50 ? 'btn-dark' : 'btn-outline-secondary'"
+                                    (click)="setGraphLimit(50)">Top 50</button>
+                                <button type="button" class="btn"
+                                    [ngClass]="graphLimit === 0 ? 'btn-dark' : 'btn-outline-secondary'"
+                                    (click)="setGraphLimit(0)">All</button>
+                            </div>
+                        </div>
+
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-save-chart"
+                            (click)="downloadChart()" title="Download Chart Image">
+                            <i class="fa fa-download" style="margin-right: 4px;"></i> Save Chart
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Chart Canvas Container -->
+                <div class="chart-card shadow-sm p-3">
+                    <div *ngIf="reportdata.length === 0" class="text-center py-5 text-muted">
+                        <i class="fa fa-info-circle fa-2x mb-2"></i>
+                        <p>Please select From Month and To Month and click Search to view charts.</p>
+                    </div>
+                    <div [style.display]="reportdata.length > 0 ? 'block' : 'none'"
+                        style="height: 480px; width: 100%; position: relative;">
+                        <canvas id="varianceMainChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>

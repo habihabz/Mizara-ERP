@@ -1,0 +1,58 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Country Code</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="createCountryCode()"><i class="fa fa-plus"></i> Create</button>
+            <div class="clearfix"></div>
+        </div>
+        <div class="x_content" style="display: block;">
+            <div *ngIf="countrycodes.length === 0">
+                &nbsp;No CountryCodes found.
+                <br />
+            </div>
+            <ag-grid-angular #countrycodeGrid class="ag-theme-quartz ag-theme-acmecorp"
+                style="height: 100%; width: 100%;" [rowData]="countrycodes" [columnDefs]="colDefs"
+                [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                [paginationPageSizeSelector]="paginationPageSizeSelector15" (gridReady)="onGridReady($event)">
+            </ag-grid-angular>
+        </div>
+    </div>
+</div>
+
+<!-- modal.component.html -->
+
+<div class="modal fade" id="countrycodeFormModal" role="dialog" aria-labelledby="countrycodeFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="countrycodeFormModalLabel">{{ countrycode.cc_id ? 'Update CountryCode' :
+                    'Create CountryCode' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #countrycodeForm="ngForm">
+                    <div class="form-group">
+                        <label for="cc_name">Country Name</label>
+                        <input type="text" id="cc_name" class="form-control" [(ngModel)]="countrycode.cc_name"
+                            name="cc_name" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="cc_code">Country Code</label>
+                        <input type="text" id="cc_code" class="form-control" [(ngModel)]="countrycode.cc_code"
+                            name="cc_code" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateCountryCode()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

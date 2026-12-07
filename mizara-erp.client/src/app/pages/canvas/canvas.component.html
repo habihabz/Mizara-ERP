@@ -1,0 +1,23 @@
+<canvas *ngIf="config?.view !== 'table'" #canvas [width]="config?.width || 900" [height]="config?.height || 700"
+    (mousemove)="onMouseMove($event)" (mouseleave)="onMouseLeave()">
+</canvas>
+<div class="table-responsive">
+
+    <table #table *ngIf="config?.view === 'table'" class="table table-sm ai-table text-nowrap" [id]="'table_' + id">
+        <thead>
+            <tr>
+                <th *ngFor="let col of config.table.columns">
+                    {{ col.header }}
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr *ngFor="let row of config.table.data">
+                <td *ngFor="let col of config.table.columns">
+                    {{ row[col.field] }}
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+</div>

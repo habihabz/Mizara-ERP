@@ -1,0 +1,15 @@
+.constants-table thead th {
+  background-color: #1ABB9C;
+  color: #ffffff;
+  font-weight: 600;
+  border-color: #16a085;
+  vertical-align: middle;
+}
+
+.constant-key {
+  background-color: #f4f6f9;
+  color: #2c3e50;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+}

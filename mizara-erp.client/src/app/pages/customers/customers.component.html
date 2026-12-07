@@ -1,0 +1,118 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Customers</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="createCustomer()"><i class="fa fa-plus"></i> Create</button>
+            <div class="clearfix"></div>
+        </div>
+        <div class="x_content" style="display: block;">
+            <div *ngIf="customers.length === 0">
+                &nbsp;No Customers found.
+                <br />
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <button type="button" class="btn btn-outline-secondary pull-right" (click)="onExport()"><i
+                            class="fa fa-file-excel-o" aria-hidden="true"></i> Export to Excel</button>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #customerGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="customers" [columnDefs]="colDefs"
+                        [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        (modelUpdated)="onGridModelUpdated($event)" (gridReady)="onGridReady($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- modal.component.html -->
+
+<div class="modal fade" id="customerFormModal" role="dialog" aria-labelledby="customerFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-md" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="customerFormModalLabel">{{ customer.c_id ? 'Update Customer' :
+                    'CreateCustomer' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #customerForm="ngForm">
+                    <div class="form-group">
+                        <label for="c_name">Name</label>
+                        <input type="text" id="c_name" class="form-control" [(ngModel)]="customer.c_name" name="c_name"
+                            required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="c_type">Customer Type</label>
+                        <select appSelect2 id="c_type" class="form-control" [(ngModel)]="customer.c_type" name="c_type"
+                            required (selectionChanged)="onCustomerTypeChange($event);">
+                            <option [value]="0">Select a Customer Type</option>
+                            <option *ngFor="let ct of customerTypes" [value]="ct.md_id">{{ ct.md_name }}</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="c_country_code">Country Code</label>
+                                <select appSelect2 id="c_country_code" class="form-control" name="c_country_code"
+                                    required (selectionChanged)="OnCountryCodeChange($event);">
+                                    <option [value]="0">Select Customer Code</option>
+                                    <option *ngFor="let cc of countrycodes" [value]="cc.cc_code">{{ cc.cc_name+' '+cc.cc_code }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="c_phone">Phone</label>
+                                <input type="text" id="c_phone" class="form-control" [(ngModel)]="customer.c_phone"
+                                    name="c_phone" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="c_w_country_code">Country Code</label>
+                                <select appSelect2 id="c_w_country_code" class="form-control" name="c_w_country_code"
+                                    required (selectionChanged)="OnWhatsappCountryCodeChange($event);">
+                                    <option [value]="0">Select Customer Code</option>
+                                    <option *ngFor="let cc of countrycodes" [value]="cc.cc_code">{{ cc.cc_name+' '+cc.cc_code }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="c_whatsapp">Whatsapp No</label>
+                                <input type="text" id="c_whatsapp" class="form-control"
+                                    [(ngModel)]="customer.c_whatsapp" name="c_whatsapp" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="c_email">Email</label>
+                        <input type="email" id="c_email" class="form-control" [(ngModel)]="customer.c_email"
+                            name="c_email" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateCustomer()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

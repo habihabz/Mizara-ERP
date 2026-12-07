@@ -1,0 +1,114 @@
+<div class="top_nav">
+  <div class="nav_menu">
+    <div class="nav toggle" >
+      <a id="menu_toggle" (click)="toggleClicked()"><i class="fa fa-bars"></i></a>
+    </div>
+    <nav class="nav navbar-nav">
+      <ul class=" navbar-right">
+        <li class="nav-item dropdown open" style="padding-left: 15px;">
+          <a href="javascript:;" class="user-profile dropdown-toggle" aria-haspopup="true" id="navbarDropdown" data-toggle="dropdown" aria-expanded="false">
+            <!--<img src="/public/images/img.jpg" alt="">-->
+            {{ this.currentUser.u_name }}
+          </a>
+          <div class="dropdown-menu dropdown-usermenu pull-right" aria-labelledby="navbarDropdown">
+            <a class="dropdown-item" href="javascript:;" (click)="openMyPasswordModal()">Change Password</a>
+            <!-- <a class="dropdown-item" href="javascript:;">
+              <span class="badge bg-red pull-right">50%</span>
+              <span>Settings</span>
+            </a>
+             -->
+            <a class="dropdown-item" href="logout"><i class="fa fa-sign-out pull-right"></i> Log Out</a>
+          </div>
+        </li>
+
+       <!-- <li role="presentation" class="nav-item dropdown open">
+          <a href="javascript:;" class="dropdown-toggle info-number" id="navbarDropdown1" data-toggle="dropdown" aria-expanded="false">
+            <i class="fa fa-envelope-o"></i>
+            <span class="badge bg-green">6</span>
+          </a>
+          <ul class="dropdown-menu list-unstyled msg_list" role="menu" aria-labelledby="navbarDropdown1">
+            <li class="nav-item">
+              <a class="dropdown-item">
+                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
+                <span>
+                  <span>John Smith</span>
+                  <span class="time">3 mins ago</span>
+                </span>
+                <span class="message">
+                  Film festivals used to be do-or-die moments for movie makers. They were where...
+                </span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="dropdown-item">
+                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
+                <span>
+                  <span>John Smith</span>
+                  <span class="time">3 mins ago</span>
+                </span>
+                <span class="message">
+                  Film festivals used to be do-or-die moments for movie makers. They were where...
+                </span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="dropdown-item">
+                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
+                <span>
+                  <span>John Smith</span>
+                  <span class="time">3 mins ago</span>
+                </span>
+                <span class="message">
+                  Film festivals used to be do-or-die moments for movie makers. They were where...
+                </span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a class="dropdown-item">
+                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
+                <span>
+                  <span>John Smith</span>
+                  <span class="time">3 mins ago</span>
+                </span>
+                <span class="message">
+                  Film festivals used to be do-or-die moments for movie makers. They were where...
+                </span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <div class="text-center">
+                <a class="dropdown-item">
+                  <strong>See All Alerts</strong>
+                  <i class="fa fa-angle-right"></i>
+                </a>
+              </div>
+            </li>
+          </ul>
+        </li>
+      -->
+      </ul>
+    </nav>
+  </div>
+</div>
+<div class="modal fade" id="mypasswordResetModal"  role="dialog" aria-labelledby="userFormModalLabel" aria-hidden="true" #userFormModal>
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h4 class="modal-title" id="userFormModalLabel">Update Login Password</h4>
+      </div>
+      <div class="modal-body">
+        <form  #userForm="ngForm">
+          <div class="form-group" >
+            <label for="newpassword">New Password</label>
+            <input type="text" id="newpassword" class="form-control" [(ngModel)]="this.newpassword" name="newpassword" required placeholder="Enter New Password" >
+          </div>
+          
+        </form>
+      </div>
+      <div class="modal-footer d-flex justify-content-end">
+          <button type="submit" class="btn btn-primary" (click)="updateUserPassword()">Save</button>
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

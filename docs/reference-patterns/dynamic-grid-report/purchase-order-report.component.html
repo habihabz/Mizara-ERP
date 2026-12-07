@@ -1,0 +1,88 @@
+<div class="right_col" role="main" style="min-height: 100vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a routerLink="/dashboard">Home</a></li>
+            <li class="breadcrumb-item">Reports</li>
+            <li class="breadcrumb-item active" aria-current="page">Purchase Order Report</li>
+        </ol>
+    </nav>
+
+    <div class="row align-items-end mb-3">
+        <div class="col-md-2">
+            <div class="form-group mb-0">
+                <div class="toggle-text mb-1">
+                    {{ onlyPending ? 'Showing Pending Only' : 'Showing All Orders' }}
+                </div>
+                <mat-slide-toggle [(ngModel)]="onlyPending" (change)="onPendingToggle()"></mat-slide-toggle>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="form-group mb-0">
+                <label for="fltr_po_supplier">Supplier</label>
+                <select appSelect2 id="fltr_po_supplier" class="form-control" name="fltr_po_supplier"
+                    (selectionChanged)="onSupplierChange($event)">
+                    <option value="0">All</option>
+                    <option *ngFor="let supplier of suppliers" [value]="supplier.s_id">{{ supplier.s_name }}</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="col-md-4" *ngIf="!onlyPending">
+            <form [formGroup]="dateRangeForm">
+                <mat-form-field class="w-100 mb-0">
+                    <mat-label>Enter a date range</mat-label>
+                    <mat-date-range-input [rangePicker]="rangePicker">
+                        <input matStartDate formControlName="start" />
+                        <input matEndDate formControlName="end" />
+                    </mat-date-range-input>
+                    <mat-datepicker-toggle matIconSuffix [for]="rangePicker"></mat-datepicker-toggle>
+                    <mat-date-range-picker #rangePicker>
+                        <mat-date-range-picker-actions>
+                            <button mat-button matDateRangePickerCancel>Cancel</button>
+                            <button mat-raised-button matDateRangePickerApply>Apply</button>
+                        </mat-date-range-picker-actions>
+                    </mat-date-range-picker>
+                </mat-form-field>
+            </form>
+        </div>
+
+        <div class="col-md-3">
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary" (click)="getPurchaseOrderReport()">
+                    <i class="fa fa-search" aria-hidden="true"></i> Search
+                </button>
+                <button type="button" class="btn btn-outline-secondary" (click)="clearFilter()">
+                    <i class="fa fa-eraser" aria-hidden="true"></i> Clear Filter
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <hr />
+
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2">
+                <div class="col-md-12">
+                    <button type="button" class="btn btn-outline-secondary pull-right" (click)="onExport()"
+                        [disabled]="reportdata.length === 0">
+                        <i class="fa fa-file-excel-o" aria-hidden="true"></i> Export to Excel
+                    </button>
+                </div>
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #purchaseOrderReportGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="reportdata" [columnDefs]="colDefs"
+                        [defaultColDef]="defaultColDef" [enableCellTextSelection]="true" [suppressFieldDotNotation]="true" [domLayout]="domLayout"
+                        [components]="frameworkComponents" [pagination]="pagination"
+                        [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyleScheduled"
+                        [paginationPageSize]="paginationPageSize15" (filterChanged)="onFilterChanged()"
+                        [paginationPageSizeSelector]="paginationPageSizeSelector15" (gridReady)="onGridReady($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

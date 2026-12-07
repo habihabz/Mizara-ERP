@@ -1,0 +1,232 @@
+.chat-wrapper {
+  display: flex;
+  flex-direction: column;
+  height: 88vh;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+}
+
+
+
+/* CHAT BUBBLES */
+.chat-bubble {
+  max-width: 100%;
+  padding: 12px;
+  margin-bottom: 15px;
+  border-radius: 12px;
+  word-wrap: break-word;
+}
+
+.ai-bubble {
+  background: #ffffff;
+  border: 1px solid #e0e0e0;
+  margin-right: auto;
+}
+
+.user-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* card bubble */
+.user-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 75%;
+  background: #a09e9e;
+  color: #ffffff;
+  padding: 12px 14px;
+  border-radius: 14px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+/* text */
+.user-text {
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+/* icon button */
+.icon-btn {
+  border: none;
+  background: rgba(0, 0, 0, 0.1);
+  color: #5a5757;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.icon-btn:hover {
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.bubble-header {
+  font-weight: 600;
+  color: #0c63e4;
+  margin-bottom: 8px;
+}
+
+.bubble-body {
+  font-size: 14px;
+}
+
+.user-text {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* INPUT BAR */
+.chat-input-wrapper {
+  display: flex;
+  padding: 12px;
+  border-top: 1px solid #ddd;
+  background: white;
+}
+
+.input-area {
+  flex-grow: 1;
+  margin-right: 10px;
+}
+
+.chat-textarea {
+  width: 100%;
+  padding: 10px;
+  min-height: 40px;
+  max-height: 200px;
+  border-radius: 8px;
+  border: 1px solid #ccc;
+  resize: none;
+  font-size: 14px;
+  background: #fefefe;
+}
+
+.chat-send-btn {
+  padding: 0 18px;
+  border: none;
+  border-radius: 8px;
+  background: #0d6efd;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.chat-clear-btn {
+  padding: 0 18px;
+  border: none;
+  border-radius: 8px;
+  background: #4a4d52;
+  color: white;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.chat-send-btn:hover {
+  background: #0b5ed7;
+}
+
+/* MOBILE FIXES */
+@media (max-width: 576px) {
+  .chat-bubble {
+    max-width: 90%;
+  }
+}
+
+.sql-block {
+  margin-top: 10px;
+  background: #f8f9fa;
+  border-left: 4px solid #0d6efd;
+  padding: 10px;
+  border-radius: 6px;
+}
+
+.sql-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: #0d6efd;
+}
+
+.sql-code {
+  white-space: pre-wrap;
+  font-size: 13px;
+  margin: 0;
+  padding: 0;
+  font-family: "Consolas", monospace;
+}
+
+.sql-code {
+  max-height: 700px;
+  overflow-y: auto;
+  background: #0f172a;
+  color: #e5e7eb;
+  padding: 12px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.ai-table-wrapper {
+  max-height: 400px;
+  /* adjust as needed */
+  overflow: auto;
+  border-radius: 6px;
+}
+
+/* Sticky header support */
+.ai-table-wrapper thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.ai-table-wrapper {
+  max-height: 450px;
+  overflow: auto;
+  white-space: nowrap;
+}
+
+
+.saved-prompt-card {
+  position: sticky;
+  top: 10px;
+  height: calc(93vh );
+  background: #ffffff;
+  border: 1px solid #ddd;
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+  display: flex;
+  flex-direction: column;
+}
+
+.saved-header {
+  padding: 10px 14px;
+  font-weight: 600;
+  border-bottom: 1px solid #eee;
+  background: #f8f9fa;
+  border-radius: 12px 12px 0 0;
+}
+
+.saved-body {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+
+.chat-container {
+  flex-grow: 1;
+  padding: 15px;
+  background: #ffffff;              /* same as saved prompt */
+  border-radius: 5px;              /* card feel */
+  box-shadow: inset 0 2px 8px rgba(0,0,0,0.05);
+  border: 1px solid #ddd;
+  overflow-y: auto;
+}
+

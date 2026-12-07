@@ -1,0 +1,476 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Sales Orders</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="openCreateFormModal()"><i class="fa fa-plus"></i> Create</button>
+            <button class="btn btn-secondary pull-right" (click)="navigateTo('customers')"><i class="fa fa-plus"></i>
+                Customer Master</button>
+            <div class="clearfix"></div>
+        </div>
+        <div class="row">
+            <div class="col-2">
+                <div class="form-group mt-2">
+                    <div class="toggle-text">
+                        {{ this.salesOrderParms.onlyPending ? 'Showing Pending Items' : 'Showing All Items' }}
+                    </div>
+                    <mat-slide-toggle [(ngModel)]="this.salesOrderParms.onlyPending"></mat-slide-toggle>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="form-group">
+                    <label for="fltr_customer">Customer</label>
+                    <select appSelect2 #fltr_customer id="fltr_supplier" class="form-control"
+                        [(ngModel)]="fltr_customer" name="fltr_supplier" required
+                        (selectionChanged)="OnCustomerParmChange($event);">
+                        <option [value]="0">Select Customer</option>
+                        <option *ngFor="let customer of customers" [value]="customer.c_id">{{ customer.c_name }}
+                        </option>
+                    </select>
+                </div>
+            </div>
+            <div class="col-md-3" *ngIf="!this.salesOrderParms.onlyPending">
+                <form [formGroup]="dateRangeForm">
+                    <mat-form-field class="example-form-field w-100">
+                        <mat-label for="srp_date_range">Enter a date range</mat-label>
+                        <mat-date-range-input [rangePicker]="rangePicker">
+                            <input matStartDate formControlName="start" />
+                            <input matEndDate formControlName="end" />
+                        </mat-date-range-input>
+                        <mat-hint>MM/DD/YYYY – MM/DD/YYYY</mat-hint>
+                        <mat-datepicker-toggle matIconSuffix [for]="rangePicker"></mat-datepicker-toggle>
+                        <mat-date-range-picker #rangePicker>
+                            <mat-date-range-picker-actions>
+                                <button mat-button matDateRangePickerCancel>Cancel</button>
+                                <button mat-raised-button matDateRangePickerApply>Apply</button>
+                            </mat-date-range-picker-actions>
+                        </mat-date-range-picker>
+                    </mat-form-field>
+                </form>
+            </div>
+            <div class="col-md-2">
+                <div class="form-group">
+                    <label for="fltr_invoice_no">Invoice No</label>
+                    <input type="text" id="fltr_invoice_no" class="form-control" name="fltr_invoice_no"
+                        [(ngModel)]="fltr_invoice_no" />
+                </div>
+            </div>
+            <div class="col-md-2">
+                <div class="form-group my-3">
+                    <button type="button" class="btn btn-primary p-2" (click)="getSalesOrders()"><i class="fa fa-search"
+                            aria-hidden="true"></i> Search</button>
+                    <button type="button" class="btn btn-danger p-2 pull-right" *ngIf="selectedCount > 0"
+                        (click)="onDeleteSelected()"><i class="fa fa-trash"></i> Delete ({{selectedCount}})</button>
+                </div>
+            </div>
+        </div>
+        <hr />
+        <div class="row">
+            <div class="col-12">
+                <ag-grid-angular #salesOrdersGrid class="ag-theme-quartz ag-theme-acmecorp"
+                    style="height: 100%; width: 100%;" [rowData]="salesOrders" [columnDefs]="colDefs"
+                    [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                    [enableCellTextSelection]="true" [paginationPageSize]="paginationPageSize10" [domLayout]="domLayout"
+                    [paginationPageSizeSelector]="paginationPageSizeSelector10" [rowSelection]="rowSelection"
+                    (selectionChanged)="onSelectionChanged($event)" (gridReady)="onGridReady($event)">
+                </ag-grid-angular>
+            </div>
+        </div>
+
+    </div>
+</div>
+<div class="modal fade" id="salesOrderFormModal" role="dialog" aria-labelledby="salesOrderFormModalLabel"
+    aria-hidden="true" #salesOrderFormModal>
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="salesOrderFormModalLabel">
+                    {{ salesOrder.so_id ? 'Update Sales Order' : 'Create Sales Order' }}
+                </h5>
+            </div>
+            <div class="modal-body">
+                <form #form="ngForm">
+                    <div class="row">
+                        <div class="col-4">
+                            <div class="form-group">
+                                <label for="so_customer">Customer</label>
+                                <select appSelect2 id="so_customer" class="form-control mt-2"
+                                    [(ngModel)]="salesOrder.so_customer" name="so_customer" required
+                                    (selectionChanged)="OnCustomerChange($event);">
+                                    <option [value]="0">Select Customer</option>
+                                    <option *ngFor="let customer of customers" [value]="customer.c_id">
+                                        {{ customer.c_name }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="form-group">
+
+                                <mat-form-field class="w-100" appearance="fill">
+                                    <mat-label>Invoice Date</mat-label>
+
+                                    <input #invoiceDateInput matInput [matDatepicker]="picker"
+                                        (dateChange)="onInvoiceDateChange($event.value)" placeholder="MM/DD/YYYY" />
+
+                                    <mat-datepicker-toggle matSuffix [for]="picker"></mat-datepicker-toggle>
+                                    <mat-datepicker #picker></mat-datepicker>
+                                </mat-form-field>
+
+                            </div>
+                        </div>
+
+                        <div class="col-4">
+                            <div class="form-group mt-2">
+                                <label for="tax">Tax Type</label>
+                                <br>
+                                <div class="form-check form-check-inline mt-2" id="tax">
+                                    <input type="radio" class="form-check-input" id="inclusiveTax" name="soTaxType"
+                                        [(ngModel)]="salesOrder.so_vat_amt_type" [value]="'Inclusive'"
+                                        (change)="onSoTaxTypeChange()">
+                                    <label class="form-check-label" for="inclusiveTax">Inclusive</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" id="exclusiveTax" name="soTaxType"
+                                        [(ngModel)]="salesOrder.so_vat_amt_type" [value]="'Exclusive'"
+                                        (change)="onSoTaxTypeChange()">
+                                    <label class="form-check-label" for="exclusiveTax">Exclusive</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input type="radio" class="form-check-input" id="ExportTax" name="soTaxType"
+                                        [(ngModel)]="salesOrder.so_vat_amt_type" [value]="'Export'"
+                                        (change)="onSoTaxTypeChange()">
+                                    <label class="form-check-label" for="exportTax">Export</label>
+                                </div>
+                            </div>
+                        </div>
+
+
+                    </div>
+                    <div class="row">
+                        <div class="col-12">
+                            <mat-tab-group>
+                                <mat-tab label="Manual">
+                                    <br />
+                                    <div class="container-fluid">
+                                        <div class="row">
+                                            <div class="col-md-3">
+                                                <div class="form-group">
+                                                    <label for="serialNo">Serial Number</label>
+                                                    <input type="text" id="serialNo" class="form-control"
+                                                        name="serialNo" required
+                                                        [(ngModel)]="this.salesOrderDetail.sd_serial_no"
+                                                        placeholder="Scan Serial No" #serialNoInput
+                                                        [readonly]="editingSerialNo != ''" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="row">
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_sales_category">Sales Category</label>
+                                                    <select appSelect2 #sd_sales_category id="sd_sales_category"
+                                                        class="form-control" name="sd_sales_category" required
+                                                        (selectionChanged)="onSalesCategoryChange($event);">
+                                                        <option [value]="0">Select SalesCategory</option>
+                                                        <option *ngFor="let sc of salesCategories" [value]="sc.md_id">{{
+                                                            sc.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_s_ram_size">Sold Ram Size</label>
+                                                    <select appSelect2 #sd_s_ram_size id="sd_s_ram_size"
+                                                        class="form-control" name="sd_s_ram_size" required
+                                                        (selectionChanged)="onRamSizeChange($event);">
+                                                        <option [value]="0">As Is</option>
+                                                        <option *ngFor="let rs of ramSizes" [value]="rs.md_name">{{
+                                                            rs.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_s_harddisk">Sold Hard Disk Type</label>
+                                                    <select appSelect2 #sn_hard_disk id="sd_s_harddisk"
+                                                        class="form-control" name="sd_s_harddisk" required
+                                                        (selectionChanged)="OnHarddiskChange($event);">
+                                                        <option [value]="0">As Is</option>
+                                                        <option *ngFor="let hdt of hardDiskTypes" [value]="hdt.md_id">{{
+                                                            hdt.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sn_hard_disk_size">Sold Hard Disk Size</label>
+                                                    <select appSelect2 #sn_hard_disk_size id="sn_hard_disk_size"
+                                                        class="form-control" name="sn_hard_disk_size" required
+                                                        (selectionChanged)="OnHardDiskSizeChange($event);">
+                                                        <option [value]="0">As Is</option>
+                                                        <option *ngFor="let hds of hardDiskSizes" [value]="hds.md_name">
+                                                            {{
+                                                            hds.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_ref_order">Order Number</label>
+                                                    <input type="text" id="sd_ref_order" class="form-control"
+                                                        name="sd_ref_order" required
+                                                        [(ngModel)]="this.salesOrderDetail.sd_ref_order" />
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_invoice_no">Invoice Number</label>
+                                                    <input type="text" id="sd_invoice_no" class="form-control"
+                                                        name="sd_invoice_no" required
+                                                        [(ngModel)]="this.salesOrderDetail.sd_invoice_no" />
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_payment_mode">Payment Mode</label>
+                                                    <select appSelect2 id="sd_payment_mode" class="form-control"
+                                                        name="sd_payment_mode" required
+                                                        [(ngModel)]="salesOrderDetail.sd_payment_mode"
+                                                        (selectionChanged)="onPaymentModeChange($event);">
+                                                        <option [value]="0">Select Payment Mode</option>
+                                                        <option *ngFor="let pm of paymentModes" [value]="pm.md_id">{{
+                                                            pm.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="price">Selling Price</label>
+                                                    <input type="text" id="sd_price" name="sd_price"
+                                                        class="form-control" name="price" required
+                                                        [(ngModel)]="this.salesOrderDetail.sd_price"
+                                                        placeholder="Price" />
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label>Is warranty Extended?</label>
+                                                    <select appSelect2 id="sd_warranty_yn" class="form-control"
+                                                        name="sd_warranty_yn" required
+                                                        (selectionChanged)="OnWarrantyYNChange($event);">
+                                                        <option value="">Select Option</option>
+                                                        <option value="N">No</option>
+                                                        <option value="Y">Yes</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2" [hidden]="this.salesOrderDetail.sd_warranty_yn!='Y'">
+                                                <div class="form-group">
+                                                    <label for="sd_wd_duration">Warranty Duration</label>
+                                                    <select appSelect2 id="sd_wd_duration" class="form-control"
+                                                        name="sd_wd_duration" required
+                                                        (selectionChanged)="onWarrantyDurationChange($event);">
+                                                        <option [value]="0">Select Option</option>
+                                                        <option *ngFor="let wd of warrantyDuraions"
+                                                            [value]="wd.md_name">{{
+                                                            wd.md_name }} Months</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2" *ngIf="this.salesOrderDetail.sd_warranty_yn=='Y'">
+                                                <div class="form-group">
+                                                    <label for="sd_warranty_cost">Warranty Amount</label>
+                                                    <select appSelect2 id="sd_warranty_cost" class="form-control"
+                                                        name="sd_warranty_cost" required
+                                                        [(ngModel)]="salesOrderDetail.sd_warranty_cost"
+                                                        (selectionChanged)="onWarrantyCostChange($event);">
+                                                        <option [value]="0">Select Option</option>
+                                                        <option *ngFor="let wa of warrantyAmounts"
+                                                            [value]="wa.md_name">{{
+                                                            wa.md_name }}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label>Warranty Expiry Date</label>
+                                                    <div class="form-control ">
+                                                        {{ this.salesOrderDetail.sd_warranty_expiry_date |
+                                                        date:'MM/dd/yyyy' }}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <!--   <div class="col-md-1">
+                                                <div class="form-group">
+                                                    <label>Tax</label>
+                                                    <div class="form-check">
+                                                        <input type="radio" class="form-check-input" id="inclusiveTax"
+                                                            name="taxType" [value]="true"
+                                                            (change)="onTaxTypeChange(true)" checked>
+                                                        <label class="form-check-label"
+                                                            for="inclusiveTax">Inclusive</label>
+                                                    </div>
+                                                    <div class="form-check">
+                                                        <input type="radio" class="form-check-input" id="exclusiveTax"
+                                                            name="taxType" [value]="false"
+                                                            (change)="onTaxTypeChange(false)">
+                                                        <label class="form-check-label"
+                                                            for="exclusiveTax">Exclusive</label>
+                                                    </div>
+                                                </div>
+                                            </div> 
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="sd_price">Selling Price (Without Vat)</label>
+                                                    <label class="form-control d-block" id="sd_price">
+                                                        {{ this.salesOrderDetail.sd_price }}
+                                                    </label>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-2">
+                                                <div class="form-group">
+                                                    <label for="price">VAT Amount</label>
+                                                    <label class="form-control d-block" id="sd_vat_amt">
+                                                        {{ this.salesOrderDetail.sd_vat_amt }}
+                                                    </label>
+                                                </div>
+                                            </div> -->
+                                            <div class="col-md-2">
+
+                                                <button type="text" class="btn btn-success  mt-3" *ngIf="editingSerialNo == ''"
+                                                    (click)="getSerialNumberDetails()"><i class="fa fa-plus"></i>
+                                                    Add</button>
+
+                                                <button type="text" class="btn btn-success  mt-3" *ngIf="editingSerialNo != ''"
+                                                    (click)="updateSalesOrderDetailRow()"><i class="fa fa-check"></i>
+                                                    Update</button>
+
+                                                <button class="btn btn-outline-secondary mt-3"
+                                                    (click)="clearSalesOrderDetail()"> <i class="fa fa-eraser"></i>
+                                                    clear</button>
+
+                                            </div>
+
+                                        </div>
+
+                                    </div>
+
+
+                                </mat-tab>
+                                <mat-tab label="Excel">
+                                    <br />
+                                    <div class="container-fluid">
+                                        <div class="row">
+                                            <div class="col-md-6">
+                                                <div class="form-group pull-left">
+                                                    <label class="custom-file-upload btn btn-info">
+                                                        <input type="file" id="excelUpload"
+                                                            (change)="onFileChange($event)" style="display: none;">
+                                                        <i class="fa fa-file" aria-hidden="true"></i> Choose File
+                                                    </label>
+                                                    <span class="mt-3">{{ this.fileName }}</span>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <div class="form-group pull-right">
+                                                    <a class="btn btn-primary" href="javascript:void(0)"
+                                                        (click)="downloadExcelFormat()">
+                                                        <i class="fa fa-download" aria-hidden="true"></i> Download Excel
+                                                        Format
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </mat-tab>
+
+                            </mat-tab-group>
+                        </div>
+                    </div>
+
+                </form>
+                <hr />
+                <div class="row">
+                    <div class="col-md-12">
+                        <ag-grid-angular #serialNumbersGrid class="ag-theme-quartz ag-theme-acmecorp"
+                            style="height: 100%; width: 100%;" [rowData]="salesOrderDetails" [columnDefs]="sdcolDefs"
+                            [enableCellTextSelection]="true" [pagination]="pagination" [defaultColDef]="defaultColDef"
+                            [components]="frameworkComponents" [paginationPageSize]="paginationPageSize5"
+                            [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector5"
+                            (gridReady)="onGridReady($event)">
+                        </ag-grid-angular>
+                    </div>
+                </div>
+                <hr />
+                <div class="row">
+                    <div class="col-md-3">
+                        <mat-card appearance="outlined">
+                            <mat-card-content>
+                                Quantity : <strong> {{ this.salesOrder.so_qty }}</strong>
+                            </mat-card-content>
+                        </mat-card>
+                    </div>
+
+                    <div class="col-md-3">
+                        <mat-card appearance="outlined">
+                            <mat-card-content>
+                                Total Sales Price : <strong>{{ this.salesOrder.so_sales_price }} </strong>
+                            </mat-card-content>
+                        </mat-card>
+                    </div>
+                    <div class="col-md-3">
+                        <mat-card appearance="outlined">
+                            <mat-card-content>
+                                Total VAT Amount : <strong>{{ this.salesOrder.so_vat_amt }} </strong>
+                            </mat-card-content>
+                        </mat-card>
+                    </div>
+
+                    <div class="col-md-3">
+                        <mat-card appearance="outlined">
+                            <mat-card-content>
+                                Total Amount : <strong>{{ this.salesOrder.so_total_price }} </strong>
+                            </mat-card-content>
+                        </mat-card>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateSalesOrder()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="salesOrderDetailModal" role="dialog" aria-labelledby="salesOrderFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="salesOrderFormModalLabel">Sales Order Details</h5>
+            </div>
+            <div class="modal-body">
+                <div class="row">
+                    <div class="col-md-12">
+                        <ag-grid-angular #salesOrderDetailsGrid class="ag-theme-quartz ag-theme-acmecorp"
+                            style="height: 100%; width: 100%;" [rowData]="salesOrderDetails" [columnDefs]="sncolDefs"
+                            [pagination]="pagination" [enableCellTextSelection]="true" [defaultColDef]="defaultColDef"
+                            [components]="frameworkComponents" [paginationPageSize]="paginationPageSize10"
+                            [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector10"
+                            (gridReady)="onGridReady($event)">
+                        </ag-grid-angular>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

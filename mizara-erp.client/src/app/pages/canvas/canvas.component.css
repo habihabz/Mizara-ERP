@@ -1,0 +1,39 @@
+/* AI Dashboard Table */
+.ai-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background-color: #ffffff;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+/* Header */
+.ai-table thead th {
+  background-color: #f5f7fb;
+  color: #374151; /* slate-700 */
+  font-weight: 600;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  text-transform: capitalize;
+}
+
+/* Rows */
+.ai-table tbody td {
+  padding: 9px 12px;
+  font-size: 13px;
+  color: #374151;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+/* Hover effect */
+.ai-table tbody tr:hover {
+  background-color: #f9fafb;
+}
+
+/* Remove last border */
+.ai-table tbody tr:last-child td {
+  border-bottom: none;
+}

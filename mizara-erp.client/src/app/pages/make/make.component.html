@@ -1,0 +1,52 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Make</li>
+    </ol>
+  </nav>
+  <div class="x_panel">
+    <div class="x_title">
+      <button class="btn btn-warning" (click)="createMake()"><i class="fa fa-plus"></i> Create</button>
+      <div class="clearfix"></div>
+    </div>
+    <div class="x_content" style="display: block;">
+      <div class="col-md-12">
+        <ag-grid-angular #makeGrid class="ag-theme-quartz ag-theme-acmecorp" style="height: 100%; width: 100%;"
+          [rowData]="makes" [columnDefs]="colDefs" [pagination]="pagination" [defaultColDef]="defaultColDef"
+          [components]="frameworkComponents" [enableCellTextSelection]="true"
+          [paginationPageSize]="paginationPageSize10" [domLayout]="domLayout"
+          [paginationPageSizeSelector]="paginationPageSizeSelector10" (gridReady)="onGridReady($event)">
+        </ag-grid-angular>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- modal.component.html -->
+
+<div class="modal fade" id="makeFormModal" tabindex="-1" role="dialog" aria-labelledby="makeFormModalLabel"
+  aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="makeFormModalLabel">{{ make.ma_id ? 'Update Make' : 'Create Make' }}</h5>
+      </div>
+      <div class="modal-body">
+        <form #makeForm="ngForm">
+          <div class="form-group">
+            <label for="ma_name">Name</label>
+            <input type="text" id="ma_name" class="form-control" [(ngModel)]="make.ma_name" name="ma_name" required>
+            <div class="invalid-feedback" *ngIf="makeForm.submitted && !make.ma_name">
+              Name is required
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer d-flex justify-content-end">
+        <button type="submit" class="btn btn-primary" (click)="createOrUpdateMake()">Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

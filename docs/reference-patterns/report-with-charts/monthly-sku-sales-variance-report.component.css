@@ -1,0 +1,86 @@
+.kpi-card {
+  border-radius: 8px;
+  border: 1px solid #e3e6f0;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  background: #ffffff;
+}
+
+.kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.kpi-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.kpi-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.chart-card {
+  border-radius: 8px;
+  border: 1px solid #e3e6f0;
+  background: #ffffff;
+  min-height: 520px;
+}
+
+.graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background-color: #f8f9fa;
+  border: 1px solid #e3e6f0;
+  border-radius: 6px;
+  margin-bottom: 15px;
+  gap: 12px;
+}
+
+.graph-toolbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.graph-toolbar-label {
+  font-weight: 600;
+  color: #5a5c69;
+  font-size: 13px;
+  margin-right: 8px;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.graph-toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.graph-display-group {
+  display: flex;
+  align-items: center;
+}
+
+.graph-display-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #6c757d;
+  margin-right: 8px;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.btn-save-chart {
+  margin-left: 12px !important;
+  white-space: nowrap;
+}

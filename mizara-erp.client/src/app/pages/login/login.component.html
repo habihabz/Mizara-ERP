@@ -1,0 +1,100 @@
+<div class="login-page-container">
+  <div class="glass-card">
+    <a class="hiddenanchor" id="signup"></a>
+    <a class="hiddenanchor" id="signin"></a>
+
+    <div class="forms-wrapper">
+      <!-- Login Form -->
+      <div class="form-container login-form-container">
+        <div class="logo-container">
+          <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+          <h2 class="welcome-text">Welcome Back</h2>
+          <p class="subtitle">Please login to your account</p>
+        </div>
+
+        <form class="login-form">
+          <div class="input-group">
+            <label for="username">Username</label>
+            <div class="input-wrapper">
+              <i class="fa fa-user input-icon"></i>
+              <input type="text" id="username" class="styled-input" placeholder="Enter username" [(ngModel)]="credential.username" name="username" required />
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label for="password">Password</label>
+            <div class="input-wrapper">
+              <i class="fa fa-lock input-icon"></i>
+              <input type="password" id="password" class="styled-input" placeholder="Enter password" [(ngModel)]="credential.password" name="password" required />
+            </div>
+          </div>
+
+          <div class="form-actions">
+            <label class="remember-me">
+              <input type="checkbox"> Remember me
+            </label>
+            <a class="forgot-password" href="/forgot-password">Forgot password?</a>
+          </div>
+
+          <button type="button" class="btn-primary" (click)="onLogin()">
+            <span>Login</span>
+            <i class="fa fa-arrow-right"></i>
+          </button>
+
+          <div class="register-prompt">
+            <p>New to site? <a href="#signup" class="register-link">Create Account</a></p>
+            <p>Forgot your username? <a href="/forgot-username" class="register-link">Find it</a></p>
+          </div>
+        </form>
+      </div>
+
+      <!-- Registration Form -->
+      <div class="form-container register-form-container">
+        <div class="logo-container">
+          <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+          <h2 class="welcome-text">Create Account</h2>
+          <p class="subtitle">Join us today!</p>
+        </div>
+
+        <form class="login-form">
+          <div class="input-group">
+            <label for="reg-username">Username</label>
+            <div class="input-wrapper">
+              <i class="fa fa-user input-icon"></i>
+              <input type="text" id="reg-username" class="styled-input" placeholder="Username" required />
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label for="reg-email">Email</label>
+            <div class="input-wrapper">
+              <i class="fa fa-envelope input-icon"></i>
+              <input type="email" id="reg-email" class="styled-input" placeholder="Email" required />
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label for="reg-password">Password</label>
+            <div class="input-wrapper">
+              <i class="fa fa-lock input-icon"></i>
+              <input type="password" id="reg-password" class="styled-input" placeholder="Password" required />
+            </div>
+          </div>
+
+          <button type="button" class="btn-primary" onclick="window.location.href='/home'">
+            <span>Submit</span>
+            <i class="fa fa-check"></i>
+          </button>
+
+          <div class="register-prompt">
+            <p>Already a member? <a href="#signin" class="register-link">Log in</a></p>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  
+  <div class="footer-text">
+    <p>© 2026 All Rights Reserved. Mizara</p>
+  </div>
+</div>

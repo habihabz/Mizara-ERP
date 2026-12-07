@@ -1,0 +1,92 @@
+<div class="right_col" part="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Table Detail</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row">
+        <div class="col-md-4">
+          <div class="form-group">
+            <label for="tr_id">Select Table</label>
+            <select appSelect2 id="tr_id" class="form-control" name="tr_id" required
+              (selectionChanged)="OnTableNameChange(+($event))">
+              <option *ngFor="let tr of tableRemarks" [value]="tr.tr_id">{{ tr.tr_table_name }}</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col-md-12">
+          <textarea class="form-control" [(ngModel)]="this.tableRemark.tr_remarks" rows="5"
+            (change)="onTableRemarksChange()"> </textarea>
+        </div>
+      </div>
+
+      <hr />
+      <div class="row">
+        <div class="col-md-12">
+
+          <ag-grid-angular #TableDetailGrid class="ag-theme-quartz ag-theme-acmecorp" style="height: 100%; width: 100%;"
+            [rowData]="tableDetails" [columnDefs]="colDefs" [pagination]="pagination" [defaultColDef]="defaultColDef"
+            [components]="frameworkComponents" [enableCellTextSelection]="true"
+            [paginationPageSize]="paginationPageSize10" [domLayout]="domLayout"
+            [paginationPageSizeSelector]="paginationPageSizeSelector10" (gridReady)="onGridReady($event)">
+          </ag-grid-angular>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="tableInfoFormModal" tabindex="-1" aria-labelledby="tableInfoFormModalLabel"
+  aria-hidden="true">
+
+  <div class="modal-dialog">
+    <div class="modal-content">
+
+      <div class="modal-header">
+        <h5 class="modal-title" id="tableInfoFormModalLabel">
+          {{ tableDetail.td_id ? 'Update Table Detail' : 'Create Table Detail' }}
+        </h5>
+      </div>
+
+      <div class="modal-body">
+        <form #tableDetailForm="ngForm">
+
+          <div class="form-group">
+            <label for="td_table_name">Table Name</label>
+            <input type="text" id="td_table_name" class="form-control" [(ngModel)]="tableDetail.td_table_name"
+              name="td_table_name" required>
+          </div>
+
+          <div class="form-group">
+            <label for="td_column_name">Column Name</label>
+            <input type="text" id="td_column_name" class="form-control" [(ngModel)]="tableDetail.td_column_name"
+              name="td_column_name" required>
+          </div>
+
+          <div class="form-group">
+            <label for="td_remarks">Remarks</label>
+            <textarea id="td_remarks" class="form-control" [(ngModel)]="tableDetail.td_remarks"
+              name="td_remarks"></textarea>
+          </div>
+
+        </form>
+      </div>
+
+      <div class="modal-footer d-flex justify-content-end">
+        <button type="submit" class="btn btn-primary" (click)="createOrUpdateTableDetail()">Save</button>
+
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+
+    </div>
+  </div>
+
+</div>

@@ -1,0 +1,6 @@
+@Mizara-Erp.Server_HostAddress = https://localhost:7299
+
+GET {{Mizara-Erp.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

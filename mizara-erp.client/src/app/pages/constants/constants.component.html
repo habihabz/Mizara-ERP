@@ -1,0 +1,68 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a routerLink="/dashboard">Home</a></li>
+            <li class="breadcrumb-item">Config</li>
+            <li class="breadcrumb-item active" aria-current="page">Constants</li>
+        </ol>
+    </nav>
+
+    <div class="x_panel">
+        <div class="x_title">
+            <h5 class="mb-0">Application Constants</h5>
+            <div class="clearfix"></div>
+        </div>
+        <div class="x_content" style="display: block;">
+            <div *ngIf="constants.length === 0" class="mb-2 text-muted">
+                No Constants configured.
+            </div>
+
+            <div class="table-responsive" *ngIf="constants.length > 0">
+                <table class="table table-bordered table-hover align-middle constants-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 60px;">Id</th>
+                            <th style="width: 220px;">Key</th>
+                            <th style="width: 200px;">Name</th>
+                            <th style="width: 220px;">Value</th>
+                            <th>Description</th>
+                            <th style="width: 150px;">Updated By</th>
+                            <th style="width: 190px;">Updated On</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let item of constants">
+                            <td>{{ item.cn_id }}</td>
+                            <td><code class="constant-key">{{ item.cn_key }}</code></td>
+                            <td class="fw-semibold">{{ item.cn_name }}</td>
+                            <td>
+                                <input *ngIf="item.cn_value_type === 'Date'" type="date"
+                                    class="form-control form-control-sm" [(ngModel)]="item.cn_value"
+                                    [name]="'val_' + item.cn_id" [disabled]="savingId === item.cn_id"
+                                    (change)="onValueChange(item)">
+                                <input *ngIf="item.cn_value_type === 'Number'" type="number"
+                                    class="form-control form-control-sm" [(ngModel)]="item.cn_value"
+                                    [name]="'val_' + item.cn_id" [disabled]="savingId === item.cn_id"
+                                    (change)="onValueChange(item)">
+                                <select *ngIf="item.cn_value_type === 'Boolean'"
+                                    class="form-control form-control-sm" [(ngModel)]="item.cn_value"
+                                    [name]="'val_' + item.cn_id" [disabled]="savingId === item.cn_id"
+                                    (change)="onValueChange(item)">
+                                    <option value="true">True</option>
+                                    <option value="false">False</option>
+                                </select>
+                                <input *ngIf="item.cn_value_type !== 'Date' && item.cn_value_type !== 'Number' && item.cn_value_type !== 'Boolean'"
+                                    type="text" class="form-control form-control-sm" [(ngModel)]="item.cn_value"
+                                    [name]="'val_' + item.cn_id" [disabled]="savingId === item.cn_id"
+                                    (change)="onValueChange(item)">
+                            </td>
+                            <td class="text-muted">{{ item.cn_description }}</td>
+                            <td>{{ item.cn_upd_by_name || item.cn_cre_by_name }}</td>
+                            <td>{{ formatDateTime(item.cn_upd_date || item.cn_cre_date) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>

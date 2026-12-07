@@ -1,0 +1,136 @@
+<div class="container">
+  <div class="card-header d-flex justify-content-between align-items-center py-2">
+    <span class="fw-semibold">AI Assistant</span>
+  </div>
+  <br/>
+  <div class="row">
+    <div class="col-md-9">
+      <div class="chat-wrapper">
+
+        <!-- CHAT SCROLL AREA -->
+        <div #scrollMe class="chat-container">
+
+          <div *ngFor="let msg of messages"
+            [ngClass]="msg.sender === 'ai' ? 'chat-bubble ai-bubble' : 'chat-bubble user-bubble'">
+
+            <ng-container *ngIf="msg.sender === 'ai'">
+              <div class="bubble-body ai-body">
+
+
+                <div class="d-flex  mb-1">
+                  <button class="btn btn-secondary btn-sm" *ngIf="this.currentUser.u_is_admin=='Y'" (click)="openPromptSql(msg)" title="View Prompt & SQL">
+                    <i class="fa fa-code"></i>
+                  </button>
+                  <button class="btn btn-primary btn-sm " (click)="savePrompt(msg)" title="Save Prompt">
+                    <i class="fa fa-bookmark-o"></i>
+                  </button>
+                  <button class="btn btn-danger btn-sm " (click)="reportPrompt(msg)" title="Report Prompt">
+                    <i class="fa fa-exclamation-triangle"></i>
+                  </button>
+                  <button
+                    *ngIf="(msg?.aiVisual?.view === 'table' && msg?.aiVisual?.table?.data?.length > 0 ) "
+                    class="btn btn-sm btn-success" (click)="exportExcelById(msg.randomId)">
+                    <i class="fa fa-file-excel-o" aria-hidden="true"></i>
+                  </button>
+
+                </div>
+
+                <div *ngIf="msg.aiVisual == null" class="ai-table-wrapper">
+                  <div [innerHTML]="msg.html"></div>
+                </div>
+                <app-canvas [config]="msg.aiVisual" *ngIf="msg.aiVisual!=null" [id]="msg.randomId"></app-canvas>
+
+              </div>
+            </ng-container>
+
+
+            <ng-container *ngIf="msg.sender === 'user'">
+
+              <div class="user-row">
+                <div class="user-card">
+                  <div class="user-text">
+                    {{ msg.text }}
+                  </div>
+                </div>
+              </div>
+            </ng-container>
+
+          </div>
+
+        </div>
+
+        <!-- FIXED INPUT BAR -->
+        <div class="chat-input-wrapper">
+          <div class="input-area">
+            <textarea [(ngModel)]="userInput" rows="1" class="chat-textarea" placeholder="Ask Anything..."
+              (input)="autoGrow($event)">
+        </textarea>
+          </div>
+
+          <button class="chat-send-btn" (click)="send()">Send</button>
+          <button class="chat-clear-btn" (click)="clearChat()">Clear</button>
+        </div>
+
+      </div>
+    </div>
+    <div class="col-md-3" *ngIf="savedPrompt">
+      <div class="card h-100 shadow-sm">
+
+        <div class="card-header d-flex justify-content-between align-items-center py-2">
+          <span class="fw-semibold">💾 Saved Prompt</span>
+        </div>
+
+
+        <div class="card-body p-2 overflow-auto">
+
+          <div *ngFor="let ct of chats" class="mb-2 d-flex align-items-start gap-2">
+
+            <!-- user question -->
+            <div class="bg-light rounded-3 px-3 py-2 shadow-sm text-break flex-grow-1" (click)="openSavedPrompt(ct)"
+              style="cursor: pointer;">
+              {{ ct.ct_question }}
+            </div>
+
+            <!-- unsave button -->
+            <button class="btn btn-sm btn-outline-danger" title="Unsave" (click)="clearSavedPrompt(ct.ct_id)">
+              <i class="fa fa-trash"></i>
+            </button>
+
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+
+<div class="modal fade" id="promptSqlModal" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+
+      <div class="modal-header">
+        <h5 class="modal-title">🧠 AI Details</h5>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">X</button>
+      </div>
+
+      <div class="modal-body">
+
+        <h6 class="fw-bold">Generated Prompt</h6>
+        <pre class="sql-code">{{ selectedPrompt }}</pre>
+
+        <hr>
+
+        <h6 class="fw-bold">Generated SQL</h6>
+        <pre class="sql-code">{{ selectedSql }}</pre>
+
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+
+    </div>
+  </div>
+</div>

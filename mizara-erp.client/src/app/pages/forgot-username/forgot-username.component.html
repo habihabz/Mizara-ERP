@@ -1,0 +1,48 @@
+<div class="login-page-container">
+  <div class="glass-card">
+
+    <div class="logo-container">
+      <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+      <h2 class="welcome-text">{{ step === 'sent' ? 'Check Your Email' : 'Forgot Username' }}</h2>
+      <p class="subtitle" *ngIf="step === 'email'">Enter your email to get your username</p>
+      <p class="subtitle" *ngIf="step === 'sent'">We sent your username to {{ passwordResetParms.email }}</p>
+      <p class="subtitle" *ngIf="step === 'noAccount'">No account is linked to this email. Please contact IT Support.</p>
+    </div>
+
+    <form class="login-form" *ngIf="step === 'email'" (ngSubmit)="sendUsernameReminder()">
+      <div class="input-group">
+        <label for="email">Email</label>
+        <div class="input-wrapper">
+          <i class="fa fa-envelope input-icon"></i>
+          <input type="email" id="email" class="styled-input" placeholder="Enter email"
+            [(ngModel)]="passwordResetParms.email" name="email" required />
+        </div>
+      </div>
+
+      <button type="submit" class="btn-primary" [disabled]="isSubmitting">
+        <span>{{ isSubmitting ? 'Sending...' : 'Send Username' }}</span>
+        <i class="fa fa-arrow-right"></i>
+      </button>
+
+      <div class="register-prompt">
+        <p>Remember your username? <a routerLink="/login" class="register-link">Log in</a></p>
+      </div>
+    </form>
+
+    <div class="login-form" *ngIf="step === 'sent' || step === 'noAccount'">
+      <button type="button" class="btn-primary" routerLink="/login">
+        <span>Back to Login</span>
+        <i class="fa fa-arrow-left"></i>
+      </button>
+
+      <div class="register-prompt" *ngIf="step === 'noAccount'">
+        <p>Used a different email? <a href="javascript:void(0)" class="register-link" (click)="goBack()">Try again</a></p>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="footer-text">
+    <p>© 2026 All Rights Reserved. Mizara</p>
+  </div>
+</div>

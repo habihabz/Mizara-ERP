@@ -1,0 +1,67 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a >Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Shops</li>
+        </ol>
+      </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row">
+                <div class="col-md-12">
+                    <button class="btn btn-warning" (click)="openCreateShopModal()"><i class="fa fa-plus"></i>
+                        Create</button>
+                    <div class="clearfix"></div>
+                </div>
+            </div>
+            <hr />
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #shopGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="shops" [columnDefs]="colDefs"
+                        [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        (gridReady)="onGridReady($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- modal.component.html -->
+
+<div class="modal fade" id="shopFormModal" tabindex="-1" role="dialog" aria-labelledby="shopFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="shopFormModalLabel">{{ shop.s_id ? 'Update Shop' : 'Create Shop' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #shopForm="ngForm">
+                    <div class="form-group">
+                        <label for="s_name">Name</label>
+                        <input type="text" id="s_name" class="form-control" [(ngModel)]="shop.s_name" name="s_name"
+                            #s_name="ngModel" required>
+                        <div *ngIf="s_name.invalid && (s_name.dirty || s_name.touched)" class="text-danger small">
+                            Shop Name is required.
+                        </div>
+                    </div>
+                    <div class="form-group mt-3">
+                        <label for="s_active_yn">Status</label>
+                        <select id="s_active_yn" class="form-control" [(ngModel)]="shop.s_active_yn" name="s_active_yn">
+                            <option value="Y">Active</option>
+                            <option value="N">Inactive</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateShop()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

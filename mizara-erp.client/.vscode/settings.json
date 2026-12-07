@@ -1,0 +1,8 @@
+{
+    "window.density.editorTabHeight": "default",
+    "appService.zipIgnorePattern": [
+        "node_modules{,/**}",
+        ".vscode{,/**}"
+    ],
+    "appService.deploySubpath": "dist"
+}

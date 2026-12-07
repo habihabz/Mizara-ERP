@@ -1,0 +1,79 @@
+<div class="right_col" part="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item active" aria-current="page">AI Rules</li>
+        </ol>
+    </nav>
+
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="createAIRule()">
+                <i class="fa fa-plus"></i> Create Rule
+            </button>
+            <div class="clearfix"></div>
+        </div>
+
+        <div class="x_content" style="display: block;">
+
+            <div *ngIf="aiRules.length === 0" class="text-danger">
+                No AI Rules found.
+                <br /><br />
+            </div>
+
+            <div class="col-md-12">
+                <ag-grid-angular #aiRuleGrid class="ag-theme-quartz ag-theme-acmecorp"
+                    style="height: 100%; width: 100%;" [rowData]="aiRules" [columnDefs]="colDefs"
+                    [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                    [enableCellTextSelection]="true" [paginationPageSize]="paginationPageSize10" [domLayout]="domLayout"
+                    [paginationPageSizeSelector]="paginationPageSizeSelector10" (gridReady)="onGridReady($event)">
+                </ag-grid-angular>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- Modal -->
+<div class="modal fade" id="AIRuleFormModal" tabindex="-1" aria-labelledby="AIRuleFormModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg" part="document">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title" id="AIRuleFormModalLabel">
+                    {{ aiRule.ar_id ? 'Update Rule' : 'Create Rule' }}
+                </h5>
+            </div>
+
+            <div class="modal-body">
+                <form #aiRuleForm="ngForm">
+
+                    <div class="form-group">
+                        <label for="ar_details">Rule Details</label>
+                        <textarea id="ar_details" class="form-control" [(ngModel)]="aiRule.ar_details" name="ar_details"
+                            required rows="15"></textarea>
+                    </div>
+                    <div class="form-group" *ngIf="aiRule.ar_id!=0">
+                        <label for="ar_active_yn">Active</label>
+                        <select id="ar_active_yn" class="form-control" [(ngModel)]="aiRule.ar_active_yn"
+                            name="ar_active_yn" required>
+                            <option value="Y">Yes</option>
+                            <option value="N">No</option>
+                        </select>
+                    </div>
+                </form>
+            </div>
+
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateAIRule()">
+                    Save
+                </button>
+
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">
+                    Close
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
