@@ -169,7 +169,7 @@ table.jambo_table thead {
 }
 
 .main_container {
-  background-color: #2A3F54;
+  background-color: #07533D;
 }
 
 
@@ -211,3 +211,10 @@ table.jambo_table thead {
 }.swal2-checkbox { display: none !important; }
 
 
+
+/* Brand sidebar greeting */
+.left_col .profile_info h1 { color: #E8CF9F; }
+
+/* Brand primary button (green) */
+.btn-brand { background: #07533D; border-color: #07533D; color: #fff; }
+.btn-brand:hover, .btn-brand:focus { background: #0b6b50; border-color: #0b6b50; color: #fff; }

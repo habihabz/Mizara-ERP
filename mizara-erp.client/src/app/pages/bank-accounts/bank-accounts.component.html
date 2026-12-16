@@ -1,0 +1,179 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Bank Accounts</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-2">
+                    <button class="btn btn-warning" (click)="createBankAccount()"><i class="fa fa-plus"></i> Create</button>
+                </div>
+                <div class="col-md-3">
+                    <label for="statusFilter">Status</label>
+                    <select id="statusFilter" class="form-control" [(ngModel)]="statusFilter"
+                        (ngModelChange)="applyStatusFilter()">
+                        <option value="Y">Active</option>
+                        <option value="N">Inactive</option>
+                        <option value="All">All</option>
+                    </select>
+                </div>
+                <div class="col-md-7 text-right">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
+                            class="fa fa-file-excel-o"></i> Export to Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Accounts</div>
+                        <div class="value">{{ rows.length }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Current Accounts Balance</div>
+                        <div class="value">{{ currentTotal | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Savings Accounts Balance</div>
+                        <div class="value">{{ savingsTotal | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card highlight">
+                        <div class="label">Total Bank Balance</div>
+                        <div class="value">{{ currentTotal + savingsTotal | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div *ngIf="rows.length === 0">&nbsp;No bank accounts found.<br /></div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #bankGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
+                        [pagination]="true" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="15" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                        [paginationPageSizeSelector]="[15, 30, 50, 100]"
+                        (modelUpdated)="onGridModelUpdated()">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="bankAccountFormModal" role="dialog" aria-labelledby="bankAccountFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="bankAccountFormModalLabel">
+                    {{ account.ba_id ? 'Update Bank Account - ' + account.ba_name : 'Create Bank Account' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #bankForm="ngForm">
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_name">Account Name <span class="req">*</span></label>
+                                <input type="text" id="ba_name" class="form-control" [(ngModel)]="account.ba_name"
+                                    name="ba_name" maxlength="100" placeholder="e.g. SBI Current" required>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_bank_name">Bank</label>
+                                <input type="text" id="ba_bank_name" class="form-control"
+                                    [(ngModel)]="account.ba_bank_name" name="ba_bank_name" maxlength="100">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_account_no">Account No</label>
+                                <input type="text" id="ba_account_no" class="form-control"
+                                    [(ngModel)]="account.ba_account_no" name="ba_account_no" maxlength="50">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_ifsc">IFSC</label>
+                                <input type="text" id="ba_ifsc" class="form-control text-uppercase"
+                                    [(ngModel)]="account.ba_ifsc" name="ba_ifsc" maxlength="20">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_branch">Branch</label>
+                                <input type="text" id="ba_branch" class="form-control" [(ngModel)]="account.ba_branch"
+                                    name="ba_branch" maxlength="100">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_type">Account Type</label>
+                                <select id="ba_type" class="form-control" [(ngModel)]="account.ba_type" name="ba_type">
+                                    <option value="Current">Current (collections)</option>
+                                    <option value="Savings">Savings</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_opening_balance">Opening Balance</label>
+                                <input type="number" id="ba_opening_balance" class="form-control" step="0.01"
+                                    [(ngModel)]="account.ba_opening_balance" name="ba_opening_balance">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_shop">Shop</label>
+                                <select appSelect2 id="ba_shop" class="form-control" name="ba_shop"
+                                    (selectionChanged)="onShopChange($event);">
+                                    <option [value]="0">All shops</option>
+                                    <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="ba_active_yn">Status</label>
+                                <select id="ba_active_yn" class="form-control" [(ngModel)]="account.ba_active_yn"
+                                    name="ba_active_yn">
+                                    <option value="Y">Active</option>
+                                    <option value="N">Inactive</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-9">
+                            <div class="form-group">
+                                <label for="ba_remarks">Remarks</label>
+                                <input type="text" id="ba_remarks" class="form-control" maxlength="500"
+                                    [(ngModel)]="account.ba_remarks" name="ba_remarks">
+                            </div>
+                        </div>
+                    </div>
+                    <small class="text-muted">Opening balance is the balance when you start using the account here.
+                        The ledger balance then adds card / UPI collections, cash deposits and savings, and deducts
+                        expenses paid from this account.</small>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateBankAccount()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

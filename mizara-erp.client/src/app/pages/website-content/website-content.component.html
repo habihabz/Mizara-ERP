@@ -1,0 +1,177 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Website</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Website Content</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="d-flex align-items-center mb-2">
+        <span class="text-muted small mr-auto">
+          <i class="fa fa-info-circle"></i> Changes appear on the website within about a minute.
+        </span>
+        <a class="btn btn-sm btn-outline-secondary" [href]="siteUrl" target="_blank" rel="noopener">
+          <i class="fa fa-external-link"></i> Open website
+        </a>
+      </div>
+
+      <mat-tab-group animationDuration="150ms">
+        <!-- ============ Shop details & page text ============ -->
+        <mat-tab label="Shop Details & Pages">
+          <div class="pt-3">
+            <div *ngFor="let g of groups" class="settings-group">
+              <h4 class="group-title">{{ g.name }}</h4>
+              <div class="row">
+                <div *ngFor="let s of g.items" [ngClass]="s.ws_type === 'textarea' ? 'col-md-12' : 'col-md-6'" class="form-group">
+                  <label [for]="'ws_' + s.ws_key">{{ s.ws_label }}</label>
+                  <textarea *ngIf="s.ws_type === 'textarea'" [id]="'ws_' + s.ws_key" class="form-control" rows="4"
+                    [(ngModel)]="s.ws_value"></textarea>
+                  <input *ngIf="s.ws_type !== 'textarea'" [id]="'ws_' + s.ws_key" class="form-control"
+                    [type]="s.ws_type === 'url' ? 'url' : 'text'" [(ngModel)]="s.ws_value">
+                  <small *ngIf="s.ws_hint" class="text-muted">{{ s.ws_hint }}</small>
+                </div>
+              </div>
+            </div>
+            <div class="text-right sticky-save">
+              <button type="button" class="btn btn-brand" (click)="saveSettings()" [disabled]="savingSettings">
+                <i class="fa" [ngClass]="savingSettings ? 'fa-spinner fa-spin' : 'fa-save'"></i> Save details
+              </button>
+            </div>
+          </div>
+        </mat-tab>
+
+        <!-- ============ Home slides ============ -->
+        <mat-tab label="Home Slides">
+          <div class="pt-3">
+            <div class="d-flex mb-2">
+              <span class="text-muted small mr-auto">The big rotating banner at the top of the home page. Lower "Order" shows first.</span>
+              <button type="button" class="btn btn-sm btn-brand" (click)="editSlide()"><i class="fa fa-plus"></i> Add slide</button>
+            </div>
+            <table class="table table-sm table-hover content-table">
+              <thead><tr><th style="width:110px">Image</th><th>Slide</th><th style="width:70px">Order</th><th style="width:80px">Status</th><th style="width:150px"></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let s of slides">
+                  <td><img *ngIf="s.sl_image" [src]="iweb.imageUrl(s.sl_image)" class="thumb wide" alt=""><span *ngIf="!s.sl_image" class="thumb wide empty">Brand colours</span></td>
+                  <td>
+                    <div class="small text-muted">{{ s.sl_eyebrow }}</div>
+                    <b>{{ s.sl_title }}</b>
+                    <div class="small">{{ s.sl_subtitle }}</div>
+                  </td>
+                  <td>{{ s.sl_sort }}</td>
+                  <td><span class="badge" [ngClass]="s.sl_active_yn === 'Y' ? 'badge-success' : 'badge-secondary'">{{ s.sl_active_yn === 'Y' ? 'Active' : 'Hidden' }}</span></td>
+                  <td class="text-right">
+                    <button class="btn btn-sm btn-info" (click)="editSlide(s)"><i class="fa fa-edit"></i> Edit</button>
+                    <button class="btn btn-sm btn-danger" (click)="deleteSlide(s)"><i class="fa fa-trash"></i></button>
+                  </td>
+                </tr>
+                <tr *ngIf="!slides.length"><td colspan="5" class="text-muted">No slides yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </mat-tab>
+
+        <!-- ============ Collections ============ -->
+        <mat-tab label="Collections">
+          <div class="pt-3">
+            <div class="d-flex mb-2">
+              <span class="text-muted small mr-auto">"What we serve" – shown on the home page and the Collections page. Add products to them in Website Products.</span>
+              <button type="button" class="btn btn-sm btn-brand" (click)="editCollection()"><i class="fa fa-plus"></i> Add collection</button>
+            </div>
+            <table class="table table-sm table-hover content-table">
+              <thead><tr><th style="width:80px">Image</th><th>Collection</th><th style="width:90px">Products</th><th style="width:70px">Order</th><th style="width:80px">Status</th><th style="width:150px"></th></tr></thead>
+              <tbody>
+                <tr *ngFor="let c of collections">
+                  <td><img *ngIf="c.wc_image" [src]="iweb.imageUrl(c.wc_image)" class="thumb" alt=""><span *ngIf="!c.wc_image" class="thumb empty">{{ c.wc_icon }}</span></td>
+                  <td><b>{{ c.wc_name }}</b> <span class="small text-muted">/{{ c.wc_slug }}</span><div class="small">{{ c.wc_description }}</div></td>
+                  <td>{{ c.wc_product_count }}</td>
+                  <td>{{ c.wc_sort }}</td>
+                  <td><span class="badge" [ngClass]="c.wc_active_yn === 'Y' ? 'badge-success' : 'badge-secondary'">{{ c.wc_active_yn === 'Y' ? 'Active' : 'Hidden' }}</span></td>
+                  <td class="text-right">
+                    <button class="btn btn-sm btn-info" (click)="editCollection(c)"><i class="fa fa-edit"></i> Edit</button>
+                    <button class="btn btn-sm btn-danger" (click)="deleteCollection(c)"><i class="fa fa-trash"></i></button>
+                  </td>
+                </tr>
+                <tr *ngIf="!collections.length"><td colspan="6" class="text-muted">No collections yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </mat-tab>
+      </mat-tab-group>
+    </div>
+  </div>
+</div>
+
+<!-- Slide modal -->
+<div class="modal fade" id="slideModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">{{ slide.sl_id ? 'Edit' : 'Add' }} Slide</h4></div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-7">
+            <div class="form-group"><label>Small heading</label><input class="form-control" maxlength="80" [(ngModel)]="slide.sl_eyebrow" placeholder="e.g. Bridal Collection"></div>
+            <div class="form-group"><label>Title *</label><input class="form-control" maxlength="150" [(ngModel)]="slide.sl_title"></div>
+            <div class="form-group"><label>Text</label><textarea class="form-control" rows="3" maxlength="400" [(ngModel)]="slide.sl_subtitle"></textarea></div>
+            <div class="row">
+              <div class="col-6 form-group"><label>Button text</label><input class="form-control" maxlength="50" [(ngModel)]="slide.sl_button_text" placeholder="Blank = WhatsApp us"></div>
+              <div class="col-6 form-group"><label>Button link</label><input class="form-control" maxlength="300" [(ngModel)]="slide.sl_button_link" placeholder="collections.html"></div>
+            </div>
+            <div class="row">
+              <div class="col-6 form-group"><label>Order</label><input type="number" class="form-control" [(ngModel)]="slide.sl_sort"></div>
+              <div class="col-6 form-group"><label>Status</label>
+                <select class="form-control" [(ngModel)]="slide.sl_active_yn"><option value="Y">Active</option><option value="N">Hidden</option></select>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-5">
+            <label>Background photo</label>
+            <app-web-image-picker [(fileName)]="slide.sl_image" ratio="16 / 9" hint="Wide photo, about 1920×1080. Blank = brand colours."></app-web-image-picker>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="saveSlide()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Collection modal -->
+<div class="modal fade" id="collectionModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">{{ collection.wc_id ? 'Edit' : 'Add' }} Collection</h4></div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-7">
+            <div class="form-group"><label>Name *</label><input class="form-control" maxlength="100" [(ngModel)]="collection.wc_name"></div>
+            <div class="form-group"><label>Web address key</label><input class="form-control" maxlength="100" [(ngModel)]="collection.wc_slug" placeholder="Blank = made from the name">
+              <small class="text-muted">collections.html?c=<b>{{ collection.wc_slug || '…' }}</b></small></div>
+            <div class="form-group"><label>Description</label><textarea class="form-control" rows="3" maxlength="500" [(ngModel)]="collection.wc_description"></textarea></div>
+            <div class="row">
+              <div class="col-4 form-group"><label>Icon</label>
+                <select class="form-control" [(ngModel)]="collection.wc_icon"><option *ngFor="let i of icons" [value]="i.key">{{ i.label }}</option></select>
+              </div>
+              <div class="col-4 form-group"><label>Order</label><input type="number" class="form-control" [(ngModel)]="collection.wc_sort"></div>
+              <div class="col-4 form-group"><label>Status</label>
+                <select class="form-control" [(ngModel)]="collection.wc_active_yn"><option value="Y">Active</option><option value="N">Hidden</option></select>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-5">
+            <label>Photo</label>
+            <app-web-image-picker [(fileName)]="collection.wc_image" ratio="4 / 3" hint="Optional. Without a photo the icon is shown."></app-web-image-picker>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="saveCollection()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

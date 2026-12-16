@@ -1,0 +1,48 @@
+/* Right side of the top bar: shop chip + user menu, one line, vertically centred */
+.top_nav .nav_menu > nav.navbar-nav { float: right; flex-direction: row; }
+.topbar-right {
+  display: flex !important; align-items: center; gap: 14px;
+  list-style: none; margin: 0 0 0 auto !important; padding: 0 16px 0 0; height: 57px;
+}
+.topbar-right > li { float: none !important; display: flex !important; align-items: center; position: relative !important; }
+.topbar-right .dropdown-menu { top: calc(100% + 6px); margin-top: 0; min-width: 200px; }
+.topbar-right .dropdown-item i { width: 18px; color: #07533D; }
+.topbar-right .chev { font-size: 14px !important; opacity: .7; }
+
+/* Current shop chip */
+.shop-chip {
+  display: inline-flex !important; align-items: center; gap: 6px; line-height: 1;
+  padding: 7px 12px !important; border-radius: 16px; font-weight: 600; font-size: 13px;
+  background: #eef5f2; color: #07533D !important; border: 1px solid #c9ddd5; cursor: pointer; text-decoration: none !important;
+}
+.shop-chip:hover { border-color: #CFA86E; }
+.shop-chip .fa-map-marker { color: #CFA86E; }
+.shop-chip.locked { cursor: default; background: #f4f6f8; border-color: #e3e8ec; }
+.shop-switch .dropdown-item.active { background: #eef5f2; color: #07533D; font-weight: 600; }
+.topbar-right .dropdown-header { font-size: 11px; text-transform: uppercase; color: #73879C; }
+
+/* User menu */
+.user-profile {
+  display: inline-flex !important; align-items: center; gap: 8px; padding: 4px 8px 4px 4px !important;
+  border-radius: 22px; color: #333 !important; text-decoration: none !important; line-height: 1;
+}
+.user-profile:hover { background: #e2e6e4; }
+.user-avatar {
+  width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: #07533D; color: #E8CF9F; font-weight: 700; font-size: 14px; border: 2px solid #CFA86E;
+}
+.user-name { font-weight: 600; font-size: 14px; }
+@media (max-width: 480px) { .user-name { display: none; } }
+
+/* new online-shop orders */
+.order-bell a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; margin: 8px 6px 0 0; border-radius: 20px;
+  background: rgba(207, 168, 110, .18); color: #E8CF9F !important; font-size: 13px; position: relative; }
+.order-bell a:hover { background: rgba(207, 168, 110, .32); }
+.order-bell .bell-cnt { background: #d9534f; color: #fff; border-radius: 10px; min-width: 20px; padding: 0 6px; font-size: 11px; font-weight: 700; text-align: center; }
+@media (max-width: 767px) { .order-bell .bell-txt { display: none; } }
+
+/* desktop app: back to the start chooser */
+.apps-link a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; margin: 8px 6px 0 0; border-radius: 20px;
+  background: rgba(7, 83, 61, .08); color: #07533D !important; font-size: 13px; font-weight: 600; }
+.apps-link a:hover { background: rgba(7, 83, 61, .16); }
+@media (max-width: 767px) { .apps-link .bell-txt { display: none; } }

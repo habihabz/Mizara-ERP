@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'">
+  <title>Offline ERP (Qbizo) connection</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.45 "Segoe UI", Arial, sans-serif; color: #1f2d27; background: #f7f5ef; }
+    header { background: linear-gradient(135deg, #043325, #07533D); color: #fff; padding: 18px 24px; }
+    header h1 { margin: 0; font-size: 18px; font-weight: 600; }
+    header p { margin: 4px 0 0; color: #E8CF9F; font-size: 12.5px; }
+    main { padding: 18px 24px; }
+    label { display: block; font-size: 12.5px; font-weight: 600; color: #043325; margin-bottom: 12px; }
+    input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; border: 1px solid #d8d2c4; border-radius: 6px; font: inherit; background: #fff; }
+    input:focus { outline: none; border-color: #CFA86E; box-shadow: 0 0 0 3px rgba(207, 168, 110, .2); }
+    .row { display: grid; grid-template-columns: 1fr 110px; gap: 12px; }
+    .hint { font-size: 12px; color: #6f6a5f; margin: -6px 0 12px; }
+    .msg { min-height: 40px; font-size: 13px; padding: 8px 10px; border-radius: 6px; margin-bottom: 12px; display: none; }
+    .msg.ok { display: block; background: #e8f1ed; color: #07533D; }
+    .msg.err { display: block; background: #fde8e6; color: #b3261e; }
+    .btns { display: flex; gap: 8px; justify-content: flex-end; }
+    button { border: 1px solid #07533D; background: #fff; color: #07533D; border-radius: 6px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+    button.main { background: #07533D; color: #fff; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .note { font-size: 12px; color: #6f6a5f; border-top: 1px solid #e3ddd0; margin-top: 16px; padding-top: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Offline ERP (Qbizo) connection</h1>
+    <p>Reports read the Qbizo database on the shop network. Read-only — nothing in Qbizo is changed.</p>
+  </header>
+  <main>
+    <form id="f" autocomplete="off">
+      <div class="row">
+        <label>Server (IP or name)<input name="server" required placeholder="192.168.30.23"></label>
+        <label>Port<input name="port" type="number" min="1" max="65535" value="1433"></label>
+      </div>
+      <label>Database<input name="database" required placeholder="MIZARA"></label>
+      <p class="hint">Use the live database (MIZARA), not MIZARA_TEST.</p>
+      <label>SQL login<input name="user" required></label>
+      <label>Password<input name="password" type="password" placeholder=""></label>
+      <p class="hint" id="pw-hint">Saved encrypted on this PC with Windows protection.</p>
+      <div class="msg" id="msg" role="alert"></div>
+      <div class="btns">
+        <button type="button" id="close">Close</button>
+        <button type="button" id="test">Test</button>
+        <button type="submit" class="main" id="save">Save</button>
+      </div>
+    </form>
+    <p class="note">Tip: a SQL login with read-only access (db_datareader on MIZARA) is safest for reports.</p>
+  </main>
+  <script>
+    const f = document.getElementById('f'), msg = document.getElementById('msg');
+    const show = (t, ok) => { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    const data = () => ({ server: f.server.value.trim(), port: Number(f.port.value) || 1433, database: f.database.value.trim(), user: f.user.value.trim(), password: f.password.value });
+    const busy = on => ['test', 'save'].forEach(id => document.getElementById(id).disabled = on);
+    const info = i => `Connected to ${i.db}: ${Number(i.bills).toLocaleString('en-IN')} bills, last bill ${i.last_bill || '—'}.`;
+    window.qbizoSettings.get().then(s => {
+      if (!s) return;
+      if (s.server) f.server.value = s.server;
+      if (s.port) f.port.value = s.port;
+      f.database.value = s.database || 'MIZARA';
+      if (s.user) f.user.value = s.user;
+      if (s.configured) { f.password.placeholder = '•••••••• (saved — leave empty to keep)'; }
+    });
+    document.getElementById('test').onclick = async () => {
+      busy(true); show('Connecting…', true);
+      const r = await window.qbizoSettings.test(data()); busy(false);
+      r.ok ? show(info(r.info), true) : show(r.message, false);
+    };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const d = data();
+      if (/_TEST$/i.test(d.database)) { show('That is the test database — use the live one (MIZARA).', false); return; }
+      busy(true); show('Saving…', true);
+      const r = await window.qbizoSettings.save(d); busy(false);
+      if (r.ok) { show(info(r.info) + ' Saved.', true); f.password.value = ''; setTimeout(() => window.qbizoSettings.close(), 1200); }
+      else show(r.message, false);
+    };
+    document.getElementById('close').onclick = () => window.qbizoSettings.close();
+  </script>
+</body>
+</html>

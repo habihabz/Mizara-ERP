@@ -5,6 +5,9 @@ import { User } from '../../models/user.model';
 import { ILoginService } from '../../services/ilogin.service';
 import { UserCredential } from '../../models/usercredential.model';
 import { SnackBarService } from '../../services/isnackbar.service';
+import { IShopService } from '../../services/ishop.service';
+import { ShopContextService } from '../../services/shop-context.service';
+import { Shop } from '../../models/shop.model';
 
 @Component({
   selector: 'app-login',
@@ -14,12 +17,18 @@ import { SnackBarService } from '../../services/isnackbar.service';
 export class LoginComponent implements OnInit {
   user: User = new User();
   credential: UserCredential = new UserCredential();
+  step: 'login' | 'shop' = 'login';
+  shops: Shop[] = [];
+  selectedShopId = 0;
+  loggedInUser: any = null;
 
   constructor(
-    private http: HttpClient, 
+    private http: HttpClient,
     private router: Router,
     private iloginService: ILoginService,
     private snackBarService: SnackBarService,
+    private ishopService: IShopService,
+    private shopContext: ShopContextService,
     private el: ElementRef
   ) {}
 
@@ -35,7 +44,10 @@ export class LoginComponent implements OnInit {
     }
   }
 
-  ngOnInit(): void {}
+  ngOnInit(): void {
+    // Opening the login page (or /logout) ends the shop session
+    this.shopContext.clear();
+  }
 
   onLogin(): void {
     this.iloginService.getLogin(this.credential).subscribe({
@@ -45,8 +57,9 @@ export class LoginComponent implements OnInit {
           // Store JWT token in local storage
           localStorage.setItem('token', data.token);
           sessionStorage.setItem('user',JSON.stringify(data.user))
-          // Navigate to the home page
-          this.router.navigate(['dashboard']);
+          // Next step: choose the shop to work in (global for the session)
+          this.loggedInUser = data.user;
+          this.loadShops();
         } else {
           this.snackBarService.showError(data.message);
         
@@ -62,8 +75,39 @@ export class LoginComponent implements OnInit {
     });
   }
 
+  // ─── Shop selection (step 2) ─────────────────────────────
+  private loadShops(): void {
+    this.ishopService.getShops().subscribe({
+      next: (shops: Shop[]) => {
+        this.shops = shops.filter(s => s.s_active_yn === 'Y');
+        if (this.shops.length === 0) { this.snackBarService.showError('No active shop. Ask an admin to add one.'); return; }
+        if (this.shops.length === 1) { this.chooseShop(this.shops[0]); return; }
+        const last = this.shopContext.lastShopOf(this.loggedInUser?.u_id || 0);
+        this.selectedShopId = this.shops.some(s => s.s_id === last) ? last : this.shops[0].s_id;
+        this.step = 'shop';
+      },
+      error: () => this.snackBarService.showError('Could not load shops')
+    });
+  }
+
+  chooseShop(shop?: Shop): void {
+    const s = shop || this.shops.find(x => x.s_id === +this.selectedShopId);
+    if (!s) { this.snackBarService.showError('Please select a shop'); return; }
+    this.shopContext.set({ s_id: s.s_id, s_name: s.s_name }, this.loggedInUser?.u_id);
+    // Desktop app: let the user pick Online ERP / Offline ERP (Qbizo) / website first
+    this.router.navigate([(window as any).mizaraDesktop?.isDesktop ? 'start' : 'dashboard']);
+  }
+
+  backToLogin(): void {
+    localStorage.removeItem('token');
+    sessionStorage.removeItem('user');
+    this.shopContext.clear();
+    this.step = 'login';
+  }
+
   logout(): void {
     localStorage.removeItem('token'); // Remove token on logout
+    this.shopContext.clear();
     this.router.navigate(['login']);
   }
 }

@@ -1,0 +1,32 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace Mizara_Erp.Server.Models
+{
+    public class Attendance
+    {
+        [Key]
+        public int a_id { get; set; }
+        public int a_employee { get; set; }
+        public string? a_employee_code { get; set; }
+        public string? a_employee_name { get; set; }
+        public int? a_shop { get; set; }
+        public string? a_shop_name { get; set; }
+        public string? a_pay_type { get; set; }
+        public decimal? a_salary { get; set; }
+        public DateTime a_date { get; set; }
+        public string a_start_time { get; set; } = "";
+        public string? a_end_time { get; set; }
+        public decimal? a_hours { get; set; }
+        public string? a_remarks { get; set; }
+        public int a_cre_by { get; set; }
+        public string? a_cre_by_name { get; set; }
+        public DateTime? a_cre_date { get; set; }
+    }
+
+    public class AttendanceFilter
+    {
+        public int employee { get; set; }
+        public DateTime? from_date { get; set; }
+        public DateTime? to_date { get; set; }
+    }
+}

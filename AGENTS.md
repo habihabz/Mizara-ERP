@@ -1,9 +1,25 @@
 # AI Assistant Instructions & Project Guidelines
 
 > **MANDATORY INSTRUCTION FOR ALL AI SESSIONS**:
-> Always read [docs/PROJECT_CONTEXT.md](docs/PROJECT_CONTEXT.md) at the beginning of any requirement or task to fully understand the project context, file mapping, and business logic before making changes.
+> For **every** prompt, before exploring any code, pick the 1–2 files below that match the task and read only those. Never read all of them, never scan the repo.
+>
+> | Task is about… | Read |
+> | :--- | :--- |
+> | Where a module's files are | [docs/context/file-map.md](docs/context/file-map.md) |
+> | Tables, columns, SP / function names | [docs/context/database-schema.md](docs/context/database-schema.md) |
+> | Writing SQL (naming, rules, script layout, menus) | [docs/context/database-rules.md](docs/context/database-rules.md) |
+> | Module behaviour (HR, cash, bank, purchase money, roadmap) | [docs/context/business-rules.md](docs/context/business-rules.md) |
+> | Backend layering, templates, config, security | [docs/context/architecture.md](docs/context/architecture.md) |
+> | Angular code, page layout, grids, charts | [docs/context/frontend.md](docs/context/frontend.md) |
+> | Flutter app | [docs/context/mobile.md](docs/context/mobile.md) |
+> | Windows desktop app (Electron) | [docs/context/desktop.md](docs/context/desktop.md) |
+> | Public shop website (mizarafancy.com) | [docs/context/website.md](docs/context/website.md) |
+> | Online shop (shop.mizarafancy.com, storefront + store API) | [docs/context/shop.md](docs/context/shop.md) |
+> | New CRUD screen or report (step-by-step) | [docs/context/recipes.md](docs/context/recipes.md) |
+>
+> If the user names the exact file, skip the docs and open that file. After adding a table, SP, controller, page or rule, update the matching `docs/context/` file in the same change.
 
-**Mizara ERP** manages a fancy store selling jewellery, cosmetics and perfume. It was created from the T-Comp laptop ERP as a template: the architecture, coding style, UI design system, grids, charts and AI assistant are kept; laptop/Noon modules were removed. Products, purchasing, sales/POS and stock are still to be built (roadmap: PROJECT_CONTEXT §11).
+**Mizara ERP** manages a fancy store selling jewellery, cosmetics and perfume. It was created from the T-Comp laptop ERP as a template: the architecture, coding style, UI design system, grids, charts and AI assistant are kept; laptop/Noon modules were removed. Products, purchasing, sales/POS and stock are still to be built (roadmap: [docs/context/business-rules.md](docs/context/business-rules.md)).
 
 ---
 
@@ -11,7 +27,7 @@
 
 When working on any requirement, bug fix, or feature addition in this repository, **you must follow the established architecture, standards, and methods**:
 
-### Backend (.NET 8 — `Mizara-Erp.Server`, namespace `Mizara_Erp.Server`)
+### Backend (.NET 10 — `Mizara-Erp.Server`, namespace `Mizara_Erp.Server`)
 - **Architecture Pattern**: Maintain strict 3-tier layering: `Controller` -> `Service Interface (IServices.cs)` -> `Repository Implementation (Repository.cs)`.
 - **Database Access**:
   - Use **EF Core `DBContext`** for standard CRUD entities.
@@ -35,12 +51,16 @@ When working on any requirement, bug fix, or feature addition in this repository
 ### Frontend (Angular 18 — `mizara-erp.client`)
 - **Component Design**: Follow Angular 18 standards; adhere to existing patterns in `src/app/pages/`.
 - **Data Grids**: Use **AG-Grid Enterprise** (`ag-grid-angular`) for tabular reports, matching the configuration styles used across the project.
-- **Charts**: Chart.js 4 following [docs/PROJECT_CONTEXT.md §5.8](docs/PROJECT_CONTEXT.md#58-charts-chartjs-4) (Tabular/Graph toggle, destroy before re-render, PNG download).
-- **UI & Alerts**: Use **Bootstrap 5**, **Angular Material**, and **SweetAlert2** (`Swal.fire(...)`) for user feedback/dialogs.
+- **Charts**: Chart.js 4 following [docs/context/frontend.md](docs/context/frontend.md) "Charts" (Tabular/Graph toggle, destroy before re-render, PNG download).
+- **UI & Alerts**: Use **Bootstrap 4.3.1 CSS classes** (see [docs/context/frontend.md](docs/context/frontend.md) — BS5-only classes do not apply), **Angular Material**, and **SweetAlert2** (`Swal.fire(...)`) for user feedback/dialogs.
 - **State & HTTP**: Use RxJS observables and inject shared services; never bypass HTTP interceptors.
-- **UI Design**: Follow the **UI Design System** in [docs/PROJECT_CONTEXT.md §5](docs/PROJECT_CONTEXT.md#5-ui-design-system-web): `right_col` page shell + breadcrumb, filter bar, `x_panel`, `ag-theme-quartz ag-theme-acmecorp` grids with `#669999` pinned totals row, Font Awesome 4 icons, `SnackBarService` for toasts and SweetAlert2 for confirmations.
-- **New Pages**: Declare in `app.module.ts`, add the route under the `LayoutComponent` children, and register the menu in SQL (`Menus` + `RoleMenu`, `m_link` = route path). Full checklist: [docs/PROJECT_CONTEXT.md §8](docs/PROJECT_CONTEXT.md#8-new-feature-recipe-end-to-end-checklist).
+- **UI Design**: Follow the **UI Design System** in [docs/context/frontend.md](docs/context/frontend.md): `right_col` page shell + breadcrumb, filter bar, `x_panel`, `ag-theme-quartz ag-theme-acmecorp` grids with `#669999` pinned totals row, Font Awesome 4 icons, `SnackBarService` for toasts and SweetAlert2 for confirmations.
+- **New Pages**: Declare in `app.module.ts`, add the route under the `LayoutComponent` children, and register the menu in SQL (`Menus` + `RoleMenu`, `m_link` = route path). Full checklist: [docs/context/recipes.md](docs/context/recipes.md).
 - **Reference patterns**: `docs/reference-patterns/` holds (non-compiled) model pages from the original ERP — report with charts, dynamic grid report, master-detail transaction.
+
+### Desktop App (Electron — `mizara-erp.desktop`)
+- **Web and desktop share one codebase**: the desktop app opens the deployed Angular app, so every screen or feature change is made **once** in `mizara-erp.client` (plus API/DB) and reaches web and desktop together after `deploy/publish.ps1`. Never duplicate pages in `mizara-erp.desktop`.
+- Desktop-specific UI: branch in Angular on `window.mizaraDesktop?.isDesktop`. Only window, menu, offline-page and installer changes go in `mizara-erp.desktop` (bump its `version`, `npm run dist`). Details: [docs/context/desktop.md](docs/context/desktop.md).
 
 ### Mobile App (Flutter — `mizara-erp.mobile.app`)
 - **State Management**: Use `Provider`.
@@ -52,5 +72,6 @@ When working on any requirement, bug fix, or feature addition in this repository
 
 ## 2. Token Reduction Checklist
 - **Never grep or scan the entire repository blindly.**
-- Consult the **AI Token-Reduction Domain Index** in [docs/PROJECT_CONTEXT.md §9](docs/PROJECT_CONTEXT.md#9-ai-token-reduction-domain-index-quick-file-map) to immediately locate the target files for any domain.
-- When you add a controller, page, SQL script or convention, update `docs/PROJECT_CONTEXT.md` in the same change so it never goes stale.
+- Locate files with [docs/context/file-map.md](docs/context/file-map.md); look up tables/columns/SPs in [docs/context/database-schema.md](docs/context/database-schema.md) instead of opening SQL scripts.
+- Search large files (`db/create_cash_management.sql`, reference-pattern components) by name; don't read them whole.
+- When you add a table, SP, controller, page, rule or convention, update the matching file in `docs/context/` in the same change so it never goes stale.

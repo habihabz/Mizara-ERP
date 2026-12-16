@@ -230,3 +230,11 @@
   overflow-y: auto;
 }
 
+
+/* compact = inside the chat-bot popup: fill the panel */
+:host(.compact) { display: block; height: 100%; }
+:host(.compact) .container { height: 100%; padding: 0; }
+:host(.compact) .chat-row { height: 100%; margin: 0; }
+:host(.compact) .chat-row > div { height: 100%; padding: 0; }
+:host(.compact) .chat-wrapper { height: 100%; border: 0; border-radius: 0; }
+:host(.compact) .card.h-100 { border: 0; border-radius: 0; }

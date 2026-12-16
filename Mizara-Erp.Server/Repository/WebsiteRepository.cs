@@ -1,0 +1,180 @@
+using Mizara_Erp.Server.Models;
+using Mizara_Erp.Server.Services;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
+using System.Text.Json;
+
+namespace Mizara_Erp.Server.Repository
+{
+    public class WebsiteRepository : IWebsite
+    {
+        private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".webp" };
+        private const long MaxImageBytes = 5 * 1024 * 1024;
+
+        private readonly DBContext db;
+        private readonly IConfiguration config;
+        private readonly IWebHostEnvironment env;
+
+        public WebsiteRepository(DBContext _db, IConfiguration _config, IWebHostEnvironment _env)
+        {
+            db = _db;
+            config = _config;
+            env = _env;
+        }
+
+        private static SqlParameter param(string name, SqlDbType type, object? value) =>
+            new SqlParameter(name, type) { Value = value ?? DBNull.Value };
+
+        private DbResult write(string sp, string json, int user) =>
+            db.Set<DbResult>().FromSqlRaw($"EXEC dbo.{sp} @json, @user",
+                param("json", SqlDbType.NVarChar, json), param("user", SqlDbType.Int, user))
+              .ToList().FirstOrDefault() ?? new DbResult();
+
+        private DbResult byId(string sp, int id) =>
+            db.Set<DbResult>().FromSqlRaw($"EXEC dbo.{sp} @id", param("id", SqlDbType.Int, id))
+              .ToList().FirstOrDefault() ?? new DbResult();
+
+        private static string yn(bool b) => b ? "Y" : "N";
+
+        // ─── Settings ─────────────────────────────────────────
+        public List<WebSetting> getWebSettings() =>
+            db.Set<WebSetting>().FromSqlRaw("EXEC dbo.getWebSettings").ToList();
+
+        public DbResult saveWebSettings(WebSettingsSaveRequest request)
+        {
+            var json = JsonSerializer.Serialize(request.settings.Select(s => new { s.ws_key, s.ws_value }));
+            return write("saveWebSettings", json, request.user);
+        }
+
+        // ─── Slides ───────────────────────────────────────────
+        public List<WebSlide> getWebSlides(bool activeOnly) =>
+            db.Set<WebSlide>().FromSqlRaw("EXEC dbo.getWebSlides @active_only",
+                param("active_only", SqlDbType.Char, yn(activeOnly))).ToList();
+
+        public DbResult createOrUpdateWebSlide(WebSlide slide, int user) =>
+            write("createOrUpdateWebSlide", JsonSerializer.Serialize(slide), user);
+
+        public DbResult deleteWebSlide(int id) => byId("deleteWebSlide", id);
+
+        // ─── Collections ──────────────────────────────────────
+        public List<WebCollection> getWebCollections(bool activeOnly) =>
+            db.Set<WebCollection>().FromSqlRaw("EXEC dbo.getWebCollections @active_only",
+                param("active_only", SqlDbType.Char, yn(activeOnly))).ToList();
+
+        public DbResult createOrUpdateWebCollection(WebCollection collection, int user) =>
+            write("createOrUpdateWebCollection", JsonSerializer.Serialize(collection), user);
+
+        public DbResult deleteWebCollection(int id) => byId("deleteWebCollection", id);
+
+        // ─── Products ─────────────────────────────────────────
+        public List<WebProduct> getWebProducts(int collection, bool activeOnly, bool featuredOnly = false, string collectionSlug = "") =>
+            db.Set<WebProduct>().FromSqlRaw("EXEC dbo.getWebProducts @collection, @active_only, @featured, @collection_slug",
+                param("collection", SqlDbType.Int, collection),
+                param("active_only", SqlDbType.Char, yn(activeOnly)),
+                param("featured", SqlDbType.Char, yn(featuredOnly)),
+                param("collection_slug", SqlDbType.VarChar, collectionSlug ?? "")).ToList();
+
+        public DbResult createOrUpdateWebProduct(WebProduct product, int user) =>
+            write("createOrUpdateWebProduct", JsonSerializer.Serialize(product), user);
+
+        public DbResult deleteWebProduct(int id) => byId("deleteWebProduct", id);
+
+        // ─── Enquiries ────────────────────────────────────────
+        public List<WebEnquiry> getWebEnquiries(WebEnquiryFilter filter) =>
+            db.Set<WebEnquiry>().FromSqlRaw("EXEC dbo.getWebEnquiries @status, @from_date, @to_date",
+                param("status", SqlDbType.VarChar, filter.status ?? ""),
+                param("from_date", SqlDbType.Date, filter.from_date),
+                param("to_date", SqlDbType.Date, filter.to_date)).ToList();
+
+        public DbResult createWebEnquiry(WebEnquiryForm form, string ip)
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                form.we_name, form.we_phone, form.we_email, form.we_subject, form.we_message, form.we_product
+            });
+            return db.Set<DbResult>().FromSqlRaw("EXEC dbo.createWebEnquiry @json, @ip",
+                    param("json", SqlDbType.NVarChar, json), param("ip", SqlDbType.VarChar, ip))
+                .ToList().FirstOrDefault() ?? new DbResult();
+        }
+
+        public DbResult updateWebEnquiry(WebEnquiryUpdate r) =>
+            db.Set<DbResult>().FromSqlRaw("EXEC dbo.updateWebEnquiry @id, @status, @notes, @user",
+                    param("id", SqlDbType.Int, r.id),
+                    param("status", SqlDbType.VarChar, r.status ?? "New"),
+                    param("notes", SqlDbType.NVarChar, r.notes ?? ""),
+                    param("user", SqlDbType.Int, r.user))
+                .ToList().FirstOrDefault() ?? new DbResult();
+
+        public DbResult deleteWebEnquiry(int id) => byId("deleteWebEnquiry", id);
+
+        // ─── Public website bundle ────────────────────────────
+        public WebSiteData getSiteData() => new WebSiteData
+        {
+            settings = getWebSettings().ToDictionary(s => s.ws_key, s => s.ws_value ?? ""),
+            slides = getWebSlides(true),
+            collections = getWebCollections(true),
+            featured = getWebProducts(0, true, true),
+        };
+
+        // ─── Images ───────────────────────────────────────────
+        // Folder: ConnectionStrings:FileLocation + "website" when that drive exists,
+        // otherwise <content root>/App_Data/Attachments/website. Served by PublicController.getImage.
+        private string imageFolder()
+        {
+            var configured = config["ConnectionStrings:FileLocation"];
+            var drive = string.IsNullOrWhiteSpace(configured) ? null : Path.GetPathRoot(Path.GetFullPath(configured));
+            var root = drive != null && Directory.Exists(drive)
+                ? configured!
+                : Path.Combine(env.ContentRootPath, "App_Data", "Attachments");
+            var folder = Path.Combine(root, "website");
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
+        // Real image check (not just the extension): JPEG FF D8 FF, PNG 89 50 4E 47, WEBP "RIFF....WEBP"
+        private static bool looksLikeImage(byte[] h, string ext) => ext switch
+        {
+            ".jpg" or ".jpeg" => h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF,
+            ".png" => h.Length >= 4 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47,
+            ".webp" => h.Length >= 12 && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F'
+                                      && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P',
+            _ => false
+        };
+
+        public async Task<WebImageResult> saveWebImage(IFormFile file)
+        {
+            if (file == null || file.Length == 0)
+                return new WebImageResult { message = "Please choose an image" };
+            if (file.Length > MaxImageBytes)
+                return new WebImageResult { message = "Image is too large (max 5 MB)" };
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (!ImageExtensions.Contains(ext))
+                return new WebImageResult { message = "Only JPG, PNG or WEBP images are allowed" };
+
+            var head = new byte[12];
+            await using (var s = file.OpenReadStream())
+            {
+                var read = await s.ReadAsync(head.AsMemory(0, 12));
+                if (!looksLikeImage(head.Take(read).ToArray(), ext))
+                    return new WebImageResult { message = "The file is not a valid image" };
+            }
+
+            var stored = $"{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}{(ext == ".jpeg" ? ".jpg" : ext)}";
+            await using (var fs = new FileStream(Path.Combine(imageFolder(), stored), FileMode.CreateNew))
+            {
+                await file.CopyToAsync(fs);
+            }
+            return new WebImageResult { file_name = stored, message = "Success" };
+        }
+
+        public string? getWebImagePath(string fileName)
+        {
+            if (string.IsNullOrWhiteSpace(fileName)) return null;
+            var name = Path.GetFileName(fileName);                       // no folders / traversal
+            if (!ImageExtensions.Contains(Path.GetExtension(name).ToLowerInvariant())) return null;
+            var full = Path.Combine(imageFolder(), name);
+            return File.Exists(full) ? full : null;
+        }
+    }
+}

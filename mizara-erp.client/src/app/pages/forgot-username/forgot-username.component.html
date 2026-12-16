@@ -2,7 +2,7 @@
   <div class="glass-card">
 
     <div class="logo-container">
-      <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+      <img src="/public/images/mizara-logo.png" alt="Mizara Logo" class="logo">
       <h2 class="welcome-text">{{ step === 'sent' ? 'Check Your Email' : 'Forgot Username' }}</h2>
       <p class="subtitle" *ngIf="step === 'email'">Enter your email to get your username</p>
       <p class="subtitle" *ngIf="step === 'sent'">We sent your username to {{ passwordResetParms.email }}</p>

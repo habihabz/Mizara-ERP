@@ -1,0 +1,30 @@
+/* AI Assistant chat-bot popup (opened from the top-bar "Ask AI" button) */
+.ai-panel {
+  position: fixed; right: 18px; bottom: 18px; z-index: 1030;
+  width: 480px; max-width: calc(100vw - 24px); height: 78vh; max-height: calc(100vh - 80px);
+  display: none; flex-direction: column; background: #fff;
+  border: 1px solid #d8d2c4; border-radius: 14px; box-shadow: 0 12px 40px rgba(0, 0, 0, .22); overflow: hidden;
+}
+.ai-panel.open { display: flex; animation: ai-panel-in .18s ease-out; }
+@keyframes ai-panel-in { from { opacity: 0; margin-bottom: -12px; } to { opacity: 1; margin-bottom: 0; } }
+.ai-panel-head {
+  display: flex; align-items: center; justify-content: space-between; flex: 0 0 auto;
+  padding: 10px 14px; background: linear-gradient(135deg, #07533D, #043325); color: #fff; font-weight: 600;
+}
+.ai-panel-head .fa-magic { color: #E8CF9F; margin-right: 6px; }
+.ai-panel-tools button {
+  border: 0; background: rgba(255, 255, 255, .12); color: #fff; width: 30px; height: 30px; border-radius: 50%; margin-left: 6px; cursor: pointer;
+}
+.ai-panel-tools button:hover, .ai-panel-tools button.on { background: #CFA86E; color: #043325; }
+.ai-panel-body { flex: 1 1 auto; min-height: 0; padding: 8px; }
+@media (max-width: 576px) {
+  .ai-panel { right: 0; bottom: 0; width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; }
+}
+
+/* top-bar "Ask AI" button */
+.ai-launch { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #CFA86E; background: #fff; color: #07533D;
+  border-radius: 18px; padding: 4px 12px; font-weight: 600; font-size: 13px; cursor: pointer; }
+@media (max-width: 767px) { .ai-launch .ai-txt { display: none; } }
+.ai-launch .fa { color: #A9844A; }
+.ai-launch.on, .ai-launch:hover { background: #07533D; color: #fff; border-color: #07533D; }
+.ai-launch.on .fa, .ai-launch:hover .fa { color: #E8CF9F; }

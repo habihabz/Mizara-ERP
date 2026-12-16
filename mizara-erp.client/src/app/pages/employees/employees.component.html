@@ -1,0 +1,268 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>HR</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Employees</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="createEmployee()"><i class="fa fa-plus"></i> Create</button>
+            <div class="clearfix"></div>
+        </div>
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-3">
+                    <label for="statusFilter">Status</label>
+                    <select id="statusFilter" class="form-control" [(ngModel)]="statusFilter"
+                        (ngModelChange)="applyStatusFilter()">
+                        <option value="Y">Active</option>
+                        <option value="N">Inactive</option>
+                        <option value="All">All</option>
+                    </select>
+                </div>
+                <div class="col-md-6 legend">
+                    <span class="badge expired">Expired</span>
+                    <span class="badge expiring">Expires within 30 days</span>
+                </div>
+                <div class="col-md-3">
+                    <button type="button" class="btn btn-outline-secondary pull-right" (click)="onExport()"><i
+                            class="fa fa-file-excel-o" aria-hidden="true"></i> Export to Excel</button>
+                </div>
+            </div>
+            <div *ngIf="employees.length === 0">
+                &nbsp;No Employees found.
+                <br />
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #employeeGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="employees" [columnDefs]="colDefs"
+                        [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        (modelUpdated)="onGridModelUpdated($event)" (gridReady)="onGridReady($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="employeeFormModal" role="dialog" aria-labelledby="employeeFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="employeeFormModalLabel">
+                    {{ employee.e_id ? 'Update Employee - ' + employee.e_code : 'Create Employee' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #employeeForm="ngForm">
+                    <h6 class="section-title">Basic Details</h6>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_code">Employee Code</label>
+                                <input type="text" id="e_code" class="form-control" [(ngModel)]="employee.e_code"
+                                    name="e_code" maxlength="20" placeholder="Auto (EMP0001)">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_name">Name <span class="req">*</span></label>
+                                <input type="text" id="e_name" class="form-control" [(ngModel)]="employee.e_name"
+                                    name="e_name" maxlength="200" required>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_designation">Designation <span class="req">*</span></label>
+                                <select appSelect2 id="e_designation" class="form-control" name="e_designation"
+                                    (selectionChanged)="onDesignationChange($event);">
+                                    <option [value]="0">Select Designation</option>
+                                    <option *ngFor="let d of designations" [value]="d.md_id">{{ d.md_name }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_shop">Shop <span class="req">*</span></label>
+                                <select appSelect2 id="e_shop" class="form-control" name="e_shop"
+                                    (selectionChanged)="onShopChange($event);">
+                                    <option [value]="0">Select Shop</option>
+                                    <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_join_date">Joining Date</label>
+                                <input type="date" id="e_join_date" class="form-control"
+                                    [(ngModel)]="employee.e_join_date" name="e_join_date">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_email">Email</label>
+                                <input type="email" id="e_email" class="form-control" [(ngModel)]="employee.e_email"
+                                    name="e_email" maxlength="200">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_nationality">Nationality</label>
+                                <input type="text" id="e_nationality" class="form-control"
+                                    [(ngModel)]="employee.e_nationality" name="e_nationality" maxlength="100">
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="section-title">Contact</h6>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_country_code">Country Code</label>
+                                <select appSelect2 id="e_country_code" class="form-control" name="e_country_code"
+                                    (selectionChanged)="onCountryCodeChange($event);">
+                                    <option [value]="0">Select Country Code</option>
+                                    <option *ngFor="let cc of countrycodes" [value]="cc.cc_code">{{ cc.cc_name + ' ' +
+                                        cc.cc_code }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_phone">Mobile Phone</label>
+                                <input type="text" id="e_phone" class="form-control" [(ngModel)]="employee.e_phone"
+                                    name="e_phone" maxlength="50">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_home_country_code">Home Country Code</label>
+                                <select appSelect2 id="e_home_country_code" class="form-control"
+                                    name="e_home_country_code" (selectionChanged)="onHomeCountryCodeChange($event);">
+                                    <option [value]="0">Select Country Code</option>
+                                    <option *ngFor="let cc of countrycodes" [value]="cc.cc_code">{{ cc.cc_name + ' ' +
+                                        cc.cc_code }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_home_phone">Home Phone</label>
+                                <input type="text" id="e_home_phone" class="form-control"
+                                    [(ngModel)]="employee.e_home_phone" name="e_home_phone" maxlength="50">
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="section-title">Documents</h6>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_aadhaar_no">Aadhaar No</label>
+                                <input type="text" id="e_aadhaar_no" class="form-control"
+                                    [(ngModel)]="employee.e_aadhaar_no" name="e_aadhaar_no" maxlength="14"
+                                    inputmode="numeric" placeholder="XXXX XXXX XXXX">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_passport_no">Passport No</label>
+                                <input type="text" id="e_passport_no" class="form-control"
+                                    [(ngModel)]="employee.e_passport_no" name="e_passport_no" maxlength="30">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_passport_expiry">Passport Expiry</label>
+                                <input type="date" id="e_passport_expiry" class="form-control"
+                                    [(ngModel)]="employee.e_passport_expiry" name="e_passport_expiry">
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_visa_expiry">Visa Expiry</label>
+                                <input type="date" id="e_visa_expiry" class="form-control"
+                                    [(ngModel)]="employee.e_visa_expiry" name="e_visa_expiry">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="e_aadhaar_details">Aadhaar Details</label>
+                                <textarea id="e_aadhaar_details" class="form-control" rows="1" maxlength="500"
+                                    [(ngModel)]="employee.e_aadhaar_details" name="e_aadhaar_details"
+                                    placeholder="Name and address as per Aadhaar"></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="section-title">Employment</h6>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_pay_type">Pay Type</label>
+                                <select id="e_pay_type" class="form-control" [(ngModel)]="employee.e_pay_type"
+                                    name="e_pay_type">
+                                    <option value="Fixed">Fixed (Monthly)</option>
+                                    <option value="Hourly">Hourly</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_salary">{{ employee.e_pay_type === 'Hourly' ? 'Hourly Rate' : 'Monthly Salary' }}</label>
+                                <div class="input-group">
+                                    <input type="number" id="e_salary" class="form-control" min="0" step="0.01"
+                                        [(ngModel)]="employee.e_salary" name="e_salary">
+                                    <div class="input-group-append"><span class="input-group-text">{{ employee.e_pay_type === 'Hourly' ? '/ hour' : '/ month' }}</span></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_user">ERP Login User</label>
+                                <select appSelect2 id="e_user" class="form-control" name="e_user"
+                                    (selectionChanged)="onUserChange($event);">
+                                    <option [value]="0">No login</option>
+                                    <option *ngFor="let u of users" [value]="u.u_id">{{ u.u_username }} - {{ u.u_name }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="e_active_yn">Status</label>
+                                <select id="e_active_yn" class="form-control" [(ngModel)]="employee.e_active_yn"
+                                    name="e_active_yn">
+                                    <option value="Y">Active</option>
+                                    <option value="N">Inactive</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="e_remarks">Remarks</label>
+                                <textarea id="e_remarks" class="form-control" rows="1" maxlength="500"
+                                    [(ngModel)]="employee.e_remarks" name="e_remarks"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateEmployee()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

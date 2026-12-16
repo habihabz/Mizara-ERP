@@ -37,5 +37,21 @@ namespace Mizara_Erp.Server.Controllers
         //         return BadRequest(new { message = ex.Message });
         //     }
         // }
+
+        [HttpPost("getHrDashboard")]
+        [Authorize]
+        public ActionResult getHrDashboard([FromBody] ReportParms reportParms)
+        {
+            try
+            {
+                DataTable datatable = ireport.getHrDashboard(reportParms);
+                return Ok(new DataTableConvert().ConvertDataTableToList(datatable));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error in getHrDashboard");
+                return BadRequest(new { message = ex.Message });
+            }
+        }
     }
 }

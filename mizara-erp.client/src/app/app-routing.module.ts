@@ -18,6 +18,27 @@ import { MakeComponent } from './pages/make/make.component';
 import { ShopComponent } from './pages/shop/shop.component';
 import { SuppliersComponent } from './pages/suppliers/suppliers.component';
 import { CustomersComponent } from './pages/customers/customers.component';
+import { EmployeesComponent } from './pages/employees/employees.component';
+import { AttendanceComponent } from './pages/attendance/attendance.component';
+import { PayrollReportComponent } from './pages/payroll-report/payroll-report.component';
+import { HrDashboardComponent } from './pages/hr-dashboard/hr-dashboard.component';
+import { WebsiteContentComponent } from './pages/website-content/website-content.component';
+import { WebsiteProductsComponent } from './pages/website-products/website-products.component';
+import { WebsiteEnquiriesComponent } from './pages/website-enquiries/website-enquiries.component';
+import { ProductsComponent } from './pages/products/products.component';
+import { CategoriesComponent } from './pages/categories/categories.component';
+import { BrandsComponent } from './pages/brands/brands.component';
+import { AttributesComponent } from './pages/attributes/attributes.component';
+import { ShopCustomersComponent } from './pages/shop-customers/shop-customers.component';
+import { StartComponent } from './pages/start/start.component';
+import { QbizoReportsComponent } from './pages/qbizo-reports/qbizo-reports.component';
+import { QbizoCustomersComponent } from './pages/qbizo-customers/qbizo-customers.component';
+import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
+import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.component';
+import { DailyCashComponent } from './pages/daily-cash/daily-cash.component';
+import { ExpensesComponent } from './pages/expenses/expenses.component';
+import { BankLedgerComponent } from './pages/bank-ledger/bank-ledger.component';
+import { PurchaseMoneyComponent } from './pages/purchase-money/purchase-money.component';
 import { CountryCodesComponent } from './pages/country.codes/country.codes.component';
 import { AiRulesComponent } from './pages/ai-rules/ai-rules.component';
 import { TableDetailComponent } from './pages/ai.table.info/table.detail.component';
@@ -52,6 +73,37 @@ const routes: Routes = [
       { path: 'shops', component: ShopComponent },
       { path: 'suppliers', component: SuppliersComponent },
       { path: 'customers', component: CustomersComponent },
+      { path: 'employees', component: EmployeesComponent },
+      { path: 'attendance', component: AttendanceComponent },
+      { path: 'payroll-report', component: PayrollReportComponent },
+      { path: 'hr-dashboard', component: HrDashboardComponent },
+      { path: 'website-content', component: WebsiteContentComponent },
+      { path: 'website-products', component: WebsiteProductsComponent },
+      { path: 'website-enquiries', component: WebsiteEnquiriesComponent },
+
+      // Catalog (product master)
+      { path: 'products', component: ProductsComponent },
+      { path: 'categories', component: CategoriesComponent },
+      { path: 'brands', component: BrandsComponent },
+      { path: 'attributes', component: AttributesComponent },
+
+      // Online shop
+      { path: 'shop-customers', component: ShopCustomersComponent },
+      { path: 'shop-orders', component: ShopOrdersComponent },
+
+      // Desktop start chooser + offline ERP (Qbizo) reports
+      { path: 'start', component: StartComponent },
+      { path: 'qbizo-reports', component: QbizoReportsComponent },
+      { path: 'qbizo-margins', component: QbizoReportsComponent, data: { tab: 'margins', title: 'Item Margins & Stock' } },
+      { path: 'qbizo-forecast', component: QbizoReportsComponent, data: { tab: 'forecast', title: 'Purchase Forecast' } },
+      { path: 'qbizo-customers', component: QbizoCustomersComponent },
+
+      // Accounts
+      { path: 'bank-accounts', component: BankAccountsComponent },
+      { path: 'daily-cash', component: DailyCashComponent },
+      { path: 'expenses', component: ExpensesComponent },
+      { path: 'purchase-money', component: PurchaseMoneyComponent },
+      { path: 'bank-ledger', component: BankLedgerComponent },
       { path: 'country-codes', component: CountryCodesComponent },
 
       // AI assistant

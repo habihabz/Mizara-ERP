@@ -1,10 +1,12 @@
 <div class="container">
-  <div class="card-header d-flex justify-content-between align-items-center py-2">
-    <span class="fw-semibold">AI Assistant</span>
-  </div>
-  <br/>
-  <div class="row">
-    <div class="col-md-9">
+  <ng-container *ngIf="!compact">
+    <div class="card-header d-flex justify-content-between align-items-center py-2">
+      <span class="fw-semibold">AI Assistant</span>
+    </div>
+    <br/>
+  </ng-container>
+  <div class="row chat-row">
+    <div [ngClass]="compact ? 'col-12' : 'col-md-9'" [hidden]="compact && showSaved">
       <div class="chat-wrapper">
 
         <!-- CHAT SCROLL AREA -->
@@ -73,7 +75,7 @@
 
       </div>
     </div>
-    <div class="col-md-3" *ngIf="savedPrompt">
+    <div [ngClass]="compact ? 'col-12' : 'col-md-3'" *ngIf="savedPrompt && (!compact || showSaved)">
       <div class="card h-100 shadow-sm">
 
         <div class="card-header d-flex justify-content-between align-items-center py-2">

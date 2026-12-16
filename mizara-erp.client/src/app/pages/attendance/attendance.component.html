@@ -1,0 +1,152 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>HR</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Attendance</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_title">
+            <button class="btn btn-warning" (click)="createAttendance()"><i class="fa fa-plus"></i> Record
+                Attendance</button>
+            <div class="clearfix"></div>
+        </div>
+        <div class="x_content" style="display: block;">
+            <!-- Filters -->
+            <div class="row filter-row align-items-end">
+                <div class="col-md-3">
+                    <label for="filterEmployee">Employee</label>
+                    <select appSelect2 id="filterEmployee" class="form-control" name="filterEmployee"
+                        (selectionChanged)="onFilterEmployeeChange($event);">
+                        <option [value]="0">All Employees</option>
+                        <option *ngFor="let e of employees" [value]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="filterFrom">From</label>
+                    <input type="date" id="filterFrom" class="form-control" [(ngModel)]="filter.from_date"
+                        (ngModelChange)="onFilterChange()">
+                </div>
+                <div class="col-md-2">
+                    <label for="filterTo">To</label>
+                    <input type="date" id="filterTo" class="form-control" [(ngModel)]="filter.to_date"
+                        (ngModelChange)="onFilterChange()">
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
+                            class="fa fa-file-excel-o"></i> Export</button>
+                </div>
+            </div>
+
+            <!-- Summary cards -->
+            <div class="row mt-2 mb-2">
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Records</div>
+                        <div class="value">{{ recordCount }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Total Hours</div>
+                        <div class="value hours">{{ totalHours.toFixed(2) }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Hourly Payable</div>
+                        <div class="value amount">{{ totalAmount.toFixed(2) }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div *ngIf="attendances.length === 0">
+                &nbsp;No attendance records found.
+                <br />
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #attendanceGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="attendances" [columnDefs]="colDefs"
+                        [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        (modelUpdated)="onGridModelUpdated($event)" (gridReady)="onGridReady($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Form -->
+<div class="modal fade" id="attendanceFormModal" role="dialog" aria-labelledby="attendanceFormModalLabel"
+    aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="attendanceFormModalLabel">
+                    {{ attendance.a_id ? 'Update Attendance' : 'Record Attendance' }}</h5>
+            </div>
+            <div class="modal-body">
+                <form #attendanceForm="ngForm">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="a_employee">Employee <span class="req">*</span></label>
+                                <select appSelect2 id="a_employee" class="form-control" name="a_employee"
+                                    (selectionChanged)="onEmployeeChange($event);">
+                                    <option [value]="0">Select Employee</option>
+                                    <option *ngFor="let e of employees" [value]="e.e_id">{{ e.e_code }} - {{ e.e_name
+                                        }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="a_date">Date <span class="req">*</span></label>
+                                <input type="date" id="a_date" class="form-control" [(ngModel)]="attendance.a_date"
+                                    name="a_date" required>
+                            </div>
+                        </div>
+                    </div>
+                    <h6 class="section-title">Time</h6>
+                    <div class="row">
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="a_start_time">Start Time <span class="req">*</span></label>
+                                <input type="time" id="a_start_time" class="form-control"
+                                    [(ngModel)]="attendance.a_start_time" name="a_start_time" required>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-group">
+                                <label for="a_end_time">End Time</label>
+                                <input type="time" id="a_end_time" class="form-control"
+                                    [(ngModel)]="attendance.a_end_time" name="a_end_time">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label>Hours Worked</label>
+                                <div class="hours-display">
+                                    <i class="fa fa-clock-o"></i> {{ calculatedHours }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label for="a_remarks">Remarks</label>
+                        <textarea id="a_remarks" class="form-control" rows="2" maxlength="500"
+                            [(ngModel)]="attendance.a_remarks" name="a_remarks"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="submit" class="btn btn-primary" (click)="createOrUpdateAttendance()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>

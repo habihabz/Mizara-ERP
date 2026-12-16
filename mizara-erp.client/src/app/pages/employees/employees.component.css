@@ -1,0 +1,27 @@
+.section-title {
+  margin: 12px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e5e5e5;
+  color: #669999;
+  font-weight: 600;
+}
+
+.req {
+  color: #d9534f;
+}
+
+.legend .badge {
+  margin-right: 8px;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+
+.legend .expired {
+  background-color: #f8d7da;
+  color: #721c24;
+}
+
+.legend .expiring {
+  background-color: #fff3cd;
+  color: #856404;
+}

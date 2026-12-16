@@ -1,0 +1,4 @@
+deploy/*.sh eol=lf
+deploy/*.service eol=lf
+deploy/*.conf eol=lf
+deploy/*.example eol=lf

@@ -4,92 +4,77 @@
       <a id="menu_toggle" (click)="toggleClicked()"><i class="fa fa-bars"></i></a>
     </div>
     <nav class="nav navbar-nav">
-      <ul class=" navbar-right">
-        <li class="nav-item dropdown open" style="padding-left: 15px;">
-          <a href="javascript:;" class="user-profile dropdown-toggle" aria-haspopup="true" id="navbarDropdown" data-toggle="dropdown" aria-expanded="false">
-            <!--<img src="/public/images/img.jpg" alt="">-->
-            {{ this.currentUser.u_name }}
+      <ul class="navbar-right topbar-right">
+        <!-- Desktop app: back to the start chooser (Online ERP / Offline ERP / website) -->
+        <li class="nav-item apps-link" *ngIf="isDesktop">
+          <a routerLink="/start" title="Online ERP, Offline ERP (Qbizo), website"><i class="fa fa-th"></i><span class="bell-txt">Apps</span></a>
+        </li>
+        <!-- AI Assistant chat bot (popup in the layout) -->
+        <li class="nav-item">
+          <button type="button" class="ai-launch" [class.on]="chatPanel.open" (click)="chatPanel.toggle()" title="AI Assistant">
+            <i class="fa fa-magic"></i><span class="ai-txt">Ask AI</span>
+          </button>
+        </li>
+        <!-- Current shop: global for every page. Admins can switch it. -->
+        <li class="nav-item order-bell" *ngIf="newOrders > 0">
+          <a routerLink="/shop-orders" [queryParams]="{}" title="New online orders" (click)="checkOrders()">
+            <i class="fa fa-shopping-cart"></i><span class="bell-cnt">{{ newOrders }}</span><span class="bell-txt">new order{{ newOrders > 1 ? 's' : '' }}</span>
           </a>
-          <div class="dropdown-menu dropdown-usermenu pull-right" aria-labelledby="navbarDropdown">
-            <a class="dropdown-item" href="javascript:;" (click)="openMyPasswordModal()">Change Password</a>
-            <!-- <a class="dropdown-item" href="javascript:;">
-              <span class="badge bg-red pull-right">50%</span>
-              <span>Settings</span>
+        </li>
+        <li class="nav-item dropdown shop-switch">
+          <a *ngIf="canSwitch" href="javascript:;" class="shop-chip" id="shopDropdown" data-toggle="dropdown"
+             aria-haspopup="true" aria-expanded="false" title="Switch shop">
+            <i class="fa fa-map-marker"></i> {{ shopContext.shopName || 'Select shop' }} <i class="fa fa-angle-down chev"></i>
+          </a>
+          <span *ngIf="!canSwitch" class="shop-chip locked" title="Your shop for this session">
+            <i class="fa fa-map-marker"></i> {{ shopContext.shopName }}
+          </span>
+          <div *ngIf="canSwitch" class="dropdown-menu dropdown-menu-right dropdown-usermenu" aria-labelledby="shopDropdown">
+            <span class="dropdown-header">Switch shop</span>
+            <a class="dropdown-item" href="javascript:;" *ngFor="let s of shops" (click)="switchShop(s)"
+               [class.active]="s.s_id === shopContext.shopId">
+              <i class="fa" [ngClass]="s.s_id === shopContext.shopId ? 'fa-check' : 'fa-map-marker'"></i> {{ s.s_name }}
             </a>
-             -->
-            <a class="dropdown-item" href="logout"><i class="fa fa-sign-out pull-right"></i> Log Out</a>
           </div>
         </li>
 
-       <!-- <li role="presentation" class="nav-item dropdown open">
-          <a href="javascript:;" class="dropdown-toggle info-number" id="navbarDropdown1" data-toggle="dropdown" aria-expanded="false">
-            <i class="fa fa-envelope-o"></i>
-            <span class="badge bg-green">6</span>
+        <!-- Logged-in user -->
+        <li class="nav-item dropdown user-menu">
+          <a href="javascript:;" class="user-profile" aria-haspopup="true" id="navbarDropdown" data-toggle="dropdown" aria-expanded="false">
+            <span class="user-avatar">{{ (currentUser.u_name || '?').charAt(0).toUpperCase() }}</span>
+            <span class="user-name">{{ currentUser.u_name }}</span>
+            <i class="fa fa-angle-down chev"></i>
           </a>
-          <ul class="dropdown-menu list-unstyled msg_list" role="menu" aria-labelledby="navbarDropdown1">
-            <li class="nav-item">
-              <a class="dropdown-item">
-                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
-                <span>
-                  <span>John Smith</span>
-                  <span class="time">3 mins ago</span>
-                </span>
-                <span class="message">
-                  Film festivals used to be do-or-die moments for movie makers. They were where...
-                </span>
-              </a>
-            </li>
-            <li class="nav-item">
-              <a class="dropdown-item">
-                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
-                <span>
-                  <span>John Smith</span>
-                  <span class="time">3 mins ago</span>
-                </span>
-                <span class="message">
-                  Film festivals used to be do-or-die moments for movie makers. They were where...
-                </span>
-              </a>
-            </li>
-            <li class="nav-item">
-              <a class="dropdown-item">
-                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
-                <span>
-                  <span>John Smith</span>
-                  <span class="time">3 mins ago</span>
-                </span>
-                <span class="message">
-                  Film festivals used to be do-or-die moments for movie makers. They were where...
-                </span>
-              </a>
-            </li>
-            <li class="nav-item">
-              <a class="dropdown-item">
-                <span class="image"><img src="/public/images/img.jpg" alt="Profile Image" /></span>
-                <span>
-                  <span>John Smith</span>
-                  <span class="time">3 mins ago</span>
-                </span>
-                <span class="message">
-                  Film festivals used to be do-or-die moments for movie makers. They were where...
-                </span>
-              </a>
-            </li>
-            <li class="nav-item">
-              <div class="text-center">
-                <a class="dropdown-item">
-                  <strong>See All Alerts</strong>
-                  <i class="fa fa-angle-right"></i>
-                </a>
-              </div>
-            </li>
-          </ul>
+          <div class="dropdown-menu dropdown-menu-right dropdown-usermenu" aria-labelledby="navbarDropdown">
+            <span class="dropdown-header">Signed in as <b>{{ currentUser.u_name }}</b></span>
+            <a class="dropdown-item" href="javascript:;" (click)="openMyPasswordModal()"><i class="fa fa-key"></i> Change Password</a>
+            <a class="dropdown-item" href="logout"><i class="fa fa-sign-out"></i> Log Out</a>
+          </div>
         </li>
-      -->
       </ul>
     </nav>
   </div>
 </div>
+
+<!-- Shop must be chosen (session started before shop selection existed) -->
+<div class="modal fade" id="selectShopModal" role="dialog" aria-labelledby="selectShopModalLabel" aria-hidden="true"
+     data-backdrop="static" data-keyboard="false">
+  <div class="modal-dialog modal-sm" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="selectShopModalLabel"><i class="fa fa-map-marker"></i> Select your shop</h5>
+      </div>
+      <div class="modal-body">
+        <div class="list-group">
+          <a href="javascript:;" class="list-group-item list-group-item-action" *ngFor="let s of shops" (click)="pickShop(s)">
+            {{ s.s_name }}
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal fade" id="mypasswordResetModal"  role="dialog" aria-labelledby="userFormModalLabel" aria-hidden="true" #userFormModal>
   <div class="modal-dialog" role="document">
     <div class="modal-content">
@@ -102,7 +87,7 @@
             <label for="newpassword">New Password</label>
             <input type="text" id="newpassword" class="form-control" [(ngModel)]="this.newpassword" name="newpassword" required placeholder="Enter New Password" >
           </div>
-          
+
         </form>
       </div>
       <div class="modal-footer d-flex justify-content-end">

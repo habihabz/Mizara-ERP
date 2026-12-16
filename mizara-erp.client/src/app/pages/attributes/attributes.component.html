@@ -1,0 +1,91 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Catalog</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Attributes</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row mb-2 align-items-end">
+        <div class="col-md-9 text-muted small pb-2">
+          <i class="fa fa-info-circle"></i> Attributes describe products: a product's <b>variants</b> differ by them (Colour, Size, Shade, Volume),
+          and <b>specs</b> such as Material or Gender become filters in the online shop.
+        </div>
+        <div class="col-md-3 text-right">
+          <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add attribute</button>
+        </div>
+      </div>
+
+      <ag-grid-angular #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="attributes" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [rowHeight]="46" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="attributeModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">{{ attribute.at_id ? 'Edit' : 'Add' }} Attribute</h4></div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-4 form-group"><label>Name *</label><input class="form-control" maxlength="60" [(ngModel)]="attribute.at_name" placeholder="e.g. Colour"></div>
+          <div class="col-md-3 form-group"><label>Type</label>
+            <select class="form-control" [(ngModel)]="attribute.at_type">
+              <option value="text">Text</option><option value="color">Colour (with swatch)</option>
+            </select>
+          </div>
+          <div class="col-md-2 form-group"><label>Order</label><input type="number" class="form-control" [(ngModel)]="attribute.at_sort"></div>
+          <div class="col-md-3 form-group"><label>Status</label>
+            <select class="form-control" [(ngModel)]="attribute.at_active_yn"><option value="Y">Active</option><option value="N">Inactive</option></select>
+          </div>
+        </div>
+        <div class="custom-control custom-checkbox mb-3">
+          <input type="checkbox" class="custom-control-input" id="atFilter" [checked]="attribute.at_filterable_yn === 'Y'"
+            (change)="attribute.at_filterable_yn = $any($event.target).checked ? 'Y' : 'N'">
+          <label class="custom-control-label" for="atFilter">Show as a filter in the online shop</label>
+        </div>
+
+        <label>Values</label>
+        <div class="input-group mb-2">
+          <input class="form-control" [(ngModel)]="newValue" (keydown.enter)="addValue()" placeholder="Type a value and press Enter (or several, separated by commas)">
+          <div class="input-group-append">
+            <button type="button" class="btn btn-outline-secondary" (click)="addValue()"><i class="fa fa-plus"></i> Add</button>
+          </div>
+        </div>
+        <table class="table table-sm table-bordered mb-0" *ngIf="attribute.values.length">
+          <thead class="thead-light">
+            <tr><th>Value</th><th *ngIf="attribute.at_type === 'color'" style="width:110px">Swatch</th><th style="width:110px">Status</th>
+              <th style="width:90px">Used by</th><th style="width:120px"></th></tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let v of attribute.values; let first = first; let last = last" [style.opacity]="v.av_active_yn === 'N' ? .55 : 1">
+              <td><input class="form-control form-control-sm" maxlength="60" [(ngModel)]="v.av_value"></td>
+              <td *ngIf="attribute.at_type === 'color'">
+                <input type="color" class="form-control form-control-sm p-0" style="height:31px" [ngModel]="v.av_color || '#cccccc'" (ngModelChange)="v.av_color = $event">
+              </td>
+              <td>
+                <select class="form-control form-control-sm" [(ngModel)]="v.av_active_yn"><option value="Y">Active</option><option value="N">Inactive</option></select>
+              </td>
+              <td class="text-right align-middle">{{ v.av_used_count || 0 }}</td>
+              <td class="text-nowrap align-middle">
+                <button type="button" class="btn btn-sm btn-light" [disabled]="first" (click)="move(v, -1)" title="Up"><i class="fa fa-arrow-up"></i></button>
+                <button type="button" class="btn btn-sm btn-light" [disabled]="last" (click)="move(v, 1)" title="Down"><i class="fa fa-arrow-down"></i></button>
+                <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeValue(v)" title="Remove"><i class="fa fa-times"></i></button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div *ngIf="!attribute.values.length" class="text-muted small">No values yet.</div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="save()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

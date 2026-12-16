@@ -1,0 +1,69 @@
+# Business Rules
+
+Mizara is a fancy store (jewellery, cosmetics, perfume). Currency **AED**, VAT **5 %**, timezone Gulf (UTC+4).
+
+## Global rules
+1. **Time** — `dbo.GetGulfTime()` only.
+2. **Margin (AED) ≠ Profit %** — Margin = Selling − Cost − Discounts/Fees; Profit % = Profit / Selling × 100.
+3. **Deletes are audited** — sales/returns are deleted with a reason and a JSON snapshot so they can be recovered.
+4. **Configurable values** (cut-off dates, thresholds, loyalty rates) live in `dbo.Constants`, read by key.
+5. **Permissions** — sensitive actions (see cost, big discounts, delete old sales) are `Option` menus checked with `fn_hasOption`.
+
+## HR (`db/create_employees.sql`, `create_attendance.sql`, `create_payroll_report.sql`)
+- **Employees**: blank code → auto `EMP0001`. `e_pay_type` `Fixed` (e_salary = monthly) or `Hourly` (e_salary = rate per hour). `e_aadhaar_no` 12 digits, unique, stored without spaces, masked in the grid. Mobile and home phone each have a country code. Designation = MasterData `Designation`.
+- **Attendance**: unique per employee + date; `a_hours` computed (minutes / 60) from `a_start_time`/`a_end_time`. Summary shows total hours and hourly payable. `getAttendances(@employee,@from_date,@to_date)`.
+- **Payroll**: `getPayrollReport(@employee,@shop,@pay_type,@from_date,@to_date)` — days/hours per employee; payable = hours × rate (Hourly) or monthly salary (Fixed).
+- **HR Dashboard** (`hr-dashboard`): `getHrDashboard(@shop,@month yyyy-MM,@months)` → one row per month (oldest first): headcount (active, joined by month end; fixed/hourly), employees who worked, attendance days, hours, fixed salary, hourly pay, total salary. Page: KPI cards (vs previous month), stacked salary bar + hours line trend (Tabular/Graph, PNG), employee breakdown via getPayrollReport.
+
+## Accounts (`db/create_cash_management.sql` — 100 KB, search by SP name)
+
+### Bank accounts & ledger
+- `getBankAccounts(@shop)`: `ba_ledger_balance` from the ledger; `ba_current_balance` = last entered `DailyCashBank` balance. `deleteBankAccount` is blocked once the account is used.
+- `fn_bankMovements(@account)` is the **single source** of movements: Collection (ERP card/UPI into `dc_collection_account`), Cash deposit, Savings in/out, Expense paid from bank, Purchase money (debit) / Purchase return (credit), Balance check (= entered balance).
+- `getBankLedger(@account,@from_date,@to_date)`: Opening row (`bl_row` 0) + movements with running `bl_balance` and `bl_difference` vs entered balances.
+
+### Expenses
+- `ex_payment_mode` `Cash` / `Bank` (`ex_account` required) / `Purchase` (trip expense of a purchase advance). Categories = MasterData `Expense Category`.
+- `getExpenses(@shop,@category,@payment_mode,@account,@from_date,@to_date)`.
+- Every write runs `dbo.recalcDailyCash` for the affected shop + day(s): cash expenses reduce expected drawer cash; bank expenses reduce expected bank / ledger balance.
+- `Purchase` rows are excluded from Daily Cash and the ledger; `createOrUpdateExpense` / `deleteExpense` refuse them — edit only through the purchase advance.
+
+### Daily cash (one row per shop + date, `Open`/`Closed`)
+- `getDailyCash(@id,@shop,@date)`: id 0 → existing row for shop+date, or a new-day template prefilled from the previous closing count + `DAILY_SAVINGS_TARGET` constant.
+- `createOrUpdateDailyCash`: denominations + bank balances as JSON; totals/expected/differences computed and stored by the SP; `@close_day='Y'` requires closing count and all closing balances. `deleteDailyCash` cascades bank rows.
+- **Expected cash** = opening + ERP cash − cash expenses − deposit − savings from cash − purchase cash (net).
+- **Expected bank** = opening + ERP bank + deposit − bank expenses − savings from bank + savings into a tracked account − purchase bank (net).
+- **Difference** = actual − expected. Expenses and purchase money come from their tables, not typed into Daily Cash.
+
+### Purchase money (`PurchaseAdvances`, `pa_status` `Open` = money still out / `Settled`)
+- Cash and/or bank (`pa_bank_account`) taken on `pa_date` to buy stock.
+- **Spent** = supplier bills paid (`PurchaseAdvanceBills`; supplier linked to `Suppliers` when the name matches; bill copy file) + trip expenses (`Expenses` with `ex_payment_mode='Purchase'`, `ex_purchase_advance`).
+- Spent can never exceed money taken. Settling on `pa_settle_date` requires spent + `pa_cash_returned` + `pa_bank_returned` (to `pa_return_account`) = money taken.
+- `createOrUpdatePurchaseAdvance`: `@settle` Y/N (N clears settlement); `@bills` / `@expenses` JSON = full list (id → update, 0 → add, missing → remove). `deletePurchaseAdvance` removes its bills and trip expenses.
+- `getPurchaseAdvances(@shop,@status,@from_date,@to_date)`: open rows always listed; returns bill/expense totals, `pa_spent`, `pa_balance`. `@status` also accepts `Unposted` (settled, not posted) and `Posted`.
+- Writes run `recalcDailyCashFor(@shop,@date)` for the taken and settle days. Daily Cash stores net per day in `dc_purchase_cash` / `dc_purchase_bank` (taken − returned).
+- **Journal recommendation** (no GL in the ERP; vouchers are keyed into the books): `getPurchaseAdvanceJournal(@id)` — `je_view` `Consolidated` (one journal on settle date: Dr Purchase (bill amounts) + Dr expense ledgers, Cr Cash / Cr Bank (net), Cr supplier (bill − paid)) or `Detailed` (Payment → Purchase Advance, one Purchase voucher per bill, one Journal per trip-expense day, Receipt for returned balance). Ledger names from Constants `LEDGER_PURCHASE_ACCOUNT` / `LEDGER_PURCHASE_ADVANCE` / `LEDGER_CASH_ACCOUNT`, banks by `ba_name`, suppliers by bill supplier name, expenses by category. The page opens it automatically after settling.
+- `markPurchaseAdvancePosted(@id,@posted,@voucher_no,@posted_date,@user)` sets `pa_posted_yn`/`pa_voucher_no`/`pa_posted_date`; **posted purchases cannot be edited or deleted** until unmarked.
+- Bill copies: `POST api/PurchaseAdvance/uploadBill` (multipart `file`, PDF/JPG/PNG/WEBP ≤ 10 MB) → GUID-named file in `ConnectionStrings:FileLocation`/purchase-bills (fallback `App_Data/Attachments/purchase-bills`, git-ignored, never under wwwroot); `getBillFile` streams to authorized users only.
+
+## Catalog (product master — one master for shop, website and future POS)
+- Menu **Catalog**: Products, Categories, Brands (table `Make`), Attributes. Script `db/create_products.sql`.
+- **Categories** are a tree (`cat_parent`); the online shop drills down through it. A category cannot move under itself or its own children; delete is blocked while it has sub-categories or products.
+- **Attributes** (Colour, Size, Shade, Volume, Material…) are used two ways: a product's **variants** differ by one or more attributes (one value each), and the remaining attributes are **specs** (shop filters when `at_filterable_yn = 'Y'`). Removing a value that products use hides it instead of deleting it.
+- **Every product has ≥ 1 variant**; price, MRP (shown struck through when above price), cost, SKU (auto `<code>-n`), barcode, stock and low-stock level live on the variant. Exactly one variant is the default. Prices include GST (`pr_gst_rate`; India: jewellery 3 %).
+- **Stock** changes only through `StockLedger`: opening stock when a variant is first saved, then `adjustStock` (Adjustment ±, Damage −, Stock Count = counted − current, Purchase +, Return +; a reason is required, stock cannot go below zero). Later: online orders / POS post their own ledger rows.
+- Removing a variant that has stock movements hides it; a product with movements cannot be deleted — set Inactive.
+- Photos reuse the website image upload (`/api/Website/uploadWebImage`, served by `/api/Public/image/<file>`); the first photo is the main one; a photo can belong to one variant (colour).
+
+## Roadmap — modules to build next
+| Module | Suggested tables | Notes |
+| :--- | :--- | :--- |
+| ~~Products~~ | **Built** — see "Catalog" below | |
+| Online shop (shop.mizarafancy.com) — storefront, accounts, checkout, orders, Delhivery built (shop.md); next: | WhatsApp messages | Razorpay + COD, Delhivery shipping, WhatsApp Cloud API messages; later phone OTP and passkeys sign-in |
+| Purchasing | `PurchaseOrders` / `PurchaseOrderDetails`, goods receipt | Quantity-based; optional batch & expiry for cosmetics |
+| Sales / POS | `SalesInvoices` / `SalesInvoiceDetails`, payments, discounts | Barcode scan, receipt print (QuestPDF referenced), delete-with-reason + recover |
+| Returns | `SalesReturns` / `SalesReturnDetails`, purchase returns | |
+| Stock | `StockLedger` (every movement) + current stock per product/shop | Transfers, stock take, low-stock alert |
+| Reports | SPs only | Daily sales, by brand/category, profit, stock value, slow movers, expiry; dashboard + mobile KPIs |
+
+When shop tables exist, update the AI prompt `business_context` in `ChatController` and fill `AiRules` / `TableDetails`.

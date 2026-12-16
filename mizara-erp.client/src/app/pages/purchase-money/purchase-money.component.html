@@ -1,0 +1,529 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Purchase Money</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-2">
+                    <button class="btn btn-warning" (click)="createAdvance()">
+                        <i class="fa" [ngClass]="hasNewDraft ? 'fa-history' : 'fa-plus'"></i>
+                        {{ hasNewDraft ? 'Continue Unsaved Entry' : 'Take Money' }}</button>
+                </div>
+                <div class="col-md-2">
+                    <label for="fShop">Shop</label>
+                    <select appSelect2 id="fShop" class="form-control" (selectionChanged)="onFilterShop($event)">
+                        <option [value]="0">All Shops</option>
+                        <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="fStatus">Status</label>
+                    <select id="fStatus" class="form-control" [(ngModel)]="filter.status" (ngModelChange)="load()">
+                        <option value="">All</option>
+                        <option value="Open">Money out (not settled)</option>
+                        <option value="Settled">Settled</option>
+                        <option value="Unposted">Settled – ledger entry pending</option>
+                        <option value="Posted">Posted to ledger</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="fPeriod">Period (date taken)</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="fPeriod" class="form-control" appDateRange
+                            [from]="filter.from_date" [to]="filter.to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-3 text-right">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
+                            class="fa fa-file-excel-o"></i> Export to Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="row mb-3 summary-row">
+                <div class="col-md-2">
+                    <div class="summary-card highlight-amber">
+                        <div class="label"><i class="fa fa-hourglass-half"></i> In hand ({{ openCount }} not settled)</div>
+                        <div class="value">₹ {{ outstanding | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-money"></i> Taken from Cash</div>
+                        <div class="value">₹ {{ takenCash | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-university"></i> Taken from Bank</div>
+                        <div class="value">₹ {{ takenBank | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-file-text-o"></i> Bills Paid</div>
+                        <div class="value">₹ {{ purchased | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-bus"></i> Travel / Food</div>
+                        <div class="value">₹ {{ tripTotalAll | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card highlight-green">
+                        <div class="label"><i class="fa fa-undo"></i> Balance Returned</div>
+                        <div class="value">₹ {{ returned | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pm-post-alert" *ngIf="unpostedCount > 0 && filter.status !== 'Unposted'">
+                <i class="fa fa-book"></i>
+                <b>{{ unpostedCount }}</b> settled purchase{{ unpostedCount > 1 ? 's are' : ' is' }} waiting for the ledger entry.
+                <button type="button" class="pm-link ml-1" (click)="showUnposted()">Show them</button>
+            </div>
+
+            <div *ngIf="rows.length === 0">&nbsp;No purchase money for the selected filters.<br /></div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #paGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
+                        [pagination]="true" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="20" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                        [paginationPageSizeSelector]="[20, 50, 100, 500]"
+                        [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
+                        (modelUpdated)="onGridModelUpdated()">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<datalist id="pmSupplierList">
+    <option *ngFor="let s of suppliers" [value]="s.s_name"></option>
+</datalist>
+
+<!-- ═══════════════════════ Purchase money form ═══════════════════════ -->
+<div class="modal fade" id="purchaseMoneyModal" role="dialog" aria-labelledby="purchaseMoneyModalLabel" aria-hidden="true">
+    <div class="modal-dialog pm-dialog" role="document">
+        <div class="modal-content pm-modal">
+            <div class="pm-header">
+                <div class="pm-header-icon"><i class="fa fa-shopping-cart"></i></div>
+                <div>
+                    <h5 id="purchaseMoneyModalLabel">{{ pa.pa_id ? (settle ? 'Settle Purchase Money' : 'Purchase Money — Bills & Expenses') : 'Take Money for Purchase' }}</h5>
+                    <div class="pm-header-sub">{{ pa.pa_id ? 'Purchase Money #' + pa.pa_id + (pa.pa_purpose ? ' · ' + pa.pa_purpose : '') : 'Money taken from the cash drawer and / or a bank account' }}</div>
+                </div>
+                <span class="pm-badge" [class.settled]="settle">{{ settle ? 'Settled' : 'Money out' }}</span>
+                <button type="button" class="pm-close" data-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="modal-body pm-body">
+                <div class="pm-restored" *ngIf="restoredAt">
+                    <i class="fa fa-history"></i>
+                    Unsaved changes from {{ restoredAt | date:'dd MMM, HH:mm' }} were restored from this device.
+                    <button type="button" class="pm-link ml-auto" (click)="discardDraft()">Discard them</button>
+                </div>
+
+                <!-- Step 1: money taken -->
+                <div class="pm-card">
+                    <div class="pm-card-head"><span class="pm-step">1</span> Money taken</div>
+                    <div class="pm-grid4">
+                        <div class="pm-field">
+                            <label for="pa_date">Date Taken <span class="req">*</span></label>
+                            <input type="date" id="pa_date" class="form-control" [(ngModel)]="pa.pa_date" name="pa_date">
+                        </div>
+                        <div class="pm-field">
+                            <label for="pa_shop">Shop <span class="req">*</span></label>
+                            <select appSelect2 id="pa_shop" class="form-control" (selectionChanged)="onShopChange($event)">
+                                <option [value]="0">Select Shop</option>
+                                <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                            </select>
+                        </div>
+                        <div class="pm-field">
+                            <label for="pa_person">Taken By</label>
+                            <input type="text" id="pa_person" class="form-control" maxlength="100"
+                                [(ngModel)]="pa.pa_person" name="pa_person">
+                        </div>
+                        <div class="pm-field">
+                            <label for="pa_purpose">Purpose</label>
+                            <input type="text" id="pa_purpose" class="form-control" maxlength="300"
+                                [(ngModel)]="pa.pa_purpose" name="pa_purpose" placeholder="e.g. Perfume stock, Mumbai">
+                        </div>
+                    </div>
+
+                    <div class="pm-sources">
+                        <div class="pm-source">
+                            <div class="pm-source-title"><i class="fa fa-money"></i> From Cash drawer</div>
+                            <div class="pm-amount">
+                                <span>₹</span>
+                                <input type="number" id="pa_cash_taken" min="0" step="0.01" placeholder="0.00"
+                                    [(ngModel)]="pa.pa_cash_taken" name="pa_cash_taken">
+                            </div>
+                        </div>
+                        <div class="pm-source">
+                            <div class="pm-source-title"><i class="fa fa-university"></i> From Bank account</div>
+                            <div class="pm-amount">
+                                <span>₹</span>
+                                <input type="number" id="pa_bank_taken" min="0" step="0.01" placeholder="0.00"
+                                    [(ngModel)]="pa.pa_bank_taken" name="pa_bank_taken" (ngModelChange)="onBankTakenChange()">
+                            </div>
+                            <ng-container *ngIf="(pa.pa_bank_taken || 0) > 0">
+                                <select class="form-control form-control-sm mt-1" [(ngModel)]="pa.pa_bank_account" name="pa_bank_account"
+                                    aria-label="Bank account taken from">
+                                    <option [ngValue]="null">Select account</option>
+                                    <option *ngFor="let b of shopAccounts" [ngValue]="b.ba_id">
+                                        {{ b.ba_name }} — bal. {{ b.ba_ledger_balance | number:'1.2-2' }}</option>
+                                </select>
+                                <input type="text" class="form-control form-control-sm mt-1" maxlength="100" placeholder="Withdrawal / UTR / cheque no"
+                                    [(ngModel)]="pa.pa_bank_reference" name="pa_bank_reference" aria-label="Bank reference">
+                            </ng-container>
+                        </div>
+                        <div class="pm-total">
+                            <small>Total taken</small>
+                            <b>₹ {{ totalTaken | number:'1.2-2' }}</b>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 2: supplier bills -->
+                <div class="pm-card">
+                    <div class="pm-card-head">
+                        <span class="pm-step">2</span> Purchase bills
+                        <small class="text-muted ml-1" *ngIf="bills.length">{{ bills.length }} bill(s) · total ₹ {{ billsAmount | number:'1.2-2' }}</small>
+                        <button type="button" class="btn btn-sm btn-outline-primary ml-auto" (click)="addBill()"><i class="fa fa-plus"></i> Add Bill</button>
+                    </div>
+                    <div class="pm-empty" *ngIf="bills.length === 0">No bills yet. Add each supplier bill with the amount paid and a photo / PDF of the bill.</div>
+                    <div class="table-responsive" *ngIf="bills.length > 0">
+                        <table class="pm-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 130px">Date</th>
+                                    <th style="min-width: 170px">Supplier <span class="req">*</span></th>
+                                    <th style="width: 110px">Bill No</th>
+                                    <th style="width: 120px" class="text-right">Bill Amount <span class="req">*</span></th>
+                                    <th style="width: 120px" class="text-right">Paid</th>
+                                    <th style="min-width: 150px">Details</th>
+                                    <th style="width: 150px">Bill Copy</th>
+                                    <th style="width: 34px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr *ngFor="let b of bills; let i = index; trackBy: trackByIndex">
+                                    <td><input type="date" class="form-control form-control-sm" [(ngModel)]="b.pab_date" [name]="'pab_date_' + i" aria-label="Bill date"></td>
+                                    <td><input type="text" class="form-control form-control-sm" [id]="'pab_supplier_' + i" list="pmSupplierList" maxlength="200"
+                                            [(ngModel)]="b.pab_supplier_name" [name]="'pab_supplier_' + i" placeholder="Supplier name" aria-label="Supplier"></td>
+                                    <td><input type="text" class="form-control form-control-sm" maxlength="100"
+                                            [(ngModel)]="b.pab_bill_no" [name]="'pab_bill_no_' + i" aria-label="Bill number"></td>
+                                    <td><input type="number" class="form-control form-control-sm text-right" min="0" step="0.01"
+                                            [ngModel]="b.pab_bill_amount" (ngModelChange)="onBillAmountChange(b, $event)" [name]="'pab_bill_amount_' + i" aria-label="Bill amount"></td>
+                                    <td>
+                                        <input type="number" class="form-control form-control-sm text-right" min="0" step="0.01"
+                                            [(ngModel)]="b.pab_paid_amount" [name]="'pab_paid_' + i" aria-label="Paid amount">
+                                        <small class="pm-due" *ngIf="(b.pab_bill_amount || 0) > (b.pab_paid_amount || 0)">
+                                            Due {{ ((b.pab_bill_amount || 0) - (b.pab_paid_amount || 0)) | number:'1.2-2' }}</small>
+                                    </td>
+                                    <td><input type="text" class="form-control form-control-sm" maxlength="500"
+                                            [(ngModel)]="b.pab_details" [name]="'pab_details_' + i" placeholder="Items / qty" aria-label="Bill details"></td>
+                                    <td class="pm-file">
+                                        <ng-container *ngIf="b.uploading"><i class="fa fa-spinner fa-spin"></i> Uploading…</ng-container>
+                                        <ng-container *ngIf="!b.uploading && b.pab_file_path">
+                                            <button type="button" class="pm-link" (click)="viewBill(b)" [title]="b.pab_file_name">
+                                                <i class="fa" [ngClass]="(b.pab_file_name || '').toLowerCase().endsWith('.pdf') ? 'fa-file-pdf-o' : 'fa-file-image-o'"></i>
+                                                {{ b.pab_file_name }}</button>
+                                            <button type="button" class="pm-x" (click)="clearBillFile(b)" title="Remove copy">&times;</button>
+                                        </ng-container>
+                                        <label *ngIf="!b.uploading && !b.pab_file_path" class="pm-upload">
+                                            <i class="fa fa-upload"></i> Upload
+                                            <input type="file" [accept]="fileAccept" (change)="onBillFile($event, b)" hidden>
+                                        </label>
+                                    </td>
+                                    <td><button type="button" class="pm-remove" (click)="removeBill(i)" title="Remove bill"><i class="fa fa-trash"></i></button></td>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td colspan="3" class="text-right">Total</td>
+                                    <td class="text-right">{{ billsAmount | number:'1.2-2' }}</td>
+                                    <td class="text-right">{{ billsPaid | number:'1.2-2' }}</td>
+                                    <td colspan="3"><small class="text-muted" *ngIf="billsAmount > billsPaid">Due to suppliers ₹ {{ (billsAmount - billsPaid) | number:'1.2-2' }}</small></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Step 3: travel, food … -->
+                <div class="pm-card pm-card-trip">
+                    <div class="pm-card-head">
+                        <span class="pm-step">3</span> Travel &amp; food expenses
+                        <small class="text-muted ml-1" *ngIf="trip.length">total ₹ {{ tripTotal | number:'1.2-2' }}</small>
+                        <span class="ml-auto pm-add-group">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addTrip('Travel')"><i class="fa fa-bus"></i> Travel</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addTrip('Food & Stay')"><i class="fa fa-cutlery"></i> Food</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" (click)="addTrip()"><i class="fa fa-plus"></i> Other</button>
+                        </span>
+                    </div>
+                    <div class="pm-empty" *ngIf="trip.length === 0">Bus / train / auto fare, food, stay, porter… paid out of this money. They also appear on the Expenses page.</div>
+                    <div class="table-responsive" *ngIf="trip.length > 0">
+                        <table class="pm-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 130px">Date</th>
+                                    <th style="width: 170px">Category <span class="req">*</span></th>
+                                    <th style="min-width: 170px">Description</th>
+                                    <th style="width: 150px">Paid To</th>
+                                    <th style="width: 120px" class="text-right">Amount <span class="req">*</span></th>
+                                    <th style="width: 34px"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr *ngFor="let e of trip; let i = index; trackBy: trackByIndex">
+                                    <td><input type="date" class="form-control form-control-sm" [(ngModel)]="e.ex_date" [name]="'ex_date_' + i" aria-label="Expense date"></td>
+                                    <td>
+                                        <select class="form-control form-control-sm" [(ngModel)]="e.ex_category" [name]="'ex_category_' + i" aria-label="Category">
+                                            <option [ngValue]="null">Select</option>
+                                            <option *ngFor="let c of categories" [ngValue]="c.md_id">{{ c.md_name }}</option>
+                                        </select>
+                                    </td>
+                                    <td><input type="text" class="form-control form-control-sm" maxlength="300"
+                                            [(ngModel)]="e.ex_description" [name]="'ex_description_' + i" placeholder="e.g. Train to Mumbai" aria-label="Description"></td>
+                                    <td><input type="text" class="form-control form-control-sm" maxlength="200"
+                                            [(ngModel)]="e.ex_paid_to" [name]="'ex_paid_to_' + i" aria-label="Paid to"></td>
+                                    <td><input type="number" class="form-control form-control-sm text-right" min="0" step="0.01" [id]="'ex_amount_' + i"
+                                            [(ngModel)]="e.ex_amount" [name]="'ex_amount_' + i" aria-label="Amount"></td>
+                                    <td><button type="button" class="pm-remove" (click)="removeTrip(i)" title="Remove expense"><i class="fa fa-trash"></i></button></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Running summary -->
+                <div class="pm-summary">
+                    <div><small>Taken</small><b>₹ {{ totalTaken | number:'1.2-2' }}</b></div>
+                    <div class="op">−</div>
+                    <div><small>Bills paid</small><b>₹ {{ billsPaid | number:'1.2-2' }}</b></div>
+                    <div class="op">−</div>
+                    <div><small>Travel / food</small><b>₹ {{ tripTotal | number:'1.2-2' }}</b></div>
+                    <div class="op">=</div>
+                    <div class="pm-summary-bal" [class.neg]="balance < 0">
+                        <small>{{ balance < 0 ? 'Overspent' : 'Balance in hand' }}</small>
+                        <b>₹ {{ (balance < 0 ? -balance : balance) | number:'1.2-2' }}</b>
+                    </div>
+                </div>
+
+                <!-- Step 4: settlement -->
+                <div class="pm-card" [class.pm-card-off]="!settle">
+                    <div class="pm-card-head">
+                        <span class="pm-step">4</span> Purchase done — return balance &amp; settle
+                        <label class="pm-switch ml-auto">
+                            <input type="checkbox" [ngModel]="settle" (ngModelChange)="setSettle($event)" name="settle">
+                            <span>{{ settle ? 'Settling now' : 'Not yet — money is still out' }}</span>
+                        </label>
+                    </div>
+
+                    <ng-container *ngIf="settle">
+                        <div class="pm-balance" [class.neg]="balance < 0">
+                            <div class="pm-field mr-3">
+                                <label for="pa_settle_date">Settle Date <span class="req">*</span></label>
+                                <input type="date" id="pa_settle_date" class="form-control form-control-sm" [(ngModel)]="pa.pa_settle_date" name="pa_settle_date">
+                            </div>
+                            <div class="mr-auto">
+                                <small>Balance to return</small>
+                                <b>₹ {{ balance | number:'1.2-2' }}</b>
+                            </div>
+                            <div class="pm-quick" *ngIf="balance > 0">
+                                <span>Quick fill:</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="returnAllTo('Cash')"><i class="fa fa-money"></i> All to cash</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="returnAllTo('Bank')"><i class="fa fa-university"></i> All to bank</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" *ngIf="(pa.pa_cash_taken || 0) > 0 && (pa.pa_bank_taken || 0) > 0"
+                                    (click)="returnToSource()" title="Cash back to cash first, the rest to bank"><i class="fa fa-random"></i> Back to source</button>
+                            </div>
+                        </div>
+
+                        <div class="pm-sources" *ngIf="balance > 0 || returnedTotal > 0">
+                            <div class="pm-source ret">
+                                <div class="pm-source-title"><i class="fa fa-money"></i> Returned to Cash drawer</div>
+                                <div class="pm-amount">
+                                    <span>₹</span>
+                                    <input type="number" min="0" step="0.01" placeholder="0.00" aria-label="Returned to cash"
+                                        [(ngModel)]="pa.pa_cash_returned" name="pa_cash_returned">
+                                </div>
+                            </div>
+                            <div class="pm-source ret">
+                                <div class="pm-source-title"><i class="fa fa-university"></i> Returned to Bank account</div>
+                                <div class="pm-amount">
+                                    <span>₹</span>
+                                    <input type="number" min="0" step="0.01" placeholder="0.00" aria-label="Returned to bank"
+                                        [(ngModel)]="pa.pa_bank_returned" name="pa_bank_returned" (ngModelChange)="onBankReturnedChange()">
+                                </div>
+                                <select *ngIf="(pa.pa_bank_returned || 0) > 0" class="form-control form-control-sm mt-1"
+                                    [(ngModel)]="pa.pa_return_account" name="pa_return_account" aria-label="Return account">
+                                    <option [ngValue]="null">Select account</option>
+                                    <option *ngFor="let b of shopAccounts" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
+                                </select>
+                            </div>
+                            <div class="pm-total" [class.ok]="unallocated === 0" [class.bad]="unallocated !== 0">
+                                <small>{{ unallocated === 0 ? 'Balanced' : (unallocated > 0 ? 'Still to allocate' : 'Returned too much') }}</small>
+                                <b *ngIf="unallocated !== 0">₹ {{ (unallocated > 0 ? unallocated : -unallocated) | number:'1.2-2' }}</b>
+                                <b *ngIf="unallocated === 0"><i class="fa fa-check"></i></b>
+                            </div>
+                        </div>
+                    </ng-container>
+                    <div class="pm-hint" *ngIf="!settle">
+                        Save as often as you like while buying — add bills and expenses as they happen. When you are back,
+                        tick this, return the balance to cash or bank and save.
+                    </div>
+                </div>
+
+                <div class="pm-field">
+                    <label for="pa_remarks">Remarks</label>
+                    <input type="text" id="pa_remarks" class="form-control" maxlength="500"
+                        [(ngModel)]="pa.pa_remarks" name="pa_remarks">
+                </div>
+            </div>
+
+            <div class="pm-footer">
+                <div class="pm-footer-hint pm-autosave" [attr.data-state]="autosaveState">
+                    <ng-container [ngSwitch]="autosaveState">
+                        <i *ngSwitchCase="'saving'" class="fa fa-refresh fa-spin"></i>
+                        <i *ngSwitchCase="'server'" class="fa fa-cloud"></i>
+                        <i *ngSwitchCase="'local'" class="fa fa-hdd-o"></i>
+                        <i *ngSwitchDefault class="fa fa-info-circle"></i>
+                    </ng-container>
+                    <span *ngIf="autosaveState !== 'idle'">{{ autosaveLabel }}</span>
+                    <span *ngIf="autosaveState === 'idle'">Changes are saved automatically.</span>
+                    <small *ngIf="autosaveNote" class="pm-autosave-note" [title]="autosaveNote">· not on server yet: {{ autosaveNote }}</small>
+                </div>
+                <button type="button" class="btn btn-light" data-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-success" (click)="save()" [disabled]="uploading">
+                    <i class="fa" [ngClass]="settle ? 'fa-check' : 'fa-save'"></i> {{ settle ? 'Save & Settle' : 'Save' }}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════ Ledger entry recommendation ═══════════════════════ -->
+<div class="modal fade" id="ledgerEntryModal" role="dialog" aria-labelledby="ledgerEntryModalLabel" aria-hidden="true">
+    <div class="modal-dialog pm-dialog je-dialog" role="document">
+        <div class="modal-content pm-modal">
+            <div class="pm-header">
+                <div class="pm-header-icon"><i class="fa fa-book"></i></div>
+                <div>
+                    <h5 id="ledgerEntryModalLabel">Ledger Entry Recommendation</h5>
+                    <div class="pm-header-sub">Purchase Money #{{ jPa.pa_id }}{{ jPa.pa_purpose ? ' · ' + jPa.pa_purpose : '' }}
+                        · settled {{ jPa.pa_settle_date | date:'dd MMM yyyy' }}</div>
+                </div>
+                <span class="pm-badge" [class.settled]="jPa.pa_posted_yn === 'Y'">
+                    {{ jPa.pa_posted_yn === 'Y' ? 'Posted · ' + jPa.pa_voucher_no : 'Not posted' }}</span>
+                <button type="button" class="pm-close" data-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="modal-body pm-body">
+                <div class="je-facts">
+                    <div><small>Taken</small><b>₹ {{ jPa.pa_total_taken | number:'1.2-2' }}</b>
+                        <span>Cash {{ jPa.pa_cash_taken | number:'1.2-2' }} · Bank {{ jPa.pa_bank_taken | number:'1.2-2' }}</span></div>
+                    <div><small>Bills ({{ jPa.pa_bill_count }})</small><b>₹ {{ jPa.pa_bills_amount | number:'1.2-2' }}</b>
+                        <span>Paid {{ jPa.pa_bills_paid | number:'1.2-2' }}<ng-container *ngIf="jPa.pa_bills_amount > jPa.pa_bills_paid">
+                            · Due {{ (jPa.pa_bills_amount - jPa.pa_bills_paid) | number:'1.2-2' }}</ng-container></span></div>
+                    <div><small>Travel / Food</small><b>₹ {{ jPa.pa_expense_total | number:'1.2-2' }}</b><span>paid from this money</span></div>
+                    <div><small>Returned</small><b>₹ {{ jPa.pa_total_returned | number:'1.2-2' }}</b>
+                        <span>Cash {{ jPa.pa_cash_returned | number:'1.2-2' }} · Bank {{ jPa.pa_bank_returned | number:'1.2-2' }}</span></div>
+                </div>
+
+                <div class="je-toolbar">
+                    <div class="je-tabs">
+                        <button type="button" [class.active]="journalView === 'Consolidated'" (click)="journalView = 'Consolidated'">
+                            <i class="fa fa-compress"></i> Consolidated (1 journal)</button>
+                        <button type="button" [class.active]="journalView === 'Detailed'" (click)="journalView = 'Detailed'">
+                            <i class="fa fa-list-ol"></i> Detailed (step by step)</button>
+                    </div>
+                    <div class="ml-auto je-actions">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="copyJournal()"><i class="fa fa-clipboard"></i> Copy</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="exportJournal()"><i class="fa fa-file-excel-o"></i> Export</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="printJournal()"><i class="fa fa-print"></i> Print</button>
+                    </div>
+                </div>
+                <div class="je-hint">
+                    <ng-container *ngIf="journalView === 'Consolidated'">One journal on the settle date covering the whole purchase.
+                        Simplest to post; cash and bank show the <b>net</b> amount that left (taken − returned).</ng-container>
+                    <ng-container *ngIf="journalView === 'Detailed'">One voucher per event through the
+                        <b>Purchase Advance</b> ledger — use this if your cash book must match the day the money left the drawer.</ng-container>
+                </div>
+
+                <div id="ledgerPrintArea">
+                    <h3 class="je-print-title">Purchase Money #{{ jPa.pa_id }} — {{ jPa.pa_purpose || 'Purchase' }} ({{ journalView }})</h3>
+                    <div class="je-voucher" *ngFor="let v of vouchers; trackBy: trackByVoucher">
+                        <div class="je-voucher-head">
+                            <span class="je-type" [attr.data-type]="v.type">{{ v.type }}</span>
+                            Voucher {{ v.no }} · {{ v.date | date:'dd MMM yyyy' }}
+                            <span class="je-check" [class.bad]="v.dr !== v.cr">
+                                <i class="fa" [ngClass]="v.dr === v.cr ? 'fa-check-circle' : 'fa-exclamation-triangle'"></i>
+                                {{ v.dr === v.cr ? 'Balanced' : 'Not balanced' }}</span>
+                        </div>
+                        <table class="pm-table je-table">
+                            <thead>
+                                <tr>
+                                    <th style="width: 46px"></th>
+                                    <th>Ledger</th>
+                                    <th style="width: 170px">Group</th>
+                                    <th style="width: 120px" class="text-right">Debit ₹</th>
+                                    <th style="width: 120px" class="text-right">Credit ₹</th>
+                                    <th>Narration</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr *ngFor="let l of v.lines" [class.je-cr]="!l.je_debit">
+                                    <td><span class="je-drcr" [class.cr]="!l.je_debit">{{ l.je_debit ? 'Dr' : 'Cr' }}</span></td>
+                                    <td class="je-acc">{{ l.je_debit ? '' : 'To ' }}{{ l.je_account }}</td>
+                                    <td class="je-grp">{{ l.je_group }}</td>
+                                    <td class="text-right">{{ l.je_debit ? (l.je_debit | number:'1.2-2') : '' }}</td>
+                                    <td class="text-right">{{ l.je_credit ? (l.je_credit | number:'1.2-2') : '' }}</td>
+                                    <td class="je-narr">{{ l.je_narration }}</td>
+                                </tr>
+                            </tbody>
+                            <tfoot>
+                                <tr>
+                                    <td></td><td colspan="2" class="text-right">Total</td>
+                                    <td class="text-right">{{ v.dr | number:'1.2-2' }}</td>
+                                    <td class="text-right">{{ v.cr | number:'1.2-2' }}</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                    <div class="pm-empty" *ngIf="vouchers.length === 0">No entries.</div>
+                </div>
+                <div class="je-hint mt-1"><i class="fa fa-cog"></i> Ledger names for Purchase, Purchase Advance and Cash are set in
+                    <b>Constants</b> (LEDGER_PURCHASE_ACCOUNT, LEDGER_PURCHASE_ADVANCE, LEDGER_CASH_ACCOUNT). If a bill includes GST,
+                    split the purchase line into taxable value and Input GST when posting.</div>
+            </div>
+
+            <div class="pm-footer je-footer">
+                <ng-container *ngIf="jPa.pa_posted_yn !== 'Y'">
+                    <span class="je-post-label"><i class="fa fa-check-square-o"></i> After entering it in your books:</span>
+                    <input type="text" class="form-control form-control-sm je-input" maxlength="50" placeholder="Voucher no *"
+                        [(ngModel)]="postVoucherNo" name="postVoucherNo" aria-label="Voucher number">
+                    <input type="date" class="form-control form-control-sm je-input" [(ngModel)]="postDate" name="postDate" aria-label="Posted date">
+                    <button type="button" class="btn btn-light" data-dismiss="modal">Later</button>
+                    <button type="button" class="btn btn-success" (click)="markPosted(true)"><i class="fa fa-check"></i> Mark as Posted</button>
+                </ng-container>
+                <ng-container *ngIf="jPa.pa_posted_yn === 'Y'">
+                    <span class="je-post-label text-success"><i class="fa fa-check-circle"></i> Posted as voucher <b>{{ jPa.pa_voucher_no }}</b>
+                        on {{ jPa.pa_posted_date | date:'dd MMM yyyy' }}. The purchase is locked.</span>
+                    <button type="button" class="btn btn-outline-danger" (click)="markPosted(false)"><i class="fa fa-undo"></i> Unmark</button>
+                    <button type="button" class="btn btn-light" data-dismiss="modal">Close</button>
+                </ng-container>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,235 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Online Shop</a></li>
+      <li class="breadcrumb-item" [class.active]="view === 'list'"><a (click)="back()" style="cursor:pointer">Orders</a></li>
+      <li class="breadcrumb-item active" *ngIf="view === 'order'">{{ o?.so_no }}</li>
+    </ol>
+  </nav>
+
+  <!-- setup checklist: shown until Delhivery and Razorpay are connected -->
+  <div class="alert so-setup" *ngIf="setup && (!setup.delhivery || !setup.pickupLocation || !setup.razorpay)">
+    <b><i class="fa fa-plug"></i> Finish the online-shop setup</b>
+    <ul class="mb-0">
+      <li [class.done]="setup.delhivery">Delhivery API token on the server
+        <span *ngIf="setup.delhivery && setup.delhiveryStaging" class="badge badge-warning">test (staging)</span></li>
+      <li [class.done]="setup.pickupLocation">Delhivery pickup location name in Constants (<code>DELHIVERY_PICKUP_LOCATION</code>)
+        <span *ngIf="setup.pickupLocation">: {{ setup.pickupLocation }}</span></li>
+      <li [class.done]="setup.razorpay">Razorpay keys on the server (until then the shop offers cash on delivery only)
+        <span *ngIf="setup.razorpay && !setup.razorpayLive" class="badge badge-warning">test keys</span></li>
+      <li [class.done]="setup.razorpayWebhook">Razorpay webhook secret (confirms payments even if the customer closes the browser)</li>
+    </ul>
+  </div>
+
+  <!-- ═════════════ LIST ═════════════ -->
+  <ng-container *ngIf="view === 'list'">
+    <div class="so-tabs">
+      <button type="button" *ngFor="let t of tabs" [class.on]="filter.status === t.key" (click)="setTab(t.key)" [title]="t.hint || ''">
+        {{ t.label }} <span class="cnt" *ngIf="counts[t.key]" [class.hot]="(t.key === 'Placed' || t.key === 'Refund Due') && counts[t.key]">{{ counts[t.key] }}</span>
+      </button>
+    </div>
+
+    <div class="x_panel">
+      <div class="x_content" style="display: block;">
+        <div class="row mb-2 align-items-end">
+          <div class="col-md-3">
+            <label for="soSearch">Search</label>
+            <input id="soSearch" class="form-control" [(ngModel)]="filter.search" (keydown.enter)="load()" placeholder="Order no., name, mobile, AWB, PIN">
+          </div>
+          <div class="col-md-2">
+            <label for="soFrom">From</label>
+            <input id="soFrom" type="date" class="form-control" [(ngModel)]="filter.from_date">
+          </div>
+          <div class="col-md-2">
+            <label for="soTo">To</label>
+            <input id="soTo" type="date" class="form-control" [(ngModel)]="filter.to_date">
+          </div>
+          <div class="col-md-2">
+            <label for="soPay">Payment</label>
+            <select id="soPay" class="form-control" [(ngModel)]="filter.payment">
+              <option value="">All</option><option value="Prepaid">Online</option><option value="COD">Cash on delivery</option>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <button type="button" class="btn btn-brand mb-0" (click)="load()"><i class="fa fa-search"></i> Search</button>
+            <button type="button" class="btn btn-light mb-0" data-toggle="collapse" data-target="#soPickup" title="Book a Delhivery pickup">
+              <i class="fa fa-truck"></i> Pickup</button>
+          </div>
+        </div>
+
+        <div id="soPickup" class="collapse">
+          <div class="so-pickup">
+            <b>Book a Delhivery pickup</b> from {{ setup?.pickupLocation || 'your pickup location' }}
+            <input type="date" class="form-control" [(ngModel)]="pickup.date">
+            <input type="time" class="form-control" [(ngModel)]="pickup.time">
+            <input type="number" min="1" class="form-control" style="width:90px" [(ngModel)]="pickup.count" title="Number of parcels">
+            <button type="button" class="btn btn-brand mb-0" [disabled]="busy" (click)="requestPickup()">Book pickup</button>
+          </div>
+        </div>
+
+        <div *ngIf="!rows.length" class="text-muted p-3">No orders here.</div>
+        <ag-grid-angular *ngIf="rows.length" #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+          [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [domLayout]="domLayout" [rowHeight]="42"
+          [pagination]="true" [paginationPageSize]="50" [paginationPageSizeSelector]="[20, 50, 100, 500]" [tooltipShowDelay]="300"
+          [enableCellTextSelection]="true" (gridReady)="onGridReady($event)" (rowClicked)="onRowClicked($event)" [rowStyle]="{ cursor: 'pointer' }">
+        </ag-grid-angular>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- ═════════════ ONE ORDER ═════════════ -->
+  <ng-container *ngIf="view === 'order' && o">
+    <div class="so-head">
+      <button type="button" class="btn btn-light" (click)="back()"><i class="fa fa-arrow-left"></i> Orders</button>
+      <div>
+        <h3>Order {{ o.so_no }}
+          <span class="so-st {{ stInfo(o.so_status).cls }}"><i class="fa {{ stInfo(o.so_status).icon }}"></i> {{ o.so_status }}</span>
+        </h3>
+        <small class="text-muted">{{ dt(o.so_date, true) }} · {{ o.so_item_count }} item(s) · {{ money(o.so_total) }} ·
+          {{ o.so_payment_mode === 'COD' ? 'Cash on delivery' : 'Online' }} — <b [class.text-danger]="o.so_payment_status === 'Refund Due' || o.so_payment_status === 'Pending'">{{ o.so_payment_status }}</b></small>
+      </div>
+      <div class="ml-auto so-head-acts">
+        <a *ngIf="whatsApp()" class="btn btn-success" [href]="whatsApp()" target="_blank" rel="noopener"><i class="fa fa-whatsapp"></i> WhatsApp</a>
+        <button type="button" class="btn btn-light" (click)="printSlip()"><i class="fa fa-print"></i> Packing slip</button>
+        <button type="button" class="btn btn-outline-danger" *ngIf="canCancel" [disabled]="busy" (click)="cancelOrder()"><i class="fa fa-times"></i> Cancel order</button>
+        <button type="button" class="btn btn-brand" *ngIf="o.so_payment_status === 'Refund Due'" [disabled]="busy" (click)="markRefunded()"><i class="fa fa-inr"></i> Mark refunded</button>
+      </div>
+    </div>
+
+    <!-- progress -->
+    <div class="x_panel so-flow" *ngIf="!['Cancelled', 'Pending Payment'].includes(o.so_status)">
+      <ol>
+        <li *ngFor="let s of ['Placed', 'Confirmed', 'Ready to Ship', 'Shipped', 'Out for Delivery', 'Delivered']; let i = index"
+            [class.done]="i < ['Placed', 'Confirmed', 'Ready to Ship', 'Shipped', 'Out for Delivery', 'Delivered'].indexOf(o.so_status)"
+            [class.now]="s === o.so_status"><span class="dot"><i class="fa {{ statusInfo[s].icon }}"></i></span>{{ s }}</li>
+      </ol>
+      <div *ngIf="o.so_status === 'RTO' || o.so_status === 'Returned'" class="text-danger mt-2"><i class="fa fa-undo"></i>
+        {{ o.so_status === 'RTO' ? 'Delivery failed — Delhivery is returning the parcel.' : 'The parcel is back; its stock was added again.' }}</div>
+    </div>
+    <div class="alert alert-warning" *ngIf="o.so_status === 'Pending Payment'"><i class="fa fa-clock-o"></i>
+      Waiting for the customer's online payment. Unpaid orders are cancelled automatically and the stock is released.</div>
+    <div class="alert alert-danger" *ngIf="o.so_status === 'Cancelled'"><i class="fa fa-times-circle"></i>
+      Cancelled by {{ o.so_cancelled_by || 'staff' }}<span *ngIf="o.so_cancel_reason"> — {{ o.so_cancel_reason }}</span></div>
+
+    <div class="row">
+      <div class="col-lg-8">
+        <!-- Delhivery -->
+        <div class="x_panel">
+          <div class="x_title"><h2><i class="fa fa-truck"></i> Delhivery shipment</h2><div class="clearfix"></div></div>
+          <div class="x_content">
+            <ng-container *ngIf="o.so_awb; else noAwb">
+              <div class="so-awb">
+                <div><small>AWB</small><b>{{ o.so_awb }}</b></div>
+                <div><small>Delhivery status</small><b>{{ o.so_courier_status || '—' }}</b></div>
+                <div><small>Location</small><b>{{ o.so_courier_location || '—' }}</b></div>
+                <div><small>Last update</small><b>{{ dt(o.so_courier_status_date, true) || '—' }}</b></div>
+                <div><small>Expected</small><b>{{ dt(o.so_expected_date) || '—' }}</b></div>
+              </div>
+              <p class="text-muted small mb-2" *ngIf="o.so_courier_instructions">{{ o.so_courier_instructions }}</p>
+              <button type="button" class="btn btn-brand" (click)="printLabel()"><i class="fa fa-print"></i> Shipping label</button>
+              <button type="button" class="btn btn-light" [disabled]="busy" (click)="refreshTracking()"><i class="fa fa-refresh"></i> Refresh status</button>
+              <a class="btn btn-light" [href]="delhiveryLink(o.so_awb)" target="_blank" rel="noopener"><i class="fa fa-external-link"></i> Delhivery tracking</a>
+              <button type="button" class="btn btn-outline-danger" *ngIf="o.so_status === 'Ready to Ship'" [disabled]="busy" (click)="cancelShipment()">Cancel shipment</button>
+              <p class="text-muted small mt-2 mb-0">Status is checked with Delhivery every 30 minutes and shown to the customer in “My orders” and on the tracking page.</p>
+            </ng-container>
+            <ng-template #noAwb>
+              <p *ngIf="o.so_courier_error" class="text-danger"><i class="fa fa-exclamation-triangle"></i> Delhivery: {{ o.so_courier_error }}</p>
+              <p class="text-muted" *ngIf="canPush && setup?.autoPush && setup?.delhivery && setup?.pickupLocation && !o.so_courier_error">
+                <i class="fa fa-magic"></i> This order is sent to Delhivery automatically within a few minutes.</p>
+              <div class="form-row align-items-end">
+                <div class="col-auto"><label>Weight (g)</label><input type="number" class="form-control" style="width:100px" [(ngModel)]="pkg.weight"></div>
+                <div class="col-auto"><label>L (cm)</label><input type="number" class="form-control" style="width:80px" [(ngModel)]="pkg.length"></div>
+                <div class="col-auto"><label>W (cm)</label><input type="number" class="form-control" style="width:80px" [(ngModel)]="pkg.width"></div>
+                <div class="col-auto"><label>H (cm)</label><input type="number" class="form-control" style="width:80px" [(ngModel)]="pkg.height"></div>
+                <div class="col-auto"><button type="button" class="btn btn-light mb-0" [disabled]="busy" (click)="savePackage()">Save parcel</button></div>
+                <div class="col-auto"><button type="button" class="btn btn-brand mb-0" *ngIf="canPush" [disabled]="busy" (click)="sendToDelhivery()">
+                  <i class="fa fa-paper-plane"></i> Send to Delhivery now</button></div>
+              </div>
+            </ng-template>
+          </div>
+        </div>
+
+        <!-- items -->
+        <div class="x_panel so-print">
+          <div class="x_title"><h2><i class="fa fa-shopping-bag"></i> Items</h2><div class="clearfix"></div></div>
+          <div class="x_content">
+            <table class="table table-sm so-items mb-0">
+              <thead><tr><th></th><th>Product</th><th>SKU</th><th class="text-right">Price</th><th class="text-right">Qty</th><th class="text-right">Total</th><th class="text-right no-print">Stock now</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let i of items">
+                  <td style="width:52px"><img *ngIf="i.soi_image" [src]="imageUrl(i.soi_image)" alt=""></td>
+                  <td><b>{{ i.soi_name }}</b><div class="text-muted small">{{ i.soi_variant_name }}</div></td>
+                  <td>{{ i.soi_sku }}</td>
+                  <td class="text-right">{{ money(i.soi_price) }}<div class="text-muted small" *ngIf="i.soi_mrp > i.soi_price"><s>{{ money(i.soi_mrp) }}</s></div></td>
+                  <td class="text-right">{{ i.soi_qty }}</td>
+                  <td class="text-right">{{ money(i.soi_total) }}</td>
+                  <td class="text-right no-print">{{ i.current_stock }}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr><td colspan="5" class="text-right">Items</td><td class="text-right">{{ money(o.so_items_total) }}</td><td class="no-print"></td></tr>
+                <tr><td colspan="5" class="text-right">Delivery</td><td class="text-right">{{ money(o.so_shipping_fee) }}</td><td class="no-print"></td></tr>
+                <tr *ngIf="o.so_cod_fee > 0"><td colspan="5" class="text-right">COD charge</td><td class="text-right">{{ money(o.so_cod_fee) }}</td><td class="no-print"></td></tr>
+                <tr class="so-total"><td colspan="5" class="text-right">Total{{ o.so_payment_mode === 'COD' ? ' (collect on delivery)' : '' }}</td><td class="text-right">{{ money(o.so_total) }}</td><td class="no-print"></td></tr>
+                <tr><td colspan="5" class="text-right text-muted">incl. GST</td><td class="text-right text-muted">{{ money(o.so_gst_total) }}</td><td class="no-print"></td></tr>
+              </tfoot>
+            </table>
+            <p class="mt-2 mb-0" *ngIf="o.so_customer_notes"><i class="fa fa-comment-o"></i> <b>Customer note:</b> {{ o.so_customer_notes }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-4">
+        <!-- customer -->
+        <div class="x_panel so-print">
+          <div class="x_title"><h2><i class="fa fa-map-marker"></i> Ship to</h2><div class="clearfix"></div></div>
+          <div class="x_content">
+            <b>{{ o.so_ship_name }}</b><br>
+            {{ o.so_ship_line1 }}<span *ngIf="o.so_ship_line2">, {{ o.so_ship_line2 }}</span><br>
+            <span *ngIf="o.so_ship_landmark">Near {{ o.so_ship_landmark }}<br></span>
+            {{ o.so_ship_city }}<span *ngIf="o.so_ship_district && o.so_ship_district !== o.so_ship_city">, {{ o.so_ship_district }}</span>,
+            {{ o.so_ship_state }} – <b>{{ o.so_ship_pincode }}</b><br>
+            <i class="fa fa-phone"></i> {{ o.so_ship_phone }}
+            <hr>
+            <small class="text-muted">Account: {{ o.sc_name }} · {{ o.sc_email || o.sc_username }} · {{ o.customer_orders }} order(s)</small>
+          </div>
+        </div>
+
+        <!-- move status -->
+        <div class="x_panel no-print" *ngIf="nextOptions.length">
+          <div class="x_title"><h2><i class="fa fa-random"></i> Update status</h2><div class="clearfix"></div></div>
+          <div class="x_content">
+            <select class="form-control mb-2" [(ngModel)]="nextStatus">
+              <option value="">Choose…</option>
+              <option *ngFor="let s of nextOptions" [value]="s">{{ s }}</option>
+            </select>
+            <input class="form-control mb-2" [(ngModel)]="statusNote" maxlength="500" placeholder="Note for the customer (optional)">
+            <button type="button" class="btn btn-brand btn-block" [disabled]="!nextStatus || busy" (click)="changeStatus()">Update status</button>
+            <small class="text-muted d-block mt-1" *ngIf="o.so_awb">Delhivery updates this automatically — change it by hand only to correct it.</small>
+          </div>
+        </div>
+
+        <!-- timeline -->
+        <div class="x_panel no-print">
+          <div class="x_title"><h2><i class="fa fa-history"></i> Timeline</h2><div class="clearfix"></div></div>
+          <div class="x_content">
+            <div class="input-group mb-1">
+              <input class="form-control" [(ngModel)]="note" maxlength="500" placeholder="Add a note…" (keydown.enter)="addNote()">
+              <div class="input-group-append"><button class="btn btn-brand mb-0" type="button" [disabled]="busy || !note.trim()" (click)="addNote()">Add</button></div>
+            </div>
+            <label class="small mb-3"><input type="checkbox" [(ngModel)]="notePublic"> Show to the customer</label>
+            <ul class="so-timeline">
+              <li *ngFor="let e of events" [class.private]="e.soe_public_yn !== 'Y'">
+                <b>{{ e.soe_title }}</b> <span class="so-src">{{ e.soe_source }}<span *ngIf="e.soe_user_name"> · {{ e.soe_user_name }}</span></span>
+                <i class="fa fa-eye-slash" *ngIf="e.soe_public_yn !== 'Y'" title="Staff only"></i>
+                <div *ngIf="e.soe_note" class="small">{{ e.soe_note }}</div>
+                <small class="text-muted">{{ dt(e.soe_date, true) }}</small>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </ng-container>
+</div>

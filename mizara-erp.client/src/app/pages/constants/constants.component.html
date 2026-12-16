@@ -8,9 +8,19 @@
     </nav>
 
     <div class="x_panel">
-        <div class="x_title">
+        <div class="x_title constants-head">
             <h5 class="mb-0">Application Constants</h5>
-            <div class="clearfix"></div>
+            <div class="constants-search" *ngIf="constants.length > 0">
+                <div class="input-group input-group-sm">
+                    <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-search"></i></span></div>
+                    <input type="text" class="form-control" [(ngModel)]="search" name="constSearch"
+                        placeholder="Search key, name, value or description">
+                    <div class="input-group-append" *ngIf="search">
+                        <button type="button" class="btn btn-outline-secondary" (click)="search = ''" title="Clear"><i class="fa fa-times"></i></button>
+                    </div>
+                </div>
+                <small class="text-muted" *ngIf="search">{{ shown.length }} of {{ constants.length }}</small>
+            </div>
         </div>
         <div class="x_content" style="display: block;">
             <div *ngIf="constants.length === 0" class="mb-2 text-muted">
@@ -31,7 +41,10 @@
                         </tr>
                     </thead>
                     <tbody>
-                        <tr *ngFor="let item of constants">
+                        <tr *ngIf="search && shown.length === 0">
+                            <td colspan="7" class="text-center text-muted">No constant matches "{{ search }}".</td>
+                        </tr>
+                        <tr *ngFor="let item of shown; trackBy: trackById">
                             <td>{{ item.cn_id }}</td>
                             <td><code class="constant-key">{{ item.cn_key }}</code></td>
                             <td class="fw-semibold">{{ item.cn_name }}</td>

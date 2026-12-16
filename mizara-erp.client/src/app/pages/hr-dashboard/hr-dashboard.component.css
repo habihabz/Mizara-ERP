@@ -1,0 +1,28 @@
+.kpi-row { margin-bottom: 10px; }
+.kpi-row > div { margin-bottom: 10px; }
+
+.kpi-card {
+  display: flex; align-items: center; gap: 14px; height: 100%;
+  background: #fff; border: 1px solid #E6E9ED; border-left: 4px solid #07533D;
+  border-radius: 6px; padding: 14px 16px;
+}
+.kpi-card.gold { border-left-color: #CFA86E; }
+.kpi-icon {
+  flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #eef5f2; color: #07533D; font-size: 20px;
+}
+.kpi-card.gold .kpi-icon { background: #faf4ea; color: #A9844A; }
+.kpi-body { min-width: 0; }
+.kpi-label { font-size: 12px; color: #73879C; text-transform: uppercase; letter-spacing: .3px; }
+.kpi-value { font-size: 24px; font-weight: 700; color: #2b2b2b; line-height: 1.25; }
+.kpi-sub { font-size: 12px; color: #888; }
+
+.delta { margin-left: 4px; font-weight: 600; }
+.delta.up { color: #b5462f; }      /* cost going up */
+.delta.down { color: #1e8a5a; }    /* cost going down */
+
+.chart-box { position: relative; height: 340px; }
+
+.x_title h2 small { margin-left: 6px; }
+

@@ -1,0 +1,400 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Catalog</a></li>
+      <li class="breadcrumb-item" [class.active]="mode === 'list'">
+        <a *ngIf="mode === 'form'" href="javascript:void(0)" (click)="backToList()">Products</a>
+        <span *ngIf="mode === 'list'">Products</span>
+      </li>
+      <li *ngIf="mode === 'form'" class="breadcrumb-item active">{{ product.pr_id ? product.pr_code : 'New product' }}</li>
+    </ol>
+  </nav>
+
+  <!-- ═══════════════ LIST ═══════════════ -->
+  <div class="x_panel" *ngIf="mode === 'list'">
+    <div class="x_content" style="display: block;">
+      <div class="row align-items-end">
+        <div class="col-md-3 form-group mb-2">
+          <label for="pfCat">Category</label>
+          <select id="pfCat" class="form-control" [(ngModel)]="filter.category" (ngModelChange)="load()">
+            <option [ngValue]="0">All categories</option>
+            <option *ngFor="let c of categories" [ngValue]="c.cat_id">{{ indent(c) }}{{ c.cat_name }}</option>
+          </select>
+        </div>
+        <div class="col-md-2 form-group mb-2">
+          <label for="pfBrand">Brand</label>
+          <select id="pfBrand" class="form-control" [(ngModel)]="filter.brand" (ngModelChange)="load()">
+            <option [ngValue]="0">All brands</option>
+            <option *ngFor="let b of brands" [ngValue]="b.ma_id">{{ b.ma_name }}</option>
+          </select>
+        </div>
+        <div class="col-md-2 form-group mb-2">
+          <label for="pfStatus">Show</label>
+          <select id="pfStatus" class="form-control" [(ngModel)]="filter.status" (ngModelChange)="load()">
+            <option value="">All</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+            <option value="LowStock">Low stock</option>
+            <option value="NoStock">Out of stock</option>
+            <option value="NoPhoto">Without photo</option>
+          </select>
+        </div>
+        <div class="col-md-1 form-group mb-2">
+          <label for="pfOnline">Online</label>
+          <select id="pfOnline" class="form-control" [(ngModel)]="filter.online" (ngModelChange)="load()">
+            <option value="">All</option><option value="Y">Shown</option><option value="N">Hidden</option>
+          </select>
+        </div>
+        <div class="col-md-2 form-group mb-2">
+          <label for="pfSearch">Search</label>
+          <input id="pfSearch" class="form-control" [(ngModel)]="filter.search" (keydown.enter)="load()" placeholder="Name, code, SKU, barcode">
+        </div>
+        <div class="col-md-2 form-group mb-2 text-right text-nowrap">
+          <button type="button" class="btn btn-outline-secondary" (click)="clearFilter()" title="Clear filters"><i class="fa fa-eraser"></i></button>
+          <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add product</button>
+        </div>
+      </div>
+
+      <div *ngIf="!rows.length" class="text-muted p-2">No products found.</div>
+      <ag-grid-angular *ngIf="rows.length" #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [rowHeight]="50" [pagination]="true" [paginationPageSize]="50"
+        [paginationPageSizeSelector]="[20, 50, 100, 500]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+      </ag-grid-angular>
+    </div>
+  </div>
+
+  <!-- ═══════════════ FORM ═══════════════ -->
+  <div class="x_panel product-form" *ngIf="mode === 'form'">
+    <div class="pf-head">
+      <div>
+        <h2 class="mb-0">{{ product.pr_name || 'New product' }}</h2>
+        <small class="text-muted" *ngIf="product.pr_id">{{ product.pr_code }} · /{{ product.pr_slug }}</small>
+      </div>
+      <div class="text-nowrap">
+        <button type="button" class="btn btn-secondary" (click)="backToList()"><i class="fa fa-arrow-left"></i> Back</button>
+        <button type="button" class="btn btn-brand" (click)="save()" [disabled]="saving || uploading > 0">
+          <i class="fa" [ngClass]="saving ? 'fa-spinner fa-spin' : 'fa-save'"></i> Save
+        </button>
+      </div>
+    </div>
+
+    <ul class="nav nav-tabs pf-tabs">
+      <li class="nav-item"><a class="nav-link" [class.active]="tab === 'general'" href="javascript:void(0)" (click)="tab = 'general'">General</a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="tab === 'variants'" href="javascript:void(0)" (click)="tab = 'variants'">
+        Price, variants &amp; stock <span class="badge badge-pill badge-light">{{ variants.length }}</span></a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="tab === 'photos'" href="javascript:void(0)" (click)="tab = 'photos'">
+        Photos <span class="badge badge-pill" [ngClass]="images.length ? 'badge-light' : 'badge-danger'">{{ images.length }}</span></a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="tab === 'specs'" href="javascript:void(0)" (click)="tab = 'specs'">
+        Specs <span class="badge badge-pill badge-light">{{ specs.size }}</span></a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="tab === 'online'" href="javascript:void(0)" (click)="tab = 'online'">Online shop &amp; SEO</a></li>
+    </ul>
+
+    <div class="pf-body">
+      <!-- General -->
+      <div *ngIf="tab === 'general'" class="row">
+        <div class="col-lg-8">
+          <div class="form-group"><label>Product name *</label>
+            <input class="form-control" maxlength="200" [(ngModel)]="product.pr_name" placeholder="e.g. Kundan Jhumka Earrings">
+          </div>
+          <div class="row">
+            <div class="col-md-6 form-group"><label>Category *</label>
+              <select class="form-control" [(ngModel)]="product.pr_category">
+                <option [ngValue]="null">— Choose —</option>
+                <option *ngFor="let c of categories" [ngValue]="c.cat_id" [disabled]="c.cat_active_yn === 'N'">{{ indent(c) }}{{ c.cat_name }}</option>
+              </select>
+            </div>
+            <div class="col-md-6 form-group"><label>Brand</label>
+              <select class="form-control" [(ngModel)]="product.pr_brand">
+                <option [ngValue]="null">— No brand —</option>
+                <option *ngFor="let b of brands" [ngValue]="b.ma_id">{{ b.ma_name }}</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group"><label>Short description</label>
+            <input class="form-control" maxlength="500" [(ngModel)]="product.pr_short_desc" placeholder="One line shown under the name">
+          </div>
+          <div class="form-group"><label>Full description</label>
+            <textarea class="form-control" rows="6" [(ngModel)]="product.pr_description" placeholder="Details, care instructions… (leave a blank line between paragraphs)"></textarea>
+          </div>
+          <div class="form-group"><label>Search keywords</label>
+            <input class="form-control" maxlength="400" [(ngModel)]="product.pr_tags" placeholder="Comma separated, e.g. bridal, gold plated, traditional">
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="pf-box">
+            <div class="row">
+              <div class="col-6 form-group"><label>Code</label>
+                <input class="form-control" maxlength="30" [(ngModel)]="product.pr_code" placeholder="Auto">
+              </div>
+              <div class="col-6 form-group"><label>Unit</label>
+                <select class="form-control" [(ngModel)]="product.pr_unit">
+                  <option *ngFor="let u of units" [ngValue]="u">{{ u }}</option>
+                </select>
+              </div>
+              <div class="col-6 form-group"><label>HSN code</label><input class="form-control" maxlength="10" [(ngModel)]="product.pr_hsn"></div>
+              <div class="col-6 form-group"><label>GST %</label>
+                <select class="form-control" [(ngModel)]="product.pr_gst_rate">
+                  <option *ngFor="let g of gstRates" [ngValue]="g">{{ g }}%</option>
+                </select>
+              </div>
+            </div>
+            <small class="text-muted d-block mb-2">Prices include GST.</small>
+            <div class="form-group mb-0"><label>Status</label>
+              <select class="form-control" [(ngModel)]="product.pr_active_yn"><option value="Y">Active</option><option value="N">Inactive</option></select>
+            </div>
+          </div>
+          <div class="pf-box">
+            <label class="pf-box-title"><i class="fa fa-truck"></i> Shipping (packed)</label>
+            <div class="row">
+              <div class="col-6 form-group"><label>Weight (g)</label><input type="number" min="0" class="form-control" [(ngModel)]="product.pr_weight_g"></div>
+              <div class="col-6 form-group"><label>Length (cm)</label><input type="number" min="0" step="0.1" class="form-control" [(ngModel)]="product.pr_length_cm"></div>
+              <div class="col-6 form-group mb-0"><label>Width (cm)</label><input type="number" min="0" step="0.1" class="form-control" [(ngModel)]="product.pr_width_cm"></div>
+              <div class="col-6 form-group mb-0"><label>Height (cm)</label><input type="number" min="0" step="0.1" class="form-control" [(ngModel)]="product.pr_height_cm"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Variants & stock -->
+      <div *ngIf="tab === 'variants'">
+        <div class="pf-box">
+          <label class="pf-box-title"><i class="fa fa-sliders"></i> Options</label>
+          <p class="text-muted small mb-2" *ngIf="!variantAttrs.length">
+            Does this product come in different colours, sizes, shades or volumes? Add an option to create variants. Otherwise leave this empty and fill in one price below.
+          </p>
+          <div class="pf-option" *ngFor="let id of variantAttrs">
+            <div class="d-flex justify-content-between align-items-center">
+              <b>{{ attr(id)?.at_name }}</b>
+              <a href="javascript:void(0)" class="text-danger small" (click)="removeVariantAttr(id)"><i class="fa fa-times"></i> remove option</a>
+            </div>
+            <div class="pf-chips">
+              <ng-container *ngFor="let v of attr(id)?.values">
+                <button *ngIf="v.av_active_yn === 'Y'" type="button" class="chip" [class.on]="pick[id]?.has(v.av_id)" (click)="togglePick(id, v.av_id)">
+                  <span *ngIf="v.av_color" class="sw" [style.background]="v.av_color"></span>{{ v.av_value }}
+                </button>
+              </ng-container>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap align-items-center" style="gap: 8px">
+            <select class="form-control form-control-sm" style="width: 220px" #newAttr (change)="addVariantAttr(newAttr.value); newAttr.value = ''">
+              <option value="">+ Add option (Colour, Size…)</option>
+              <option *ngFor="let a of attrsForVariants" [value]="a.at_id">{{ a.at_name }}</option>
+            </select>
+            <button *ngIf="variantAttrs.length" type="button" class="btn btn-sm btn-brand mb-0" (click)="createCombinations()">
+              <i class="fa fa-magic"></i> Create variants for ticked values
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-sm table-bordered pf-variants">
+            <thead class="thead-light">
+              <tr>
+                <th style="width:34px" title="Default (shown first)">Def.</th>
+                <th *ngFor="let id of variantAttrs">{{ attr(id)?.at_name }}</th>
+                <th *ngIf="!variantAttrs.length">Variant</th>
+                <th style="width:130px">SKU</th>
+                <th style="width:130px">Barcode</th>
+                <th style="width:95px">MRP</th>
+                <th style="width:95px">Price *</th>
+                <th style="width:95px">Cost</th>
+                <th style="width:105px">Stock</th>
+                <th style="width:80px">Low alert</th>
+                <th style="width:80px">Active</th>
+                <th style="width:36px"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <ng-container *ngFor="let v of variants">
+                <tr [class.inactive]="v.pv_active_yn === 'N'">
+                  <td class="text-center align-middle">
+                    <input type="radio" name="pvDefault" [checked]="v.pv_is_default_yn === 'Y'" (change)="setDefault(v)">
+                  </td>
+                  <td *ngFor="let id of variantAttrs">
+                    <select class="form-control form-control-sm" [(ngModel)]="v.sel[id]">
+                      <option [ngValue]="undefined">—</option>
+                      <option *ngFor="let av of attr(id)?.values" [ngValue]="av.av_id">{{ av.av_value }}</option>
+                    </select>
+                  </td>
+                  <td *ngIf="!variantAttrs.length" class="align-middle">{{ variantLabel(v) }}</td>
+                  <td><input class="form-control form-control-sm" maxlength="40" [(ngModel)]="v.pv_sku" placeholder="Auto"></td>
+                  <td><input class="form-control form-control-sm" maxlength="40" [(ngModel)]="v.pv_barcode"></td>
+                  <td><input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="v.pv_mrp"></td>
+                  <td>
+                    <input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="v.pv_price">
+                    <small *ngIf="discount(v)" class="text-success">{{ discount(v) }}% off</small>
+                  </td>
+                  <td><input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="v.pv_cost"></td>
+                  <td>
+                    <input *ngIf="!v.pv_id" type="number" min="0" class="form-control form-control-sm" [(ngModel)]="v.opening_stock" placeholder="Opening">
+                    <button *ngIf="v.pv_id" type="button" class="btn btn-sm btn-block mb-0"
+                      [ngClass]="stockVariant === v ? 'btn-brand' : (v.pv_stock <= 0 ? 'btn-outline-danger' : 'btn-outline-secondary')" (click)="openStock(v)">
+                      {{ v.pv_stock }} <i class="fa fa-pencil"></i>
+                    </button>
+                  </td>
+                  <td><input type="number" min="0" class="form-control form-control-sm" [(ngModel)]="v.pv_low_stock"></td>
+                  <td>
+                    <select class="form-control form-control-sm" [(ngModel)]="v.pv_active_yn"><option value="Y">Yes</option><option value="N">No</option></select>
+                  </td>
+                  <td class="align-middle text-center">
+                    <a href="javascript:void(0)" class="text-danger" (click)="removeVariant(v)" title="Remove"><i class="fa fa-trash"></i></a>
+                  </td>
+                </tr>
+                <!-- stock panel -->
+                <tr *ngIf="stockVariant === v" class="stock-row">
+                  <td [attr.colspan]="10 + (variantAttrs.length || 1)">
+                    <div class="row">
+                      <div class="col-lg-5">
+                        <h6 class="mb-2"><i class="fa fa-cubes"></i> {{ variantLabel(v) }} — in stock: <b>{{ v.pv_stock }}</b></h6>
+                        <div class="form-row">
+                          <div class="col-6 form-group mb-2"><label class="small mb-0">Type</label>
+                            <select class="form-control form-control-sm" [(ngModel)]="adj.type">
+                              <option *ngFor="let t of stockTypes" [value]="t">{{ t }}</option>
+                            </select>
+                          </div>
+                          <div class="col-6 form-group mb-2" *ngIf="adj.type === 'Adjustment'"><label class="small mb-0">Direction</label>
+                            <select class="form-control form-control-sm" [(ngModel)]="adj.dir">
+                              <option value="in">Add (+)</option><option value="out">Remove (−)</option>
+                            </select>
+                          </div>
+                          <div class="col-6 form-group mb-2"><label class="small mb-0">{{ adj.type === 'Stock Count' ? 'Counted quantity' : 'Quantity' }}</label>
+                            <input type="number" min="0" class="form-control form-control-sm" [(ngModel)]="adj.qty">
+                          </div>
+                          <div class="col-12 form-group mb-2"><label class="small mb-0">Reason *</label>
+                            <input class="form-control form-control-sm" maxlength="300" [(ngModel)]="adj.remarks" placeholder="e.g. New stock from supplier">
+                          </div>
+                        </div>
+                        <div class="d-flex align-items-center" style="gap: 10px">
+                          <button type="button" class="btn btn-sm btn-brand mb-0" (click)="saveAdjust()"><i class="fa fa-check"></i> Update stock</button>
+                          <span *ngIf="adjDelta" class="small" [class.text-success]="adjDelta > 0" [class.text-danger]="adjDelta < 0">
+                            {{ adjDelta > 0 ? '+' : '' }}{{ adjDelta }} → new stock {{ +v.pv_stock + adjDelta }}
+                          </span>
+                        </div>
+                      </div>
+                      <div class="col-lg-7">
+                        <table class="table table-sm mb-0 ledger">
+                          <thead><tr><th>Date</th><th>Type</th><th class="text-right">Qty</th><th class="text-right">Balance</th><th>Reason / ref.</th><th>By</th></tr></thead>
+                          <tbody>
+                            <tr *ngFor="let l of ledger">
+                              <td class="text-nowrap">{{ l.stl_date | date:'dd-MM-yy HH:mm' }}</td>
+                              <td>{{ l.stl_type }}</td>
+                              <td class="text-right" [class.text-success]="l.stl_qty > 0" [class.text-danger]="l.stl_qty < 0">{{ l.stl_qty > 0 ? '+' : '' }}{{ l.stl_qty }}</td>
+                              <td class="text-right">{{ l.stl_balance }}</td>
+                              <td>{{ l.stl_ref }} {{ l.stl_remarks }}</td>
+                              <td>{{ l.stl_cre_by_name }}</td>
+                            </tr>
+                            <tr *ngIf="!ledger.length"><td colspan="6" class="text-muted">No stock movements yet.</td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </ng-container>
+            </tbody>
+          </table>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="addVariant()"><i class="fa fa-plus"></i> Add variant row</button>
+        <small class="text-muted ml-2">MRP is shown crossed out when it is above the price. SKU is created automatically when left blank.
+          Stock of saved variants is changed with the stock button, so every change is recorded.</small>
+      </div>
+
+      <!-- Photos -->
+      <div *ngIf="tab === 'photos'">
+        <div class="d-flex align-items-center mb-3" style="gap: 10px">
+          <label class="btn btn-brand mb-0" [class.disabled]="uploading > 0">
+            <i class="fa" [ngClass]="uploading ? 'fa-spinner fa-spin' : 'fa-upload'"></i> {{ uploading ? 'Uploading…' : 'Upload photos' }}
+            <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden (change)="onPhotos($event)" [disabled]="uploading > 0">
+          </label>
+          <small class="text-muted">Square photos on a plain background (1000×1000 or larger), JPG / PNG / WEBP up to 5 MB. The first photo is the main one.</small>
+        </div>
+        <div *ngIf="!images.length" class="text-muted p-3 border rounded text-center"><i class="fa fa-picture-o fa-2x"></i><br>No photos yet.</div>
+        <div class="pf-photos">
+          <div class="pf-photo" *ngFor="let img of images; let i = index; let first = first; let last = last">
+            <div class="img-wrap">
+              <img [src]="iweb.imageUrl(img.pi_file)" alt="">
+              <span *ngIf="first" class="main-badge">Main</span>
+            </div>
+            <input class="form-control form-control-sm mt-1" maxlength="150" [(ngModel)]="img.pi_alt" placeholder="Description (for Google)">
+            <select *ngIf="variants.length > 1" class="form-control form-control-sm mt-1" [(ngModel)]="img.variantRef">
+              <option [ngValue]="null">All variants</option>
+              <option *ngFor="let v of variants" [ngValue]="v">{{ variantLabel(v) }}</option>
+            </select>
+            <div class="d-flex justify-content-between mt-1">
+              <span>
+                <button type="button" class="btn btn-sm btn-light mb-0" [disabled]="first" (click)="moveImage(img, -1)" title="Move left"><i class="fa fa-arrow-left"></i></button>
+                <button type="button" class="btn btn-sm btn-light mb-0" [disabled]="last" (click)="moveImage(img, 1)" title="Move right"><i class="fa fa-arrow-right"></i></button>
+              </span>
+              <button type="button" class="btn btn-sm btn-outline-danger mb-0" (click)="removeImage(img)" title="Remove"><i class="fa fa-trash"></i></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Specs -->
+      <div *ngIf="tab === 'specs'">
+        <p class="text-muted small">Tick what describes this product. Specs are shown on the product page, and those marked as shop filters help customers narrow down their search.</p>
+        <div class="pf-option" *ngFor="let a of specAttrs">
+          <b>{{ a.at_name }}</b> <small *ngIf="a.at_filterable_yn === 'Y'" class="text-muted">· shop filter</small>
+          <div class="pf-chips">
+            <ng-container *ngFor="let v of a.values">
+              <button *ngIf="v.av_active_yn === 'Y' || specs.has(v.av_id)" type="button" class="chip" [class.on]="specs.has(v.av_id)" (click)="toggleSpec(v.av_id)">
+                <span *ngIf="v.av_color" class="sw" [style.background]="v.av_color"></span>{{ v.av_value }}
+              </button>
+            </ng-container>
+          </div>
+        </div>
+        <small class="text-muted">Need another spec or value? Add it in Catalog › Attributes.</small>
+      </div>
+
+      <!-- Online & SEO -->
+      <div *ngIf="tab === 'online'" class="row">
+        <div class="col-lg-5">
+          <div class="pf-box">
+            <label class="pf-box-title"><i class="fa fa-shopping-cart"></i> Online shop</label>
+            <div class="custom-control custom-switch mb-2">
+              <input type="checkbox" class="custom-control-input" id="prOnline" [checked]="product.pr_show_online_yn === 'Y'" (change)="yn('pr_show_online_yn', $event)">
+              <label class="custom-control-label" for="prOnline">Sell in the online shop</label>
+            </div>
+            <div class="custom-control custom-switch mb-2">
+              <input type="checkbox" class="custom-control-input" id="prFeatured" [checked]="product.pr_featured_yn === 'Y'" (change)="yn('pr_featured_yn', $event)">
+              <label class="custom-control-label" for="prFeatured">Featured (home page)</label>
+            </div>
+            <div class="custom-control custom-switch mb-2">
+              <input type="checkbox" class="custom-control-input" id="prNew" [checked]="product.pr_new_arrival_yn === 'Y'" (change)="yn('pr_new_arrival_yn', $event)">
+              <label class="custom-control-label" for="prNew">New arrival</label>
+            </div>
+            <div class="custom-control custom-switch mb-3">
+              <input type="checkbox" class="custom-control-input" id="prCod" [checked]="product.pr_cod_yn === 'Y'" (change)="yn('pr_cod_yn', $event)">
+              <label class="custom-control-label" for="prCod">Cash on delivery allowed</label>
+            </div>
+            <div class="form-group mb-0"><label>Return within (days)</label>
+              <input type="number" min="0" class="form-control" style="max-width: 140px" [(ngModel)]="product.pr_return_days">
+              <small class="text-muted">0 = not returnable</small>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="pf-box">
+            <label class="pf-box-title"><i class="fa fa-google"></i> Search engines (optional)</label>
+            <div class="form-group"><label>URL name</label>
+              <div class="input-group">
+                <div class="input-group-prepend"><span class="input-group-text">/product/</span></div>
+                <input class="form-control" maxlength="150" [(ngModel)]="product.pr_slug" placeholder="Made from the name">
+              </div>
+            </div>
+            <div class="form-group"><label>Page title</label>
+              <input class="form-control" maxlength="150" [(ngModel)]="product.pr_seo_title" [placeholder]="product.pr_name || 'Product name'">
+            </div>
+            <div class="form-group mb-0"><label>Meta description</label>
+              <textarea class="form-control" rows="3" maxlength="300" [(ngModel)]="product.pr_seo_description" [placeholder]="product.pr_short_desc || 'Short description'"></textarea>
+              <small class="text-muted">{{ (product.pr_seo_description || '').length }}/300 · about 150 characters shows best on Google</small>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

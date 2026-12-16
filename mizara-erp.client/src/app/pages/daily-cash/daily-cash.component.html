@@ -1,0 +1,403 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Daily Cash</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-2">
+                    <button class="btn btn-warning" (click)="openDay()"><i class="fa fa-sun-o"></i> Open / Close Day</button>
+                </div>
+                <div class="col-md-3">
+                    <label for="filterShop">Shop</label>
+                    <select appSelect2 id="filterShop" class="form-control" name="filterShop"
+                        (selectionChanged)="onFilterShopChange($event);">
+                        <option [value]="0">All Shops</option>
+                        <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="cashPeriod">Period</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="cashPeriod" class="form-control" appDateRange
+                            [from]="filter.from_date" [to]="filter.to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-4 text-right">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
+                            class="fa fa-file-excel-o"></i> Export to Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="row mb-3 summary-row">
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label">Days ({{ closedDays }} closed)</div>
+                        <div class="value">{{ rows.length }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label">ERP Cash Collected</div>
+                        <div class="value">{{ totals.erpCash | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label">ERP Bank Collected</div>
+                        <div class="value">{{ totals.erpBank | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card" [ngClass]="diffClass(totals.cashDiff)">
+                        <div class="label">Cash Difference</div>
+                        <div class="value">{{ totals.cashDiff | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card" [ngClass]="diffClass(totals.bankDiff)">
+                        <div class="label">Bank Difference</div>
+                        <div class="value">{{ totals.bankDiff | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card highlight">
+                        <div class="label">Savings <span *ngIf="savingsTarget > 0">(target {{ savingsTarget * rows.length | number:'1.0-0' }})</span></div>
+                        <div class="value">{{ totals.savings | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div *ngIf="rows.length === 0">&nbsp;No daily cash records for the selected period.<br /></div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #cashGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
+                        [pagination]="true" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="31" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                        [paginationPageSizeSelector]="[31, 62, 100, 366]"
+                        [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
+                        (modelUpdated)="onGridModelUpdated()">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════ Daily cash register modal ═══════════════════════ -->
+<div class="modal fade" id="dailyCashModal" role="dialog" aria-labelledby="dailyCashModalLabel" aria-hidden="true">
+    <div class="modal-dialog dc-dialog" role="document">
+        <div class="modal-content dc-modal">
+
+            <!-- Header -->
+            <div class="dc-header">
+                <div class="dc-header-icon"><i class="fa fa-inr"></i></div>
+                <div class="dc-header-text">
+                    <h5 id="dailyCashModalLabel">Daily Cash Register</h5>
+                    <div class="dc-header-sub">
+                        <i class="fa fa-map-marker"></i> {{ dc.dc_shop_name || 'Select a shop' }}
+                        <span class="sep">•</span>
+                        <i class="fa fa-calendar"></i> {{ headerDate }}
+                    </div>
+                </div>
+                <span class="dc-status" [ngClass]="'st-' + stage">{{ stageLabel }}</span>
+                <button type="button" class="dc-close" data-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+
+            <!-- Shop / date / progress -->
+            <div class="dc-toolbar">
+                <div class="dc-field dc-shop">
+                    <label for="dc_shop">Shop</label>
+                    <select appSelect2 id="dc_shop" class="form-control form-control-sm" name="dc_shop"
+                        (selectionChanged)="onShopChange($event);">
+                        <option [value]="0">Select Shop</option>
+                        <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                    </select>
+                </div>
+                <div class="dc-field dc-date">
+                    <label for="dc_date">Date</label>
+                    <input type="date" id="dc_date" class="form-control form-control-sm" [(ngModel)]="dc.dc_date"
+                        name="dc_date" [disabled]="dc.dc_id > 0" (change)="onDateChange()">
+                </div>
+                <div class="dc-steps">
+                    <div class="dc-step" [class.done]="stage !== 'new'" [class.active]="stage === 'new'">
+                        <span class="dot"><i class="fa" [ngClass]="stage !== 'new' ? 'fa-check' : 'fa-sun-o'"></i></span>
+                        <div><b>Opening</b><small>Count cash &amp; bank in the morning</small></div>
+                    </div>
+                    <div class="dc-step-line" [class.done]="stage !== 'new'"></div>
+                    <div class="dc-step" [class.done]="stage === 'closed'" [class.active]="stage === 'open'">
+                        <span class="dot"><i class="fa" [ngClass]="stage === 'closed' ? 'fa-check' : 'fa-moon-o'"></i></span>
+                        <div><b>Closing</b><small>Count again, enter collections</small></div>
+                    </div>
+                    <div class="dc-step-line" [class.done]="stage === 'closed'"></div>
+                    <div class="dc-step" [class.done]="stage === 'closed'">
+                        <span class="dot"><i class="fa fa-lock"></i></span>
+                        <div><b>Closed</b><small>{{ stage === 'closed' ? 'by ' + (dc.dc_closed_by_name || '-') : 'Differences locked in' }}</small></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-body dc-body">
+                <!-- KPI strip -->
+                <div class="dc-kpis">
+                    <div class="dc-kpi">
+                        <span class="k-label"><i class="fa fa-sun-o"></i> Opening Cash</span>
+                        <span class="k-value">₹ {{ openingCash | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="dc-kpi">
+                        <span class="k-label"><i class="fa fa-calculator"></i> Expected Cash</span>
+                        <span class="k-value">₹ {{ expectedCash | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="dc-kpi">
+                        <span class="k-label"><i class="fa fa-moon-o"></i> Counted Cash</span>
+                        <span class="k-value">{{ closingCash != null ? '₹ ' + (closingCash | number:'1.2-2') : '—' }}</span>
+                    </div>
+                    <div class="dc-kpi diff" [ngClass]="diffClass(cashDifference)">
+                        <span class="k-label"><i class="fa fa-money"></i> Cash Difference</span>
+                        <span class="k-value">{{ cashDifference != null ? (cashDifference | number:'1.2-2') : '—' }}</span>
+                        <span class="k-tag" *ngIf="cashDifference != null">{{ diffLabel(cashDifference) }}</span>
+                    </div>
+                    <div class="dc-kpi diff" [ngClass]="diffClass(bankDifference)">
+                        <span class="k-label"><i class="fa fa-university"></i> Bank Difference</span>
+                        <span class="k-value">{{ bankDifference != null ? (bankDifference | number:'1.2-2') : '—' }}</span>
+                        <span class="k-tag" *ngIf="bankDifference != null">{{ diffLabel(bankDifference) }}</span>
+                    </div>
+                </div>
+
+                <div class="row dc-columns">
+                    <!-- Cash count -->
+                    <div class="col-lg-5">
+                        <div class="dc-card">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-money"></i> Cash Count</span>
+                                <div class="dc-card-actions">
+                                    <button type="button" class="dc-link" (click)="copyOpeningToClosing()"
+                                        title="Start the closing count from the opening count">
+                                        <i class="fa fa-files-o"></i> Copy opening</button>
+                                    <button type="button" class="dc-link" (click)="clearClosing()">
+                                        <i class="fa fa-eraser"></i> Clear closing</button>
+                                </div>
+                            </div>
+                            <table class="dc-denoms">
+                                <thead>
+                                    <tr>
+                                        <th class="text-left">Denomination</th>
+                                        <th class="col-open">Opening</th>
+                                        <th class="text-right col-open">Amount</th>
+                                        <th class="col-close">Closing</th>
+                                        <th class="text-right col-close">Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ng-container *ngFor="let r of denoms; let i = index">
+                                        <tr *ngIf="i === 0 || denoms[i - 1].t !== r.t" class="group-row">
+                                            <td colspan="5">{{ r.t === 'N' ? 'Notes' : 'Coins' }}</td>
+                                        </tr>
+                                        <tr>
+                                            <td><span class="chip" [ngClass]="r.t === 'N' ? 'chip-note n' + r.d : 'chip-coin'">₹{{ r.d }}</span></td>
+                                            <td class="col-open"><input type="number" min="0" step="1" class="cnt"
+                                                    [(ngModel)]="r.open" [name]="'open' + i" placeholder="0"></td>
+                                            <td class="text-right amt col-open">{{ (r.open || 0) * r.d | number:'1.0-0' }}</td>
+                                            <td class="col-close"><input type="number" min="0" step="1" class="cnt"
+                                                    [(ngModel)]="r.close" [name]="'close' + i" placeholder="–"></td>
+                                            <td class="text-right amt col-close">{{ r.close != null ? ((r.close || 0) * r.d | number:'1.0-0') : '' }}</td>
+                                        </tr>
+                                    </ng-container>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td class="col-open"></td>
+                                        <td class="text-right col-open">₹ {{ openingCash | number:'1.2-2' }}</td>
+                                        <td class="col-close"></td>
+                                        <td class="text-right col-close">{{ closingCash != null ? '₹ ' + (closingCash | number:'1.2-2') : '—' }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Bank + collections + savings -->
+                    <div class="col-lg-4">
+                        <div class="dc-card">
+                            <div class="dc-card-head"><span><i class="fa fa-university"></i> Bank Balances</span></div>
+                            <div *ngIf="banks.length === 0" class="dc-empty">
+                                <i class="fa fa-university"></i>
+                                <div>No active bank accounts for this shop.</div>
+                                <button type="button" class="btn btn-sm btn-outline-info" (click)="goToBankAccounts()">
+                                    <i class="fa fa-plus"></i> Add bank account</button>
+                            </div>
+                            <table class="dc-banks" *ngIf="banks.length > 0">
+                                <thead>
+                                    <tr><th class="text-left">Account</th><th>Opening</th><th>Closing</th></tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let b of banks; let i = index">
+                                        <td>
+                                            <div class="acc-name">{{ b.dcb_account_name }}</div>
+                                            <span class="acc-type" [class.sav]="b.dcb_account_type === 'Savings'">{{ b.dcb_account_type }}</span>
+                                        </td>
+                                        <td><input type="number" step="0.01" class="cnt"
+                                                [(ngModel)]="b.dcb_opening_balance" [name]="'bo' + i"></td>
+                                        <td><input type="number" step="0.01" class="cnt"
+                                                [(ngModel)]="b.dcb_closing_balance" [name]="'bc' + i" placeholder="–"></td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td class="text-right">{{ bankOpening | number:'1.2-2' }}</td>
+                                        <td class="text-right">{{ bankClosing != null ? (bankClosing | number:'1.2-2') : '—' }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+
+                        <div class="dc-card">
+                            <div class="dc-card-head"><span><i class="fa fa-shopping-bag"></i> Collections &amp; Movements</span></div>
+                            <div class="dc-grid2">
+                                <div class="dc-money">
+                                    <label for="dc_erp_cash">ERP cash sales</label>
+                                    <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_erp_cash"
+                                            [(ngModel)]="dc.dc_erp_cash" name="dc_erp_cash"></div>
+                                </div>
+                                <div class="dc-money">
+                                    <label for="dc_erp_bank">ERP card / UPI / bank</label>
+                                    <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_erp_bank"
+                                            [(ngModel)]="dc.dc_erp_bank" name="dc_erp_bank"></div>
+                                    <select class="m-select" *ngIf="banks.length > 0" [(ngModel)]="dc.dc_collection_account"
+                                        name="dc_collection_account" aria-label="Collection account" title="Account the card / UPI money is received in">
+                                        <option [ngValue]="null">Received in…</option>
+                                        <option *ngFor="let b of banks" [ngValue]="b.dcb_account">Received in {{ b.dcb_account_name }}</option>
+                                    </select>
+                                </div>
+                                <div class="dc-money">
+                                    <label>Expenses <button type="button" class="dc-link ml-1" (click)="goToExpenses()">
+                                            <i class="fa fa-external-link"></i> manage</button></label>
+                                    <div class="exp-box">
+                                        <div><span><i class="fa fa-money"></i> Cash</span><b>{{ dc.dc_expenses | number:'1.2-2' }}</b></div>
+                                        <div><span><i class="fa fa-university"></i> Bank</span><b>{{ dc.dc_bank_expenses | number:'1.2-2' }}</b></div>
+                                    </div>
+                                    <div class="exp-box mt-1" *ngIf="dc.dc_purchase_cash || dc.dc_purchase_bank"
+                                        title="Purchase money taken minus balance returned today">
+                                        <div><span><i class="fa fa-shopping-cart"></i> Purchase
+                                                <button type="button" class="dc-link" (click)="goToPurchaseMoney()"><i class="fa fa-external-link"></i></button></span></div>
+                                        <div *ngIf="dc.dc_purchase_cash"><span><i class="fa fa-money"></i> Cash</span><b>{{ dc.dc_purchase_cash | number:'1.2-2' }}</b></div>
+                                        <div *ngIf="dc.dc_purchase_bank"><span><i class="fa fa-university"></i> Bank</span><b>{{ dc.dc_purchase_bank | number:'1.2-2' }}</b></div>
+                                    </div>
+                                </div>
+                                <div class="dc-money">
+                                    <label for="dc_bank_deposit">Cash deposited to bank</label>
+                                    <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_bank_deposit"
+                                            [(ngModel)]="dc.dc_bank_deposit" name="dc_bank_deposit"></div>
+                                    <select class="m-select" *ngIf="(dc.dc_bank_deposit || 0) > 0" [(ngModel)]="dc.dc_deposit_account"
+                                        name="dc_deposit_account" aria-label="Deposit account">
+                                        <option [ngValue]="null">Deposited to…</option>
+                                        <option *ngFor="let b of banks" [ngValue]="b.dcb_account">{{ b.dcb_account_name }}</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="dc-card dc-savings">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-star"></i> Today's Savings</span>
+                                <small *ngIf="dc.dc_savings_target > 0">Target ₹ {{ dc.dc_savings_target | number:'1.0-0' }}</small>
+                            </div>
+                            <div class="dc-grid3">
+                                <div class="dc-money">
+                                    <label for="dc_savings">Amount</label>
+                                    <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_savings"
+                                            [(ngModel)]="dc.dc_savings" name="dc_savings"></div>
+                                </div>
+                                <div class="dc-money">
+                                    <label for="dc_savings_source">Taken from</label>
+                                    <select id="dc_savings_source" class="m-select" [(ngModel)]="dc.dc_savings_source" name="dc_savings_source">
+                                        <option value="Cash">Cash drawer</option>
+                                        <option value="Bank">Collection account</option>
+                                    </select>
+                                </div>
+                                <div class="dc-money">
+                                    <label for="dc_savings_account">Kept in</label>
+                                    <select id="dc_savings_account" class="m-select" [(ngModel)]="dc.dc_savings_account" name="dc_savings_account">
+                                        <option [ngValue]="null">Savings box</option>
+                                        <option *ngFor="let b of banks" [ngValue]="b.dcb_account">{{ b.dcb_account_name }}</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="dc-progress" *ngIf="dc.dc_savings_target > 0">
+                                <div class="bar" [style.width.%]="savingsProgress"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Reconciliation -->
+                    <div class="col-lg-3">
+                        <div class="dc-card dc-recon">
+                            <div class="dc-card-head"><span><i class="fa fa-balance-scale"></i> Reconciliation</span></div>
+
+                            <div class="recon-block">
+                                <div class="recon-title">Cash</div>
+                                <div class="line"><span>Opening</span><b>{{ openingCash | number:'1.2-2' }}</b></div>
+                                <div class="line plus"><span>ERP cash sales</span><b>{{ (dc.dc_erp_cash || 0) | number:'1.2-2' }}</b></div>
+                                <div class="line minus"><span>Cash expenses</span><b>{{ (dc.dc_expenses || 0) | number:'1.2-2' }}</b></div>
+                                <div class="line minus"><span>Deposited</span><b>{{ (dc.dc_bank_deposit || 0) | number:'1.2-2' }}</b></div>
+                                <div class="line minus"><span>Savings</span><b>{{ savingsFromCash | number:'1.2-2' }}</b></div>
+                                <div class="line" *ngIf="dc.dc_purchase_cash" [ngClass]="dc.dc_purchase_cash > 0 ? 'minus' : 'plus'">
+                                    <span>Purchase money</span><b>{{ (dc.dc_purchase_cash > 0 ? dc.dc_purchase_cash : -dc.dc_purchase_cash) | number:'1.2-2' }}</b></div>
+                                <div class="line total"><span>Expected</span><b>{{ expectedCash | number:'1.2-2' }}</b></div>
+                                <div class="line"><span>Counted</span><b>{{ closingCash != null ? (closingCash | number:'1.2-2') : '—' }}</b></div>
+                                <div class="recon-result" [ngClass]="diffClass(cashDifference)">
+                                    <span>{{ cashDifference != null ? (diffLabel(cashDifference) | titlecase) : 'Awaiting closing count' }}</span>
+                                    <b *ngIf="cashDifference != null">{{ cashDifference | number:'1.2-2' }}</b>
+                                </div>
+                            </div>
+
+                            <div class="recon-block">
+                                <div class="recon-title">Bank</div>
+                                <div class="line"><span>Opening</span><b>{{ bankOpening | number:'1.2-2' }}</b></div>
+                                <div class="line plus"><span>ERP bank sales</span><b>{{ (dc.dc_erp_bank || 0) | number:'1.2-2' }}</b></div>
+                                <div class="line plus"><span>Cash deposited</span><b>{{ (dc.dc_bank_deposit || 0) | number:'1.2-2' }}</b></div>
+                                <div class="line minus"><span>Bank expenses</span><b>{{ dc.dc_bank_expenses | number:'1.2-2' }}</b></div>
+                                <div class="line" [ngClass]="savingsBankNet < 0 ? 'minus' : 'plus'"><span>Savings</span><b>{{ (savingsBankNet < 0 ? -savingsBankNet : savingsBankNet) | number:'1.2-2' }}</b></div>
+                                <div class="line" *ngIf="dc.dc_purchase_bank" [ngClass]="dc.dc_purchase_bank > 0 ? 'minus' : 'plus'">
+                                    <span>Purchase money</span><b>{{ (dc.dc_purchase_bank > 0 ? dc.dc_purchase_bank : -dc.dc_purchase_bank) | number:'1.2-2' }}</b></div>
+                                <div class="line total"><span>Expected</span><b>{{ expectedBank | number:'1.2-2' }}</b></div>
+                                <div class="line"><span>Closing</span><b>{{ bankClosing != null ? (bankClosing | number:'1.2-2') : '—' }}</b></div>
+                                <div class="recon-result" [ngClass]="diffClass(bankDifference)">
+                                    <span>{{ bankDifference != null ? (diffLabel(bankDifference) | titlecase) : 'Awaiting closing balances' }}</span>
+                                    <b *ngIf="bankDifference != null">{{ bankDifference | number:'1.2-2' }}</b>
+                                </div>
+                            </div>
+
+                            <label for="dc_remarks" class="dc-remarks-label">Remarks</label>
+                            <textarea id="dc_remarks" class="dc-remarks" rows="2" maxlength="500"
+                                [(ngModel)]="dc.dc_remarks" name="dc_remarks" placeholder="Reason for any difference"></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="dc-footer">
+                <div class="dc-footer-hint">
+                    <i class="fa fa-info-circle"></i>
+                    <span *ngIf="stage === 'new'">Opening count is prefilled from the last closing — check it and <b>Save Opening</b>.</span>
+                    <span *ngIf="stage === 'open'">Enter the closing count, bank balances and ERP collections, then <b>Close Day</b>.</span>
+                    <span *ngIf="stage === 'closed'">This day is closed. <b>Save</b> keeps your edits but reopens the day.</span>
+                </div>
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-outline-primary" (click)="save(false)">
+                    <i class="fa fa-save"></i> {{ stage === 'new' ? 'Save Opening' : 'Save' }}</button>
+                <button type="button" class="btn btn-success" (click)="save(true)"><i class="fa fa-lock"></i> Close Day</button>
+            </div>
+        </div>
+    </div>
+</div>

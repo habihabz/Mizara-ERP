@@ -1,25 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<app-header></app-header>
-</head>
-<body class="nav-md mat-typography">
-     <div class="container body">
-          <div class="main_container">
-            <app-topnav></app-topnav>
-            <app-sidebar></app-sidebar>
-            
-            <router-outlet></router-outlet>
-          </div>
-     </div>
-     <app-footer></app-footer>
-</body>
-</html>
+<!-- The sidebar state class (nav-md = wide, nav-sm = icons only) lives on the real <body>; LayoutComponent sets it
+     and the top-bar ☰ button toggles it. Page meta tags are in index.html. -->
+<div class="container body">
+  <div class="main_container">
+    <app-topnav></app-topnav>
+    <app-sidebar></app-sidebar>
 
+    <router-outlet></router-outlet>
+  </div>
+</div>
+<app-footer></app-footer>
 
-
-
-   
-
-
-
+<!-- AI Assistant chat bot: opened from the top-bar "Ask AI" button; kept alive once opened so the chat is not lost -->
+<div class="ai-panel" *ngIf="chatPanel.started" [class.open]="chatPanel.open" role="dialog" aria-label="AI Assistant">
+  <div class="ai-panel-head">
+    <span><i class="fa fa-magic"></i> AI Assistant</span>
+    <span class="ai-panel-tools">
+      <button type="button" (click)="chat.showSaved = !chat.showSaved" [class.on]="chat.showSaved" title="Saved prompts">
+        <i class="fa fa-bookmark"></i></button>
+      <button type="button" (click)="chatPanel.close()" title="Close (Esc)"><i class="fa fa-times"></i></button>
+    </span>
+  </div>
+  <div class="ai-panel-body">
+    <app-chat #chat [compact]="true"></app-chat>
+  </div>
+</div>

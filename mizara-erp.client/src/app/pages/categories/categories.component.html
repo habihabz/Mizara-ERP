@@ -1,0 +1,89 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Catalog</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Categories</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row mb-2 align-items-end">
+        <div class="col-md-9 text-muted small pb-2">
+          <i class="fa fa-info-circle"></i> Categories form a tree (e.g. Jewellery › Earrings). The online shop lets customers drill down
+          through them. Use <b>Add</b> in the Sub-category column to create a child.
+        </div>
+        <div class="col-md-3 text-right">
+          <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add main category</button>
+        </div>
+      </div>
+
+      <ag-grid-angular #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="categories" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [rowHeight]="48" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="categoryModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">{{ category.cat_id ? 'Edit' : 'Add' }} Category</h4></div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-7">
+            <div class="form-group"><label>Name *</label><input class="form-control" maxlength="100" [(ngModel)]="category.cat_name"></div>
+            <div class="form-group"><label>Parent category</label>
+              <select class="form-control" [(ngModel)]="category.cat_parent">
+                <option [ngValue]="null">— Main category (top level) —</option>
+                <option *ngFor="let c of parentOptions" [ngValue]="c.cat_id">{{ indent(c) }}{{ c.cat_name }}</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Description</label>
+              <textarea class="form-control" rows="2" maxlength="1000" [(ngModel)]="category.cat_description" placeholder="Shown on the shop's category page"></textarea>
+            </div>
+            <div class="row">
+              <div class="col-4 form-group"><label>Icon</label>
+                <select class="form-control" [(ngModel)]="category.cat_icon">
+                  <option [ngValue]="null">None</option>
+                  <option *ngFor="let i of icons" [ngValue]="i">{{ i }}</option>
+                </select>
+              </div>
+              <div class="col-4 form-group"><label>Order</label><input type="number" class="form-control" [(ngModel)]="category.cat_sort"></div>
+              <div class="col-4 form-group"><label>Status</label>
+                <select class="form-control" [(ngModel)]="category.cat_active_yn"><option value="Y">Active</option><option value="N">Inactive</option></select>
+              </div>
+            </div>
+            <div class="custom-control custom-checkbox mb-2">
+              <input type="checkbox" class="custom-control-input" id="catOnline" [checked]="category.cat_show_online_yn === 'Y'"
+                (change)="category.cat_show_online_yn = $any($event.target).checked ? 'Y' : 'N'">
+              <label class="custom-control-label" for="catOnline">Show in the online shop</label>
+            </div>
+            <a href="javascript:void(0)" class="small" (click)="showSeo = !showSeo">
+              <i class="fa" [ngClass]="showSeo ? 'fa-caret-down' : 'fa-caret-right'"></i> URL &amp; search engine (optional)
+            </a>
+            <div *ngIf="showSeo" class="mt-2">
+              <div class="form-group"><label>URL name</label>
+                <input class="form-control" maxlength="150" [(ngModel)]="category.cat_slug" placeholder="Made from the name">
+              </div>
+              <div class="form-group"><label>Page title</label><input class="form-control" maxlength="150" [(ngModel)]="category.cat_seo_title"></div>
+              <div class="form-group"><label>Meta description</label>
+                <textarea class="form-control" rows="2" maxlength="300" [(ngModel)]="category.cat_seo_description"></textarea>
+              </div>
+            </div>
+          </div>
+          <div class="col-md-5">
+            <label>Banner / thumbnail</label>
+            <app-web-image-picker [(fileName)]="category.cat_image" ratio="1 / 1" hint="Square photo (e.g. 800×800)."></app-web-image-picker>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="save()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

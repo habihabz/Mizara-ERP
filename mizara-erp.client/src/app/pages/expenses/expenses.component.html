@@ -1,0 +1,198 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Expenses</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-2">
+                    <button class="btn btn-warning" (click)="createExpense()"><i class="fa fa-plus"></i> Add Expense</button>
+                </div>
+                <div class="col-md-2">
+                    <label for="fCategory">Category</label>
+                    <select appSelect2 id="fCategory" class="form-control" (selectionChanged)="onFilterCategory($event)">
+                        <option [value]="0">All Categories</option>
+                        <option *ngFor="let c of categories" [value]="c.md_id">{{ c.md_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="fMode">Paid By</label>
+                    <select id="fMode" class="form-control" [(ngModel)]="filter.payment_mode" (ngModelChange)="loadExpenses()">
+                        <option value="">All</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Bank">Bank</option>
+                        <option value="Purchase">Purchase money (travel, food…)</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="fPeriod">Period</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="fPeriod" class="form-control" appDateRange
+                            [from]="filter.from_date" [to]="filter.to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-1 text-right">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()" title="Export to Excel">
+                        <i class="fa fa-file-excel-o"></i></button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="row mb-3 summary-row">
+                <div class="col-md-3">
+                    <div class="summary-card highlight-red">
+                        <div class="label">Total Expenses ({{ rows.length }} entries)</div>
+                        <div class="value">₹ {{ total | number:'1.2-2' }}</div>
+                        <div class="sub" *ngIf="purchaseTotal > 0"><i class="fa fa-shopping-cart"></i>
+                            incl. ₹ {{ purchaseTotal | number:'1.2-2' }} from purchase money</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-money"></i> Paid in Cash</div>
+                        <div class="value">₹ {{ cashTotal | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <div class="summary-card">
+                        <div class="label"><i class="fa fa-university"></i> Paid from Bank</div>
+                        <div class="value">₹ {{ bankTotal | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-5">
+                    <div class="summary-card cat-card">
+                        <div class="label">Top categories</div>
+                        <div *ngIf="byCategory.length === 0" class="text-muted small">No expenses in this period</div>
+                        <div class="cat-row" *ngFor="let c of byCategory">
+                            <span class="cat-name">{{ c.name }}</span>
+                            <span class="cat-bar"><span [style.width.%]="c.pct"></span></span>
+                            <span class="cat-amt">{{ c.amount | number:'1.0-0' }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div *ngIf="rows.length === 0">&nbsp;No expenses for the selected filters.<br /></div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #expenseGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
+                        [pagination]="true" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+                        [paginationPageSize]="20" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                        [paginationPageSizeSelector]="[20, 50, 100, 500]"
+                        [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
+                        (modelUpdated)="onGridModelUpdated()">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════ Expense form ═══════════════════════ -->
+<div class="modal fade" id="expenseModal" role="dialog" aria-labelledby="expenseModalLabel" aria-hidden="true">
+    <div class="modal-dialog ex-dialog" role="document">
+        <div class="modal-content ex-modal">
+            <div class="ex-header">
+                <div class="ex-header-icon"><i class="fa fa-credit-card"></i></div>
+                <div>
+                    <h5 id="expenseModalLabel">{{ expense.ex_id ? 'Edit Expense' : 'New Expense' }}</h5>
+                    <div class="ex-header-sub">{{ expense.ex_id ? 'Expense #' + expense.ex_id : 'Record a payment made by cash or from a bank account' }}</div>
+                </div>
+                <button type="button" class="ex-close" data-dismiss="modal" aria-label="Close">&times;</button>
+            </div>
+
+            <div class="modal-body ex-body">
+                <div class="ex-grid4">
+                    <div class="ex-field">
+                        <label for="ex_date">Date <span class="req">*</span></label>
+                        <input type="date" id="ex_date" class="form-control" [(ngModel)]="expense.ex_date" name="ex_date">
+                    </div>
+                    <div class="ex-field">
+                        <label for="ex_shop">Shop</label>
+                        <input type="text" id="ex_shop" class="form-control" [value]="expense.ex_shop_name || shopContext.shopName" readonly>
+                    </div>
+                    <div class="ex-field">
+                        <label for="ex_category">Category <span class="req">*</span></label>
+                        <select appSelect2 id="ex_category" class="form-control" (selectionChanged)="onCategoryChange($event)">
+                            <option [value]="0">Select Category</option>
+                            <option *ngFor="let c of categories" [value]="c.md_id">{{ c.md_name }}</option>
+                        </select>
+                    </div>
+                    <div class="ex-field">
+                        <label for="ex_amount">Amount <span class="req">*</span></label>
+                        <div class="ex-amount">
+                            <span>₹</span>
+                            <input type="number" id="ex_amount" min="0" step="0.01" [(ngModel)]="expense.ex_amount"
+                                name="ex_amount" placeholder="0.00">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="ex-grid2">
+                    <div class="ex-field">
+                        <label for="ex_description">Description <span class="req">*</span></label>
+                        <input type="text" id="ex_description" class="form-control" maxlength="300"
+                            [(ngModel)]="expense.ex_description" name="ex_description" placeholder="What was it for?">
+                    </div>
+                    <div class="ex-field">
+                        <label for="ex_paid_to">Paid To</label>
+                        <input type="text" id="ex_paid_to" class="form-control" maxlength="200"
+                            [(ngModel)]="expense.ex_paid_to" name="ex_paid_to" placeholder="Vendor / person">
+                    </div>
+                </div>
+
+                <div class="ex-pay">
+                    <div class="ex-pay-label">Paid By</div>
+                    <div class="ex-pay-options">
+                        <button type="button" class="ex-pay-opt" [class.active]="expense.ex_payment_mode === 'Cash'"
+                            (click)="setMode('Cash')">
+                            <i class="fa fa-money"></i>
+                            <div><b>Cash</b><small>Reduces the shop's expected cash in Daily Cash</small></div>
+                        </button>
+                        <button type="button" class="ex-pay-opt" [class.active]="expense.ex_payment_mode === 'Bank'"
+                            (click)="setMode('Bank')">
+                            <i class="fa fa-university"></i>
+                            <div><b>Bank Account</b><small>Debited from the account in the Bank Ledger</small></div>
+                        </button>
+                    </div>
+                    <div class="ex-grid2 mt-2">
+                        <div class="ex-field" *ngIf="expense.ex_payment_mode === 'Bank'">
+                            <label for="ex_account">Paid From Account <span class="req">*</span></label>
+                            <select id="ex_account" class="form-control" [(ngModel)]="expense.ex_account" name="ex_account">
+                                <option [ngValue]="null">Select account</option>
+                                <option *ngFor="let b of shopAccounts" [ngValue]="b.ba_id">
+                                    {{ b.ba_name }} ({{ b.ba_type }}) — bal. {{ b.ba_ledger_balance | number:'1.2-2' }}</option>
+                            </select>
+                            <small class="text-danger" *ngIf="shopAccounts.length === 0">No active bank account for this shop.</small>
+                        </div>
+                        <div class="ex-field">
+                            <label for="ex_reference">{{ expense.ex_payment_mode === 'Bank' ? 'UTR / Cheque / Ref No' : 'Bill / Voucher No' }}</label>
+                            <input type="text" id="ex_reference" class="form-control" maxlength="100"
+                                [(ngModel)]="expense.ex_reference" name="ex_reference">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="ex-field">
+                    <label for="ex_remarks">Remarks</label>
+                    <input type="text" id="ex_remarks" class="form-control" maxlength="500"
+                        [(ngModel)]="expense.ex_remarks" name="ex_remarks">
+                </div>
+            </div>
+
+            <div class="ex-footer">
+                <div class="ex-footer-hint" *ngIf="expense.ex_cre_by_name"><i class="fa fa-user"></i> Recorded by {{ expense.ex_cre_by_name }}</div>
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-outline-primary" *ngIf="!expense.ex_id" (click)="save(true)">
+                    <i class="fa fa-plus"></i> Save &amp; Add Another</button>
+                <button type="button" class="btn btn-success" (click)="save(false)"><i class="fa fa-save"></i> Save</button>
+            </div>
+        </div>
+    </div>
+</div>

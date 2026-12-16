@@ -21,6 +21,18 @@ export class ConstantsComponent implements OnInit, OnDestroy {
   originalValues: { [id: number]: string } = {};
   savingId: number | null = null;
   currentUser: User = new User();
+  search = '';
+
+  /** Constants matching the search box (key, name, value or description). Same objects, so edits still save. */
+  get shown(): AppConstant[] {
+    const words = this.search.trim().toLowerCase().split(/\s+/).filter(w => w);
+    if (!words.length) return this.constants;
+    return this.constants.filter(c => {
+      const text = `${c.cn_key} ${c.cn_name} ${c.cn_value ?? ''} ${c.cn_description ?? ''}`.toLowerCase();
+      return words.every(w => text.includes(w));
+    });
+  }
+  trackById = (_: number, c: AppConstant) => c.cn_id;
   private subscription: Subscription = new Subscription();
 
   constructor(

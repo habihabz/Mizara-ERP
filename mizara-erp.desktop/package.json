@@ -1,0 +1,45 @@
+{
+  "name": "mizara-erp-desktop",
+  "version": "1.1.0",
+  "description": "Mizara ERP desktop app: a secure window around the live Angular web app",
+  "main": "src/main.js",
+  "private": true,
+  "author": "Mizara",
+  "scripts": {
+    "start": "electron .",
+    "start:local": "electron . --url=https://localhost:4200",
+    "dist": "electron-builder --win nsis"
+  },
+  "build": {
+    "appId": "com.mizarafancy.erp",
+    "productName": "Mizara ERP",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Mizara ERP"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "mssql": "^11.0.3"
+  }
+}

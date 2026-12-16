@@ -1,0 +1,64 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Qbizo Customers</li>
+    </ol>
+  </nav>
+
+  <div class="qc-empty" *ngIf="qbizo.checked && (!qbizo.available || !qb.configured)">
+    <i class="fa fa-users"></i>
+    <h4>Qbizo is not connected</h4>
+    <p>The customer list comes from the shop billing database (Qbizo). Ask the admin to set up the server connection,
+      or open this page in the Mizara ERP desktop app on a shop PC.</p>
+  </div>
+
+  <ng-container *ngIf="qbizo.available && qb.configured">
+    <div class="qc-kpis">
+      <div class="kpi main"><small>Customers in Qbizo</small><b>{{ k.total | number }}</b><span class="sub">{{ k.phone | number }} with a phone number</span></div>
+      <div class="kpi"><small>Not invited yet</small><b class="amber">{{ k.pending | number }}</b>
+        <span class="sub"><a href="javascript:;" (click)="status = 'none'; applyFilter()">show them →</a></span></div>
+      <div class="kpi"><small>Invited</small><b>{{ k.invited | number }}</b><span class="sub">waiting to join</span></div>
+      <div class="kpi"><small>Joined the community</small><b class="wa">{{ k.joined | number }}</b>
+        <span class="sub">{{ k.phone ? ((k.joined * 100 / k.phone) | number:'1.0-0') + '% of customers with phone' : '' }}</span></div>
+    </div>
+
+    <div class="alert alert-warning" *ngIf="!loading && !communityLink && customers.length">
+      <i class="fa fa-whatsapp"></i> Set the WhatsApp community invite link before inviting:
+      <b>Config &gt; Constants &gt; WHATSAPP_COMMUNITY_LINK</b> (WhatsApp &gt; your Community &gt; Invite members &gt; Copy link).
+    </div>
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="x_panel qc-filter">
+      <input type="text" class="form-control form-control-sm" [(ngModel)]="search" (input)="applyFilter()" placeholder="Search name, phone or place">
+      <select class="form-control form-control-sm" [(ngModel)]="status" (change)="applyFilter()">
+        <option value="all">All customers</option>
+        <option value="none">Not invited yet</option>
+        <option value="Invited">Invited, not joined</option>
+        <option value="Joined">Joined the community</option>
+        <option value="Declined">Declined</option>
+        <option value="nophone">No phone number</option>
+      </select>
+      <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
+        <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh
+      </button>
+      <span class="qc-spacer"></span>
+      <button type="button" class="btn btn-light btn-sm" (click)="copyNumbers()" title="Copy the numbers in this list (+91…, one per line)"><i class="fa fa-clipboard"></i> Copy numbers</button>
+      <button type="button" class="btn btn-success btn-sm" (click)="exportExcel()"><i class="fa fa-file-excel-o"></i> Excel</button>
+    </div>
+
+    <div class="x_panel">
+      <div class="qc-ph">
+        <h2>Customers <small>{{ view.length | number }} shown</small></h2>
+        <span class="qc-how"><i class="fa fa-info-circle"></i> <b>Invite</b> opens WhatsApp with the message ready — press Send there.
+          When they join, click <b>Joined</b>.</span>
+      </div>
+      <ag-grid-angular #grid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 640px;"
+        [rowData]="view" [columnDefs]="cols" [defaultColDef]="defaultColDef" [rowHeight]="40"
+        (cellClicked)="onCellClicked($event)"></ag-grid-angular>
+    </div>
+  </ng-container>
+
+  <div class="qc-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

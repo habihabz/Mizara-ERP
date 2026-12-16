@@ -25,6 +25,7 @@ import { LoadingInterceptor } from './Interceptor/loading.interceptor';
 
 // Shared directives / grid renderers
 import { Select2Directive } from './directives/select2.directive';
+import { DateRangeDirective } from './directives/date-range.directive';
 import { ActionRendererComponent } from './directives/action.renderer';
 import { ButtonsRendererComponent } from './directives/buttons.renderer';
 import { DistinctFilterComponent } from './directives/distinct.filter';
@@ -59,6 +60,32 @@ import { MakeComponent } from './pages/make/make.component';
 import { ShopComponent } from './pages/shop/shop.component';
 import { SuppliersComponent } from './pages/suppliers/suppliers.component';
 import { CustomersComponent } from './pages/customers/customers.component';
+import { EmployeesComponent } from './pages/employees/employees.component';
+import { AttendanceComponent } from './pages/attendance/attendance.component';
+import { PayrollReportComponent } from './pages/payroll-report/payroll-report.component';
+import { HrDashboardComponent } from './pages/hr-dashboard/hr-dashboard.component';
+import { WebsiteContentComponent } from './pages/website-content/website-content.component';
+import { WebImagePickerComponent } from './pages/website-content/web-image-picker.component';
+import { WebsiteProductsComponent } from './pages/website-products/website-products.component';
+import { WebsiteEnquiriesComponent } from './pages/website-enquiries/website-enquiries.component';
+
+// Catalog (product master)
+import { ProductsComponent } from './pages/products/products.component';
+import { CategoriesComponent } from './pages/categories/categories.component';
+import { BrandsComponent } from './pages/brands/brands.component';
+import { AttributesComponent } from './pages/attributes/attributes.component';
+import { ShopCustomersComponent } from './pages/shop-customers/shop-customers.component';
+import { StartComponent } from './pages/start/start.component';
+import { QbizoReportsComponent } from './pages/qbizo-reports/qbizo-reports.component';
+import { QbizoCustomersComponent } from './pages/qbizo-customers/qbizo-customers.component';
+import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
+
+// Accounts
+import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.component';
+import { DailyCashComponent } from './pages/daily-cash/daily-cash.component';
+import { ExpensesComponent } from './pages/expenses/expenses.component';
+import { BankLedgerComponent } from './pages/bank-ledger/bank-ledger.component';
+import { PurchaseMoneyComponent } from './pages/purchase-money/purchase-money.component';
 import { CountryCodesComponent } from './pages/country.codes/country.codes.component';
 
 // AI assistant
@@ -85,6 +112,7 @@ const jwtConfig: JwtModuleOptions = {
   declarations: [
     AppComponent,
     Select2Directive,
+    DateRangeDirective,
     ActionRendererComponent,
     ButtonsRendererComponent,
     DistinctFilterComponent,
@@ -111,6 +139,28 @@ const jwtConfig: JwtModuleOptions = {
     ShopComponent,
     SuppliersComponent,
     CustomersComponent,
+    EmployeesComponent,
+    AttendanceComponent,
+    PayrollReportComponent,
+    HrDashboardComponent,
+    WebsiteContentComponent,
+    WebImagePickerComponent,
+    WebsiteProductsComponent,
+    WebsiteEnquiriesComponent,
+    ProductsComponent,
+    CategoriesComponent,
+    BrandsComponent,
+    AttributesComponent,
+    ShopCustomersComponent,
+    ShopOrdersComponent,
+    StartComponent,
+    QbizoReportsComponent,
+    QbizoCustomersComponent,
+    BankAccountsComponent,
+    DailyCashComponent,
+    ExpensesComponent,
+    BankLedgerComponent,
+    PurchaseMoneyComponent,
     CountryCodesComponent,
     ChatComponent,
     CanvasComponent,

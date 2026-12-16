@@ -1,0 +1,90 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Website</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Website Enquiries</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row mb-2 align-items-end">
+        <div class="col-md-2">
+          <label for="weStatus">Status</label>
+          <select id="weStatus" class="form-control" [(ngModel)]="status" (ngModelChange)="load()">
+            <option value="">All</option>
+            <option value="New">New</option>
+            <option value="Replied">Replied</option>
+            <option value="Closed">Closed</option>
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label for="wePeriod">Received</label>
+          <div class="input-group">
+            <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+            <input type="text" id="wePeriod" class="form-control" appDateRange [from]="from_date" [to]="to_date" (rangeChanged)="onRangeChange($event)">
+          </div>
+        </div>
+        <div class="col-md-7 text-right pb-2">
+          <span class="badge badge-warning p-2" *ngIf="newCount"><i class="fa fa-bell"></i> {{ newCount }} new</span>
+        </div>
+      </div>
+
+      <div *ngIf="!enquiries.length" class="text-muted p-2">No messages for this period.</div>
+      <ag-grid-angular *ngIf="enquiries.length" class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="enquiries" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [pagination]="true" [paginationPageSize]="20" [paginationPageSizeSelector]="[20, 50, 100]"
+        [enableCellTextSelection]="true">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="enquiryModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content" *ngIf="selected as e">
+      <div class="modal-header">
+        <h4 class="modal-title">{{ e.we_subject || 'Website message' }}</h4>
+      </div>
+      <div class="modal-body">
+        <div class="row mb-2">
+          <div class="col-md-4"><small class="text-muted d-block">From</small><b>{{ e.we_name }}</b></div>
+          <div class="col-md-4"><small class="text-muted d-block">Phone</small>
+            <span *ngIf="e.we_phone">
+              <a [href]="'tel:' + e.we_phone">{{ e.we_phone }}</a>
+              <a *ngIf="waLink(e.we_phone)" [href]="waLink(e.we_phone)" target="_blank" rel="noopener" class="ml-2 text-success" title="WhatsApp"><i class="fa fa-whatsapp"></i></a>
+            </span>
+            <span *ngIf="!e.we_phone" class="text-muted">–</span>
+          </div>
+          <div class="col-md-4"><small class="text-muted d-block">Email</small>
+            <a *ngIf="e.we_email" [href]="'mailto:' + e.we_email">{{ e.we_email }}</a>
+            <span *ngIf="!e.we_email" class="text-muted">–</span>
+          </div>
+        </div>
+        <div class="mb-2"><small class="text-muted">Received {{ fmt(e.we_cre_date) }}<span *ngIf="e.we_product_name"> · about <b>{{ e.we_product_name }}</b></span></small></div>
+        <div class="message-box">{{ e.we_message }}</div>
+
+        <div class="row mt-3">
+          <div class="col-md-4 form-group">
+            <label>Status</label>
+            <select class="form-control" [(ngModel)]="editStatus">
+              <option value="New">New</option>
+              <option value="Replied">Replied</option>
+              <option value="Closed">Closed</option>
+            </select>
+          </div>
+          <div class="col-md-8 form-group">
+            <label>Staff notes</label>
+            <textarea class="form-control" rows="2" maxlength="1000" [(ngModel)]="editNotes" placeholder="e.g. Called back, reserved the set"></textarea>
+          </div>
+        </div>
+        <small *ngIf="e.we_upd_date" class="text-muted">Last updated {{ fmt(e.we_upd_date) }} by {{ e.we_upd_by_name }}</small>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="save()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

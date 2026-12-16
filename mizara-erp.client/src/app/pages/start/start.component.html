@@ -1,0 +1,41 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <div class="start">
+    <div class="start-head">
+      <h2>{{ greeting }}, {{ currentUser.u_name }}</h2>
+      <p>Where would you like to go?</p>
+    </div>
+
+    <div class="tiles">
+      <button type="button" class="tile primary" (click)="online()">
+        <span class="ic"><i class="fa fa-cloud"></i></span>
+        <b>Online ERP</b>
+        <small>Catalogue, online orders, HR, cash &amp; bank, website — erp.mizarafancy.com</small>
+      </button>
+
+      <button type="button" class="tile" (click)="offline()" [disabled]="!qbizo.available">
+        <span class="ic gold"><i class="fa fa-desktop"></i></span>
+        <b>Offline ERP · Qbizo</b>
+        <small *ngIf="qbizo.available && qb.configured">Shop billing reports — daily sales, monthly trend, best sellers ({{ qb.database }} on {{ qb.server }})</small>
+        <small *ngIf="qbizo.available && !qb.configured">Connect to the Qbizo database on the shop network to see billing reports</small>
+        <small *ngIf="qbizo.checked && !qbizo.available">Qbizo is not connected — update the desktop app or ask the admin to connect the server</small>
+        <span class="tag" *ngIf="qbizo.available && !qb.configured">Set up</span>
+      </button>
+
+      <button type="button" class="tile" (click)="open('https://mizarafancy.com')">
+        <span class="ic"><i class="fa fa-globe"></i></span>
+        <b>Website</b>
+        <small>mizarafancy.com — opens in your browser</small>
+      </button>
+
+      <button type="button" class="tile" (click)="open('https://shop.mizarafancy.com')">
+        <span class="ic"><i class="fa fa-shopping-bag"></i></span>
+        <b>Online shop</b>
+        <small>shop.mizarafancy.com — opens in your browser</small>
+      </button>
+    </div>
+
+    <p class="foot" *ngIf="qbizo.canEditSettings && qb.configured">
+      <a href="javascript:;" (click)="qbizo.openSettings()"><i class="fa fa-cog"></i> Qbizo connection settings</a>
+    </p>
+  </div>
+</div>

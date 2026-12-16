@@ -7,12 +7,32 @@
       <!-- Login Form -->
       <div class="form-container login-form-container">
         <div class="logo-container">
-          <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+          <img src="/public/images/mizara-logo.png" alt="Mizara Logo" class="logo">
           <h2 class="welcome-text">Welcome Back</h2>
           <p class="subtitle">Please login to your account</p>
         </div>
 
-        <form class="login-form">
+        <!-- Step 2: choose the shop to work in -->
+        <form class="login-form" *ngIf="step === 'shop'">
+          <div class="input-group">
+            <label>Select your shop</label>
+            <div class="shop-choices">
+              <label class="shop-choice" *ngFor="let s of shops" [class.active]="+selectedShopId === s.s_id">
+                <input type="radio" name="shopChoice" [value]="s.s_id" [(ngModel)]="selectedShopId">
+                <i class="fa fa-map-marker"></i> {{ s.s_name }}
+              </label>
+            </div>
+          </div>
+          <button type="button" class="btn-primary" (click)="chooseShop()">
+            <span>Continue</span>
+            <i class="fa fa-arrow-right"></i>
+          </button>
+          <div class="register-prompt">
+            <p><a href="javascript:;" class="register-link" (click)="backToLogin()">Log in as a different user</a></p>
+          </div>
+        </form>
+
+        <form class="login-form" *ngIf="step === 'login'">
           <div class="input-group">
             <label for="username">Username</label>
             <div class="input-wrapper">
@@ -45,13 +65,17 @@
             <p>New to site? <a href="#signup" class="register-link">Create Account</a></p>
             <p>Forgot your username? <a href="/forgot-username" class="register-link">Find it</a></p>
           </div>
+
+          <a href="https://mizarafancy.com" target="_blank" rel="noopener" class="website-link">
+            <i class="fa fa-globe"></i> Visit our website <i class="fa fa-external-link"></i>
+          </a>
         </form>
       </div>
 
       <!-- Registration Form -->
       <div class="form-container register-form-container">
         <div class="logo-container">
-          <img src="/public/images/mizara-logo.svg" alt="Mizara Logo" class="logo">
+          <img src="/public/images/mizara-logo.png" alt="Mizara Logo" class="logo">
           <h2 class="welcome-text">Create Account</h2>
           <p class="subtitle">Join us today!</p>
         </div>
@@ -95,6 +119,6 @@
   </div>
   
   <div class="footer-text">
-    <p>© 2026 All Rights Reserved. Mizara</p>
+    <p>© 2026 All Rights Reserved. Mizara · <a href="https://mizarafancy.com" target="_blank" rel="noopener">mizarafancy.com</a></p>
   </div>
 </div>

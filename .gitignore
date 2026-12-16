@@ -397,3 +397,9 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# Uploaded attachments (bill copies etc.)
+Mizara-Erp.Server/App_Data/
+
+# Deploy build output
+deploy/out/

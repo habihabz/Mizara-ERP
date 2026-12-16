@@ -16,4 +16,9 @@ export class IReportService {
   // getSalesReport(reportParms: ReportParm): Observable<any[]> {
   //   return this.http.post<any[]>(`${this.apiUrl}/getSalesReport`, reportParms);
   // }
+
+  // HR dashboard: rp_shop, rp_month (yyyy-MM), rp_flag = months of trend. One row per month, oldest first.
+  getHrDashboard(reportParms: ReportParm): Observable<any[]> {
+    return this.http.post<any[]>(`${this.apiUrl}/getHrDashboard`, reportParms);
+  }
 }

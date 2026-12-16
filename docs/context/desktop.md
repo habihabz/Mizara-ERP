@@ -1,0 +1,64 @@
+# Desktop app (`mizara-erp.desktop`)
+
+Windows desktop app for Mizara ERP, built with **Electron 45** + **electron-builder** (NSIS installer).
+
+## How it works: one codebase for web and desktop
+The desktop app has **no copy of the screens**. It is a secure window that opens the deployed Angular app (`https://erp.mizarafancy.com`).
+So **every change is made once, in `mizara-erp.client` (and the API)**:
+
+| Change | Where | Reaches desktop users |
+| :--- | :--- | :--- |
+| Screens, menus, reports, business logic, styling | `mizara-erp.client` / `Mizara-Erp.Server` / `db` | Automatically after `deploy/publish.ps1`. No reinstall |
+| Desktop-only behaviour (window, menu, offline page, icon, installer) | `mizara-erp.desktop` | After building and installing a new installer |
+
+**One exception — Offline ERP (Qbizo) bridge.** The shop billing software (Qbizo, SQL Server on the shop network, e.g. `192.168.30.23`, database `MIZARA`) is read in one of two ways. **(1) Server, preferred:** the VPS reaches it over the WireGuard tunnel to the shop, and `QbizoController` serves the same named reports to the web and desktop pages (on when `ConnectionStrings__QbizoConnectionStr` is set). **(2) Desktop fallback:** the desktop app reads it locally on the shop network and hands rows to the Angular page `qbizo-reports` (see "Offline ERP (Qbizo)" below). `QbizoService` tries the server first. Only the data access lives in the desktop app; the screen is still in `mizara-erp.client`.
+
+**Server (WireGuard) rules:**
+- Keep `QbizoRepository.cs` and `qbizo.js` in step: same report names, params and SQL.
+- On the VPS, set `AllowedIPs = 192.168.30.23/32` (not the whole LAN). On the shop side, allow only the VPS tunnel IP to TCP 1433, and never port-forward 1433.
+- Use a read-only login (`db_datareader` on `MIZARA`) with `Encrypt=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly`.
+- Access to the API is checked with `dbo.checkQbizoAccess`: the user must be an active admin or have a role with the `qbizo-reports` menu.
+- Results are cached for 2 minutes.
+- Qbizo runs SQL Server 2012 SP2 Express, which only supports TLS 1.0. On the VPS, `mizara-erp.service` therefore loads `/etc/ssl/mizara-qbizo.cnf` (not in `/etc/mizara`, which only root can read) (MinProtocol TLSv1, SECLEVEL=0) through the drop-in `/etc/systemd/system/mizara-erp.service.d/qbizo-tls.conf`. Remove both once Qbizo is on SQL Server 2012 SP4 or newer (TLS 1.2).
+
+**Rule for AI sessions:** never re-implement a page or feature inside `mizara-erp.desktop`. If a page must behave differently on desktop, branch in Angular on `window.mizaraDesktop?.isDesktop` (exposed by `src/preload.js`). The desktop user agent also ends with `MizaraDesktop/<version>`.
+
+## Files
+| File | Purpose |
+| :--- | :--- |
+| `src/main.js` | Window (remembers size and position), single instance, app menu (Home, Print Ctrl+P, Reload F5, zoom, DevTools), offline fallback, links to other sites open in the browser, permission whitelist |
+| `src/preload.js` | Exposes read-only `window.mizaraDesktop = { isDesktop, platform, qbizo: { status, report(name, params), openSettings, onChange } }` (context isolation and sandbox are on) |
+| `src/qbizo.js` | Qbizo connection (`mssql`), encrypted settings, and the fixed list of named read-only reports |
+| `src/qbizo-settings.html` + `qbizo-settings-preload.js` | Local "Offline ERP (Qbizo) connection" window (File menu or the Start page) |
+| `src/offline.html` | Shown when the server can't be reached; Retry button, and retries by itself when the network returns |
+| `build/icon.png` | 512×512 app icon (green "M" + gold swoosh from the Mizara logo, on ivory) |
+| `src/logo-light.png` | White-and-gold logo shown on the offline page |
+| `package.json` | Version, scripts, electron-builder config (`appId com.mizarafancy.erp`, output `dist/`) |
+
+## Offline ERP (Qbizo)
+- After login the desktop app opens **`start`** (chooser: Online ERP, Offline ERP · Qbizo, Website, Online shop); the browser goes straight to `dashboard`. On desktop only, the top bar shows an **Apps** link back to `start`.
+- **`qbizo-reports`** (menu Offline ERP > Qbizo Sales Reports, `db/create_qbizo_menu.sql`): KPIs vs the previous period, daily sales (chart + grid, click a day → bills → bill items), monthly trend 6/12/24 months, busy hours, weekdays, payment methods, categories, best sellers; PNG and Excel export. Uses `QbizoService` (`services/qbizo.service.ts`).
+- Reports (same names in `src/qbizo.js` and `QbizoRepository.cs`): `summary`, `daily`, `monthly`, `pattern`, `topItems`, `groups`, `payments`, `margins` (own page `qbizo-margins` "Item Margins & Stock": same component with route data `{ tab: 'margins' }`, which hides the other tabs; KPIs + filters on top, then Table / Graph tabs: GP % items and stock-at-cost charts, a bar click lists that band in the table), `ageing` (Stock ageing tab: FIFO on `StockMovement` stock-in rows `TransactionType` 1/3 `BaseQuantity`, opening stock aged from item creation, as on today), `forecast` (own page `qbizo-forecast` "Purchase Forecast", param `days` 7–180: avg daily sales less returns over the period or since first sale, days left = stock ÷ avg, last purchase supplier/price; the page works out status and suggested qty = avg × cover days − stock), `customers` (page `qbizo-customers`), `bills`, `billItems`. The page sends only a report **name** and typed params (ISO dates, numbers); the SQL is fixed in `qbizo.js` and runs at READ UNCOMMITTED so it never blocks billing. IPC `qbizo:report` only answers frames from the ERP origin.
+- Qbizo data rules: a bill is `SalesHeader IsActive = 1 AND IsDeleted = 0` (edited bills keep an inactive old copy with the same VoucherNumber); quantity comes from `SalesDetails.Quantity` (header `SumQuantity` is 0); profit from `SalesDetails.Profit`; returns from `SalesReturnHeader`; payments `PaymentDetails → PaymentMethods` (`TypeID 1` = cash, others bank/UPI/card); groups `ItemMaster.ProductGrouptID → ProductGroup → ProductCategory`. Qbizo stores India local time.
+- Settings: `%APPDATA%\mizara-erp-desktop\qbizo.json` (server, port, database, user; password encrypted with Windows DPAPI via `safeStorage`). The web page never sees the password. Saving tests the connection first; a database name ending in `_TEST` is refused — use **MIZARA** only, never `MIZARA_TEST`.
+- Use a **read-only SQL login** (db_datareader on MIZARA), not a sysadmin login.
+- To add a report: add it to `Reports` in `Mizara-Erp.Server/Repository/QbizoRepository.cs` (server) **and** `REPORTS` in `qbizo.js` (desktop fallback; release a new installer), then call `QbizoService.report(name, params)`.
+
+## Server address
+Default `https://erp.mizarafancy.com`. Override in this order: `--url=...` argument, `MIZARA_URL` env var, `%APPDATA%\mizara-erp-desktop\config.json` (`{ "url": "https://..." }`).
+The API needs no change: requests come from the `erp.mizarafancy.com` origin, which is already in `AllowedWebOrigins`.
+
+## Commands (run in `mizara-erp.desktop`)
+```bash
+npm install                 # first time only
+npm start                   # run against production
+npm run start:local         # run against the Angular dev server (https://localhost:4200, self-signed cert trusted for localhost only)
+npm run dist                # build dist/Mizara ERP Setup <version>.exe
+```
+Check a build without opening a window: `set MIZARA_SMOKE=1` then run the app; it prints `SMOKE url=... title=... bridge=...` and quits.
+
+## Releasing a new installer (desktop-only changes)
+1. Bump `"version"` in `package.json`.
+2. `npm run dist`, then give users `dist/Mizara ERP Setup <version>.exe`. Installing over the old version keeps their settings.
+
+The installer is **not code-signed**, so Windows SmartScreen shows "Windows protected your PC" → **More info → Run anyway**. Buy a code-signing certificate to remove this.

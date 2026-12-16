@@ -1,0 +1,444 @@
+import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Router } from '@angular/router';
+import { forkJoin, Subscription } from 'rxjs';
+import { ColDef, DomLayoutType, RowClassParams } from 'ag-grid-community';
+import { AgGridAngular } from 'ag-grid-angular';
+import { endOfMonth, format, startOfMonth } from 'date-fns';
+import Swal from 'sweetalert2';
+import { DailyCash, DailyCashBank, DailyCashFilter, Denomination, DENOMINATIONS } from '../../models/daily-cash.model';
+import { Shop } from '../../models/shop.model';
+import { User } from '../../models/user.model';
+import { DbResult } from '../../models/dbresult.model';
+import { DateRange } from '../../directives/date-range.directive';
+import { IuserService } from '../../services/iuser.service';
+import { IDailyCashService } from '../../services/idaily-cash.service';
+import { IShopService } from '../../services/ishop.service';
+import { IErrorLogService } from '../../services/ierror.log.service';
+import { SnackBarService } from '../../services/isnackbar.service';
+import { ActionRendererComponent } from '../../directives/action.renderer';
+declare var $: any;
+
+@Component({
+  selector: 'app-daily-cash',
+  templateUrl: './daily-cash.component.html',
+  styleUrls: ['./daily-cash.component.css']
+})
+export class DailyCashComponent implements OnInit, OnDestroy {
+  pageLink: string = 'daily-cash';
+  domLayout: DomLayoutType = 'autoHeight';
+
+  rows: DailyCash[] = [];
+  filter: DailyCashFilter = new DailyCashFilter();
+  shops: Shop[] = [];
+  currentUser: User = new User();
+  subscription: Subscription = new Subscription();
+
+  totals = { erpCash: 0, erpBank: 0, cashDiff: 0, bankDiff: 0, savings: 0 };
+  closedDays: number = 0;
+  savingsTarget: number = 0;
+  pinnedBottomRowData: any[] = [];
+
+  // Day being edited in the modal
+  dc: DailyCash = new DailyCash();
+  banks: DailyCashBank[] = [];
+  denoms: Denomination[] = [];
+  private loadingDay = false;
+
+  @ViewChild('cashGrid') cashGrid!: AgGridAngular;
+
+  constructor(
+    private iuserService: IuserService,
+    private ierrorLog: IErrorLogService,
+    private router: Router,
+    private snackBarService: SnackBarService,
+    private idailyCashService: IDailyCashService,
+    private ishopService: IShopService
+  ) {
+    this.currentUser = iuserService.getCurrentUser();
+    if (this.currentUser.u_id == 0) {
+      this.router.navigate(['login']);
+    }
+  }
+
+  colDefs: ColDef[] = [
+    { headerName: "Date", field: "dc_date", pinned: 'left', valueFormatter: (p) => p.node?.rowPinned ? 'Total' : this.fmtDate(p.value) },
+    { headerName: "Shop", field: "dc_shop_name" },
+    {
+      headerName: "Status", field: "dc_status",
+      cellStyle: (p) => p.node.rowPinned ? null : { color: p.value === 'Closed' ? '#28a745' : '#d58512', fontWeight: 'bold' }
+    },
+    { headerName: "Opening Cash", field: "dc_opening_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "ERP Cash", field: "dc_erp_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Cash Expenses", field: "dc_expenses", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Purchase Cash (net)", field: "dc_purchase_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Deposited", field: "dc_bank_deposit", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Savings", field: "dc_savings", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Savings To", valueGetter: (p) => p.node?.rowPinned ? '' : (p.data.dc_savings > 0 ? (p.data.dc_savings_account_name || 'Savings box') : '') },
+    { headerName: "Expected Cash", field: "dc_expected_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Closing Cash", field: "dc_closing_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right', fontWeight: 'bold' } },
+    { headerName: "Cash Diff", field: "dc_cash_difference", valueFormatter: (p) => this.money(p.value), cellStyle: (p) => this.diffCellStyle(p) },
+    { headerName: "Bank Opening", field: "dc_bank_opening", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "ERP Bank", field: "dc_erp_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Received In", field: "dc_collection_account_name" },
+    { headerName: "Bank Expenses", field: "dc_bank_expenses", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Purchase Bank (net)", field: "dc_purchase_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Expected Bank", field: "dc_expected_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Bank Closing", field: "dc_bank_closing", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right', fontWeight: 'bold' } },
+    { headerName: "Bank Diff", field: "dc_bank_difference", valueFormatter: (p) => this.money(p.value), cellStyle: (p) => this.diffCellStyle(p) },
+    { headerName: "Remarks", field: "dc_remarks" },
+    { headerName: "Closed By", field: "dc_closed_by_name" },
+    {
+      headerName: 'Edit', cellRenderer: 'actionRenderer', cellRendererParams: {
+        name: 'Open', action: 'onEdit', cssClass: 'btn btn-info', icon: 'fa fa-edit',
+        onEdit: (data: any) => this.onEdit(data)
+      }
+    },
+    {
+      headerName: 'Delete', cellRenderer: 'actionRenderer', cellRendererParams: {
+        name: 'Delete', action: 'onDelete', cssClass: 'btn btn-danger', icon: 'fa fa-trash',
+        onDelete: (data: any) => this.onDelete(data)
+      }
+    },
+  ];
+
+  frameworkComponents = { actionRenderer: ActionRendererComponent };
+  defaultColDef = { sortable: true, filter: true };
+
+  getRowStyle = (p: RowClassParams): any =>
+    p.node.rowPinned ? { background: '#669999', color: '#fff', fontWeight: 'bold' } : undefined;
+
+  ngOnInit(): void {
+    const now = new Date();
+    this.filter.from_date = format(startOfMonth(now), 'yyyy-MM-dd');
+    this.filter.to_date = format(endOfMonth(now), 'yyyy-MM-dd');
+    this.loadList();
+    this.subscription.add(this.idailyCashService.refresh$.subscribe(() => this.loadList()));
+
+    this.ishopService.getShops().subscribe(
+      (data: Shop[]) => this.shops = data,
+      (error: any) => this.log('getShops', error)
+    );
+    // The new-day template carries the configured daily savings target.
+    this.idailyCashService.getDailyCash(0, 0, null).subscribe(
+      (d: DailyCash) => this.savingsTarget = d.dc_savings_target || 0,
+      (error: any) => this.log('getDailyCash', error)
+    );
+  }
+
+  ngOnDestroy(): void { this.subscription.unsubscribe(); }
+
+  // ─── List ────────────────────────────────────────────────
+  loadList(): void {
+    this.idailyCashService.getDailyCashList(this.filter).subscribe(
+      (data: DailyCash[]) => {
+        this.rows = data;
+        const sum = (f: (r: DailyCash) => number | null) => data.reduce((s, r) => s + (f(r) || 0), 0);
+        this.totals = {
+          erpCash: sum(r => r.dc_erp_cash),
+          erpBank: sum(r => r.dc_erp_bank),
+          cashDiff: sum(r => r.dc_cash_difference),
+          bankDiff: sum(r => r.dc_bank_difference),
+          savings: sum(r => r.dc_savings),
+        };
+        this.closedDays = data.filter(r => r.dc_status === 'Closed').length;
+        this.pinnedBottomRowData = data.length === 0 ? [] : [{
+          dc_opening_cash: null,
+          dc_erp_cash: this.totals.erpCash,
+          dc_expenses: sum(r => r.dc_expenses),
+          dc_purchase_cash: sum(r => r.dc_purchase_cash),
+          dc_purchase_bank: sum(r => r.dc_purchase_bank),
+          dc_bank_deposit: sum(r => r.dc_bank_deposit),
+          dc_savings: this.totals.savings,
+          dc_cash_difference: this.totals.cashDiff,
+          dc_erp_bank: this.totals.erpBank,
+          dc_bank_expenses: sum(r => r.dc_bank_expenses),
+          dc_bank_difference: this.totals.bankDiff,
+        }];
+      },
+      (error: any) => this.log('getDailyCashList', error)
+    );
+  }
+
+  onRangeChange(range: DateRange): void {
+    this.filter.from_date = range.from;
+    this.filter.to_date = range.to;
+    this.loadList();
+  }
+
+  onFilterShopChange(value: any): void {
+    this.filter.shop = +value || 0;
+    this.loadList();
+  }
+
+  // ─── Open / edit a day ───────────────────────────────────
+  openDay(): void {
+    const shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
+    this.loadDay(0, shop, format(new Date(), 'yyyy-MM-dd'), true);
+  }
+
+  onEdit(row: DailyCash): void {
+    this.loadDay(row.dc_id, row.dc_shop, this.toInputDate(row.dc_date), true);
+  }
+
+  private loadDay(id: number, shop: number, date: string | null, showModal: boolean): void {
+    this.loadingDay = true;
+    forkJoin({
+      day: this.idailyCashService.getDailyCash(id, shop, date),
+      banks: this.idailyCashService.getDailyCashBanks(id, shop, date),
+    }).subscribe(
+      ({ day, banks }) => {
+        const wasNew = !this.dc.dc_id;
+        day.dc_date = this.toInputDate(day.dc_date);
+        this.dc = day;
+        this.banks = banks;
+        this.denoms = this.buildDenoms(day.dc_opening_denoms, day.dc_closing_denoms);
+        $('#dc_shop').val(day.dc_shop || 0).trigger('change');
+        this.loadingDay = false;
+        if (!showModal && wasNew && day.dc_id > 0) {
+          this.snackBarService.showSuccess('This day is already recorded. The saved record has been loaded.');
+        }
+        if (showModal) $('#dailyCashModal').modal('show');
+      },
+      (error: any) => { this.loadingDay = false; this.log('getDailyCash', error); }
+    );
+  }
+
+  onShopChange(value: any): void {
+    const shop = +value || 0;
+    if (this.loadingDay || shop === this.dc.dc_shop) return;
+    this.dc.dc_shop = shop;
+    if (!this.dc.dc_id && shop) this.loadDay(0, shop, this.dc.dc_date, false);
+  }
+
+  onDateChange(): void {
+    if (!this.dc.dc_id && this.dc.dc_shop && this.dc.dc_date) this.loadDay(0, this.dc.dc_shop, this.dc.dc_date, false);
+  }
+
+  clearClosing(): void {
+    this.denoms.forEach(r => r.close = null);
+  }
+
+  copyOpeningToClosing(): void {
+    this.denoms.forEach(r => r.close = r.open || 0);
+  }
+
+  goToBankAccounts(): void {
+    $('#dailyCashModal').modal('hide');
+    this.router.navigate(['/bank-accounts']);
+  }
+
+  goToExpenses(): void {
+    $('#dailyCashModal').modal('hide');
+    this.router.navigate(['/expenses']);
+  }
+
+  goToPurchaseMoney(): void {
+    $('#dailyCashModal').modal('hide');
+    this.router.navigate(['/purchase-money']);
+  }
+
+  get stage(): 'new' | 'open' | 'closed' {
+    if (!this.dc.dc_id) return 'new';
+    return this.dc.dc_status === 'Closed' ? 'closed' : 'open';
+  }
+
+  get stageLabel(): string {
+    return { new: 'New day', open: 'Open', closed: 'Closed' }[this.stage];
+  }
+
+  get headerDate(): string {
+    return this.dc.dc_date ? format(new Date(this.dc.dc_date + 'T00:00:00'), 'EEE, dd MMM yyyy') : '';
+  }
+
+  get savingsProgress(): number {
+    const target = this.dc.dc_savings_target || 0;
+    return target > 0 ? Math.min(100, ((this.dc.dc_savings || 0) / target) * 100) : 0;
+  }
+
+  // ─── Live calculations (mirrors createOrUpdateDailyCash) ─
+  get openingCash(): number {
+    return this.denoms.reduce((s, r) => s + (r.open || 0) * r.d, 0);
+  }
+
+  get closingEntered(): boolean {
+    return this.denoms.some(r => r.close != null);
+  }
+
+  get closingCash(): number | null {
+    return this.closingEntered ? this.denoms.reduce((s, r) => s + (r.close || 0) * r.d, 0) : null;
+  }
+
+  get bankOpening(): number {
+    return this.banks.reduce((s, b) => s + (b.dcb_opening_balance || 0), 0);
+  }
+
+  get bankClosing(): number | null {
+    if (this.banks.length === 0 || this.banks.some(b => b.dcb_closing_balance == null)) return null;
+    return this.banks.reduce((s, b) => s + (b.dcb_closing_balance || 0), 0);
+  }
+
+  get savingsFromCash(): number { return this.dc.dc_savings_source === 'Cash' ? (this.dc.dc_savings || 0) : 0; }
+  get savingsFromBank(): number { return this.dc.dc_savings_source === 'Bank' ? (this.dc.dc_savings || 0) : 0; }
+  get savingsToBank(): number {
+    return this.banks.some(b => b.dcb_account === this.dc.dc_savings_account) ? (this.dc.dc_savings || 0) : 0;
+  }
+
+  get expectedCash(): number {
+    return this.openingCash + (this.dc.dc_erp_cash || 0) - (this.dc.dc_expenses || 0)
+      - (this.dc.dc_bank_deposit || 0) - this.savingsFromCash - (this.dc.dc_purchase_cash || 0);
+  }
+
+  get cashDifference(): number | null {
+    return this.closingCash == null ? null : this.round(this.closingCash - this.expectedCash);
+  }
+
+  get savingsBankNet(): number { return this.savingsToBank - this.savingsFromBank; }
+
+  get expectedBank(): number {
+    return this.bankOpening + (this.dc.dc_erp_bank || 0) + (this.dc.dc_bank_deposit || 0)
+      - (this.dc.dc_bank_expenses || 0) + this.savingsBankNet - (this.dc.dc_purchase_bank || 0);
+  }
+
+  get bankDifference(): number | null {
+    return this.bankClosing == null ? null : this.round(this.bankClosing - this.expectedBank);
+  }
+
+  diffClass(v: number | null): string {
+    if (v == null) return '';
+    return v < 0 ? 'diff-short' : v > 0 ? 'diff-excess' : 'diff-ok';
+  }
+
+  diffLabel(v: number | null): string {
+    if (v == null) return '';
+    return v < 0 ? 'short' : v > 0 ? 'excess' : 'tallied';
+  }
+
+  // ─── Save / delete ───────────────────────────────────────
+  save(closeDay: boolean): void {
+    const d = this.dc;
+    if (!d.dc_shop) { this.snackBarService.showError('Please select a shop'); return; }
+    if (!d.dc_date) { this.snackBarService.showError('Please enter the date'); return; }
+    if (this.denoms.some(r => (r.open || 0) < 0 || (r.close || 0) < 0)) {
+      this.snackBarService.showError('Denomination counts cannot be negative'); return;
+    }
+    if ((d.dc_bank_deposit || 0) > 0 && !d.dc_deposit_account) {
+      this.snackBarService.showError('Select the account the cash was deposited to'); return;
+    }
+    if ((d.dc_erp_bank || 0) > 0 && this.banks.length > 0 && !d.dc_collection_account) {
+      this.snackBarService.showError('Select the account the card / UPI collections were received in'); return;
+    }
+    if ((d.dc_savings || 0) > 0 && d.dc_savings_source === 'Bank' && !d.dc_collection_account) {
+      this.snackBarService.showError('Savings from bank are taken from the collection account — select it first'); return;
+    }
+    if (closeDay && !this.closingEntered) {
+      this.snackBarService.showError('Enter the closing cash count before closing the day'); return;
+    }
+    if (closeDay && this.banks.some(b => b.dcb_closing_balance == null)) {
+      this.snackBarService.showError('Enter the closing balance of every bank account'); return;
+    }
+
+    d.dc_opening_denoms = JSON.stringify(this.denoms.filter(r => (r.open || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.open })));
+    d.dc_closing_denoms = this.closingEntered
+      ? JSON.stringify(this.denoms.filter(r => (r.close || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.close })))
+      : null;
+
+    const confirm = closeDay && ((this.cashDifference || 0) !== 0 || (this.bankDifference || 0) !== 0)
+      ? Swal.fire({
+        title: 'Close the day with a difference?',
+        html: `Cash difference: <b>${this.money(this.cashDifference)}</b><br>Bank difference: <b>${this.money(this.bankDifference)}</b>`,
+        icon: 'warning', showCancelButton: true, confirmButtonText: 'Close Day'
+      }).then(r => r.isConfirmed)
+      : Promise.resolve(true);
+
+    confirm.then(ok => {
+      if (!ok) return;
+      this.idailyCashService.createOrUpdateDailyCash(d, this.banks, closeDay, this.currentUser.u_id).subscribe(
+        (result: DbResult) => {
+          if (result.message === 'Success') {
+            this.snackBarService.showSuccess(closeDay ? 'Day closed' : 'Saved');
+            this.idailyCashService.refresh();
+            $('#dailyCashModal').modal('hide');
+          } else {
+            this.snackBarService.showError(result.message);
+          }
+        },
+        (error: any) => this.log('createOrUpdateDailyCash', error)
+      );
+    });
+  }
+
+  onDelete(row: DailyCash): void {
+    Swal.fire({
+      title: 'Delete daily cash record?',
+      text: `${row.dc_shop_name} — ${this.fmtDate(row.dc_date)}`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#d33'
+    }).then(res => {
+      if (!res.isConfirmed) return;
+      this.idailyCashService.deleteDailyCash(row.dc_id).subscribe(
+        (result: DbResult) => {
+          if (result.message === 'Success') {
+            this.snackBarService.showSuccess('Successfully Removed');
+            this.idailyCashService.refresh();
+          } else {
+            this.snackBarService.showError(result.message);
+          }
+        },
+        (error: any) => this.log('deleteDailyCash', error)
+      );
+    });
+  }
+
+  // ─── Grid helpers ────────────────────────────────────────
+  onGridModelUpdated() {
+    this.cashGrid?.api?.autoSizeAllColumns();
+  }
+
+  onExport() {
+    this.cashGrid?.api?.exportDataAsCsv({ fileName: 'daily-cash.csv' });
+  }
+
+  private diffCellStyle(p: any): any {
+    const base = { textAlign: 'right', fontWeight: 'bold' };
+    if (p.node.rowPinned || p.value == null) return base;
+    const color = p.value < 0 ? '#dc3545' : p.value > 0 ? '#fd7e14' : '#28a745';
+    return { ...base, color };
+  }
+
+  private buildDenoms(openingJson: string | null, closingJson: string | null): Denomination[] {
+    const parse = (json: string | null): { t: string; d: number; c: number }[] | null => {
+      if (!json) return null;
+      try { return JSON.parse(json); } catch { return null; }
+    };
+    const open = parse(openingJson) || [];
+    const close = parse(closingJson);
+    return DENOMINATIONS.map(x => ({
+      t: x.t,
+      d: x.d,
+      open: open.find(o => o.t === x.t && +o.d === x.d)?.c ?? null,
+      close: close ? (close.find(o => o.t === x.t && +o.d === x.d)?.c ?? 0) : null,
+    }));
+  }
+
+  private round(v: number): number { return Math.round(v * 100) / 100; }
+
+  private money(value: any): string {
+    return value != null ? Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+  }
+
+  private fmtDate(value: any): string {
+    return value ? format(new Date(value), 'dd MMM yyyy (EEE)') : '';
+  }
+
+  private toInputDate(value: any): string | null {
+    return value ? String(value).substring(0, 10) : null;
+  }
+
+  private log(action: string, error: any) {
+    if (error?.status !== 401) {
+      this.ierrorLog.createLog(this.pageLink, action, error.message, this.currentUser.u_id);
+    }
+  }
+}

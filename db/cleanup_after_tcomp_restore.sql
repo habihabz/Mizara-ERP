@@ -12,7 +12,7 @@ SET XACT_ABORT ON;
 DECLARE @keepTables TABLE (n sysname PRIMARY KEY);
 INSERT @keepTables VALUES
  ('Users'),('roles'),('Menus'),('RoleMenu'),('PasswordResetCodes'),
- ('Make'),('MasterData'),('Suppliers'),('Customers'),('Shops'),('CountryCodes'),
+ ('Make'),('MasterData'),('Suppliers'),('Customers'),('Shops'),('CountryCodes'),('Employees'),
  ('Constants'),('ErrorLogs'),
  ('TableDetails'),('TableRemarks'),('AiRules'),('Chats');
 
@@ -43,7 +43,8 @@ INSERT @keepRoutines VALUES
  ('getProcedure'),('getProcedures'),('getTableInformations'),('getTableDetails'),('insertTableDetails'),
  ('getTableRemark'),('getTableRemarks'),('updateTableRemark'),('updateColumnRemarks'),
  -- added by create_table_detail_and_error_log_procs.sql
- ('getTableDetail'),('createOrUpdateTableDetail'),('deleteTableDetail'),('getErrorLog');
+ ('getTableDetail'),('createOrUpdateTableDetail'),('deleteTableDetail'),('getErrorLog'),
+ ('getEmployees'),('getEmployee'),('createOrUpdateEmployee'),('deleteEmployee');
 
 DECLARE @sql nvarchar(max) = N'';
 

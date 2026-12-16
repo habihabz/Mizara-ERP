@@ -1,0 +1,571 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">{{ pageTitle }}</li>
+    </ol>
+  </nav>
+
+  <!-- no source: server not connected and not in the desktop app -->
+  <div class="qb-empty" *ngIf="qbizo.checked && !qbizo.available">
+    <i class="fa fa-desktop"></i>
+    <h4>Qbizo is not connected</h4>
+    <p>The server has no connection to the shop billing database (Qbizo), or your role does not have this report.
+      Ask the admin to set up the server connection, or open this page in the Mizara ERP desktop app on a shop PC.</p>
+  </div>
+  <div class="qb-empty" *ngIf="qbizo.available && !qb.configured">
+    <i class="fa fa-plug"></i>
+    <h4>Connect to Qbizo</h4>
+    <p>Enter the Qbizo SQL Server, database and login once. The password is stored encrypted on this PC only.</p>
+    <button type="button" class="btn btn-success" (click)="qbizo.openSettings()"><i class="fa fa-cog"></i> Connection settings</button>
+  </div>
+
+  <ng-container *ngIf="qbizo.available && qb.configured">
+    <!-- filter bar -->
+    <div class="x_panel qb-filter">
+      <div class="qb-presets" *ngIf="single !== 'forecast'">
+        <button type="button" *ngFor="let p of presets" [class.on]="preset === p.key" (click)="applyPreset(p.key)">{{ p.label }}</button>
+      </div>
+      <div class="qb-range">
+        <label *ngIf="single !== 'forecast'">From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="preset = 'custom'"></label>
+        <label *ngIf="single !== 'forecast'">To <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="preset = 'custom'"></label>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Show
+        </button>
+        <span class="qb-conn" [title]="'Connected to ' + qb.database + ' on ' + qb.server + (qbizo.source === 'server' ? ' via the server' : ' from this PC')">
+          <i class="fa fa-circle" [class.off]="errorCode === 'OFFLINE'"></i> {{ qb.database }} · {{ qb.server }}
+          <i class="fa" [class.fa-cloud]="qbizo.source === 'server'" [class.fa-desktop]="qbizo.source === 'desktop'"></i>
+          <a href="javascript:;" *ngIf="qbizo.canEditSettings" (click)="qbizo.openSettings()" title="Connection settings"><i class="fa fa-cog"></i></a>
+        </span>
+      </div>
+      <div class="qb-last" *ngIf="lastBill">Last bill in Qbizo: {{ lastBill }}</div>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <!-- tabs -->
+    <div class="qb-tabs" *ngIf="!single">
+      <button type="button" [class.on]="tab === 'dashboard'" (click)="setTab('dashboard')"><i class="fa fa-tachometer"></i> Dashboard</button>
+      <button type="button" [class.on]="tab === 'daily'" (click)="setTab('daily')"><i class="fa fa-calendar"></i> Daily sales</button>
+      <button type="button" [class.on]="tab === 'monthly'" (click)="setTab('monthly')"><i class="fa fa-line-chart"></i> Monthly trend</button>
+      <button type="button" [class.on]="tab === 'items'" (click)="setTab('items')"><i class="fa fa-diamond"></i> Items &amp; groups</button>
+      <button type="button" [class.on]="tab === 'ageing'" (click)="setTab('ageing')"><i class="fa fa-hourglass-half"></i> Stock ageing</button>
+    </div>
+
+    <!-- ═════════════ DASHBOARD ═════════════ -->
+    <ng-container *ngIf="tab === 'dashboard' && kpi">
+      <div class="qb-kpis">
+        <div class="kpi main">
+          <small>Net sales</small>
+          <b>{{ money(netSales) }}</b>
+          <span class="chg" *ngIf="change(netSales, prevNet) as c" [class.dn]="c < 0">{{ arrow(c) }} <em>vs {{ money(prevNet) }} before</em></span>
+        </div>
+        <div class="kpi">
+          <small>Bills</small>
+          <b>{{ kpi.bills }}</b>
+          <span class="chg" *ngIf="change(kpi.bills, prev?.bills) as c" [class.dn]="c < 0">{{ arrow(c) }}</span>
+        </div>
+        <div class="kpi">
+          <small>Average bill</small>
+          <b>{{ money(kpi.bills ? kpi.sales / kpi.bills : 0) }}</b>
+          <span class="sub">{{ num(kpi.bills ? kpi.qty / kpi.bills : 0) }} items per bill</span>
+        </div>
+        <div class="kpi gold">
+          <small>Profit</small>
+          <b>{{ money(kpi.profit) }}</b>
+          <span class="sub">{{ pctOf(kpi.profit, kpi.sales) }} margin</span>
+        </div>
+        <div class="kpi">
+          <small>Items sold</small>
+          <b>{{ num(kpi.qty) }}</b>
+          <span class="sub" *ngIf="kpi.discount">Discount {{ money(kpi.discount) }}</span>
+        </div>
+        <div class="kpi">
+          <small>Per selling day</small>
+          <b>{{ money(avgPerDay) }}</b>
+          <span class="sub">{{ kpi.days_with_sales }} days · peak {{ peakHour }}</span>
+        </div>
+        <div class="kpi">
+          <small>Returns</small>
+          <b>{{ money(kpi.returns) }}</b>
+          <span class="sub">{{ kpi.return_bills }} return bills</span>
+        </div>
+        <div class="kpi">
+          <small>Cash / Bank &amp; UPI</small>
+          <b class="split">{{ money(kpi.cash) }} <i>/</i> {{ money(kpi.bank) }}</b>
+          <span class="sub">{{ pctOf(kpi.cash, kpi.cash + kpi.bank) }} cash</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-lg-8">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Daily sales <small>click a bar to see that day's bills</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('daily', 'qbizo-daily-sales')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart tall"><canvas id="qb-daily"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Payment methods</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('pay', 'qbizo-payments')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart tall"><canvas id="qb-pay"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Sales by category</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('cat', 'qbizo-categories')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart"><canvas id="qb-cat"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Busy hours</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('hours', 'qbizo-hours')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart"><canvas id="qb-hours"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Average by weekday</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('weekdays', 'qbizo-weekdays')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart"><canvas id="qb-weekdays"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="x_panel">
+        <div class="qb-ph"><h2>Top 10 items</h2><a href="javascript:;" (click)="setTab('items')">All items &amp; groups →</a></div>
+        <table class="table table-sm qb-top">
+          <thead><tr><th>#</th><th>Item</th><th>Group</th><th class="text-right">Qty</th><th class="text-right">Sales</th><th class="text-right">Profit</th><th style="width:22%"></th></tr></thead>
+          <tbody>
+            <tr *ngFor="let i of items; let n = index">
+              <td>{{ n + 1 }}</td><td><b>{{ i.item }}</b> <small class="text-muted">{{ i.code }}</small></td><td>{{ i.item_group }}</td>
+              <td class="text-right">{{ num(i.qty) }}</td><td class="text-right">{{ money(i.sales) }}</td><td class="text-right">{{ money(i.profit) }}</td>
+              <td><div class="bar"><span [style.width.%]="items[0]?.sales ? i.sales * 100 / items[0].sales : 0"></span></div></td>
+            </tr>
+            <tr *ngIf="!items.length"><td colspan="7" class="text-muted text-center">No sales in this period</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </ng-container>
+
+    <!-- Table / Graph switch shared by every report: filters stay above it, so both views show the same data.
+         Anything in #viewExtra (e.g. months, top-N) sits on the right of the switch. -->
+    <ng-template #viewBar let-extra="extra">
+      <div class="qb-view">
+        <div class="qb-view-tabs">
+          <button type="button" [class.on]="view === 'table'" (click)="setView('table')"><i class="fa fa-table"></i> Table</button>
+          <button type="button" [class.on]="view === 'graph'" (click)="setView('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+        </div>
+        <div class="qb-view-extra" *ngIf="extra"><ng-container *ngTemplateOutlet="extra"></ng-container></div>
+      </div>
+    </ng-template>
+
+    <!-- ═════════════ DAILY ═════════════ -->
+    <ng-container *ngIf="tab === 'daily'">
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-8">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Daily sales &amp; profit <small>click a day to see its bills</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('daily-big', 'qbizo-daily-sales')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart tall"><canvas id="qb-daily-big"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Cash vs bank / UPI</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('cashbank', 'qbizo-cash-bank')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart tall"><canvas id="qb-cashbank"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Day by day <small>click a day to see its bills</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(dailyGrid, 'qbizo-daily-sales')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
+        <ag-grid-angular #dailyGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 560px;"
+          [rowData]="daily" [columnDefs]="dailyCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="dailyTotal"
+          [getRowStyle]="totalRowStyle" (rowClicked)="onDailyRow($event)" [rowClass]="'qb-click'"></ag-grid-angular>
+      </div>
+    </ng-container>
+
+    <!-- ═════════════ MONTHLY ═════════════ -->
+    <ng-template #monthPick>
+      <span class="qb-view-label">Show</span>
+      <div class="btn-group btn-group-sm">
+        <button type="button" *ngFor="let m of [6, 12, 24]" class="btn" [class.btn-success]="monthsBack === m" [class.btn-light]="monthsBack !== m"
+          (click)="monthsBack = m; loadTab()">{{ m }} months</button>
+      </div>
+      <span class="qb-view-label ml-2">up to {{ monthLabel(to.slice(0, 7)) }}</span>
+    </ng-template>
+    <ng-container *ngIf="tab === 'monthly'">
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: monthPick }"></ng-container>
+      <div class="x_panel" *ngIf="view === 'graph'">
+        <div class="qb-ph"><h2>Monthly sales trend <small>up to {{ monthLabel(to.slice(0, 7)) }}</small></h2>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('months', 'qbizo-monthly-trend')" title="Download PNG"><i class="fa fa-download"></i></button>
+        </div>
+        <div class="qb-chart xtall"><canvas id="qb-months"></canvas></div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Month by month</h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(monthGrid, 'qbizo-monthly')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
+        <ag-grid-angular #monthGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [domLayout]="domLayout"
+          [rowData]="months" [columnDefs]="monthCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="monthTotal"
+          [getRowStyle]="totalRowStyle"></ag-grid-angular>
+      </div>
+    </ng-container>
+
+    <!-- ═════════════ ITEMS & GROUPS ═════════════ -->
+    <ng-template #itemPick>
+      <span class="qb-view-label">Best sellers</span>
+      <select class="form-control form-control-sm d-inline-block" style="width:auto" [(ngModel)]="itemLimit" (ngModelChange)="loadTab()">
+        <option [ngValue]="50">Top 50</option><option [ngValue]="100">Top 100</option><option [ngValue]="250">Top 250</option><option [ngValue]="500">Top 500</option>
+      </select>
+    </ng-template>
+    <ng-container *ngIf="tab === 'items'">
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: itemPick }"></ng-container>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Top 15 items</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('items', 'qbizo-top-items')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-items"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Top product groups</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('groups', 'qbizo-groups')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-groups"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div [hidden]="view !== 'table'">
+        <div class="x_panel">
+          <div class="qb-ph"><h2>Best sellers <small>top {{ itemLimit }}</small></h2>
+            <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(itemGrid, 'qbizo-items')"><i class="fa fa-file-excel-o"></i> Excel</button>
+          </div>
+          <ag-grid-angular #itemGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 520px;"
+            [rowData]="items" [columnDefs]="itemCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="itemTotal"
+            [getRowStyle]="totalRowStyle"></ag-grid-angular>
+        </div>
+        <div class="x_panel">
+          <div class="qb-ph"><h2>Categories &amp; product groups</h2>
+            <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(groupGrid, 'qbizo-groups')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
+          <ag-grid-angular #groupGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 480px;"
+            [rowData]="groups" [columnDefs]="groupCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="groupTotal"
+            [getRowStyle]="totalRowStyle"></ag-grid-angular>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- ═════════════ MARGINS & STOCK ═════════════ -->
+    <ng-container *ngIf="tab === 'margins'">
+      <div class="qb-kpis">
+        <div class="kpi main"><small>Items shown</small><b>{{ mk.items | number }}</b>
+          <span class="chg">{{ margins.length | number }} active items in Qbizo</span></div>
+        <div class="kpi"><small>Stock at cost</small><b>{{ money(mk.stockCost) }}</b><span class="sub">purchase price × stock in hand</span></div>
+        <div class="kpi gold"><small>Stock at selling price</small><b>{{ money(mk.stockValue) }}</b>
+          <span class="sub">GP on stock {{ pct(mk.stockGp) }} · {{ money(mk.stockValue - mk.stockCost) }}</span></div>
+        <div class="kpi"><small>Low margin (GP under {{ lowGp }}%)</small><b [style.color]="mk.low ? '#c27c0e' : null">{{ mk.low | number }}</b>
+          <span class="sub"><a href="javascript:;" (click)="marginFilter = 'low'; applyMarginFilter()">show them →</a></span></div>
+        <div class="kpi"><small>At or below cost</small><b [style.color]="mk.loss ? '#d9534f' : null">{{ mk.loss | number }}</b>
+          <span class="sub">{{ mk.nocost | number }} with no purchase price</span></div>
+        <div class="kpi"><small>Sold in these dates</small><b>{{ money(mk.soldSales) }}</b>
+          <span class="sub">real GP {{ pctOf(mk.soldProfit, mk.soldSales) || '—' }} after discounts</span></div>
+      </div>
+
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-md-3 col-sm-6">
+            <label>Show</label>
+            <select class="form-control form-control-sm" [(ngModel)]="marginFilter" (change)="applyMarginFilter()">
+              <option value="all">All items</option>
+              <option value="low">Low margin (GP under {{ lowGp }}%)</option>
+              <option value="loss">Selling at or below cost</option>
+              <option value="nocost">No purchase / selling price</option>
+              <option value="instock">In stock only</option>
+              <option value="negstock">Negative stock</option>
+              <option value="sold">Sold in these dates</option>
+            </select>
+          </div>
+          <div class="form-group col-md-2 col-sm-6">
+            <label>Low margin means GP under</label>
+            <select class="form-control form-control-sm" [(ngModel)]="lowGp" (change)="applyMarginFilter()">
+              <option *ngFor="let g of [10, 15, 20, 25, 30, 40]" [ngValue]="g">{{ g }}%</option>
+            </select>
+          </div>
+          <div class="form-group col-md-3 col-sm-6">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="marginCat" (change)="applyMarginFilter()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of marginCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-md-4 col-sm-6">
+            <label>Search item, code or group</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="marginSearch" (input)="applyMarginFilter()" placeholder="e.g. lipstick">
+          </div>
+        </div>
+        <p class="qb-note">
+          <b>GP %</b> = (selling − purchase) ÷ selling price, from the Qbizo price list.
+          <b>Actual GP %</b> = what really sold in the dates above, after bill discounts.
+          Sorted lowest GP first. <span class="g-red">Red</span> under 10% or below cost, <span class="g-amber">amber</span> under {{ lowGp }}%.
+        </p>
+      </div>
+
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Items by GP % <small>click a bar to list those items</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('gpbands', 'qbizo-gp-bands')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-gpbands"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Stock at cost by GP % <small>where your money sits</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('gpstock', 'qbizo-gp-stock')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-gpstock"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Items — price, margin &amp; stock <small>{{ mk.items | number }} items</small></h2>
+          <div>
+            <button type="button" class="btn btn-light btn-sm mr-2" (click)="clearGridFilters()" title="Clear column filters"><i class="fa fa-filter"></i> Clear column filters</button>
+            <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(marginGrid, 'qbizo-margins')"><i class="fa fa-file-excel-o"></i> Excel</button>
+          </div>
+        </div>
+        <ag-grid-angular #marginGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+          [rowData]="marginView" [columnDefs]="marginCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="marginTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
+      </div>
+    </ng-container>
+
+    <!-- ═════════════ STOCK AGEING ═════════════ -->
+    <ng-container *ngIf="tab === 'ageing'">
+      <div class="qb-kpis">
+        <div class="kpi main"><small>Stock at cost (as on today)</small><b>{{ money(ak.stockCost) }}</b>
+          <span class="chg">{{ ak.items | number }} items in stock · avg age {{ ak.avgAge | number:'1.0-0' }} days</span></div>
+        <div class="kpi" *ngFor="let b of ageBands"><small>{{ b.label }}</small><b [style.color]="b.color">{{ money(ageValue(b.key)) }}</b>
+          <span class="sub">{{ pctOf(ageValue(b.key), ak.stockCost) || '0%' }} of stock value</span></div>
+        <div class="kpi"><small>No sale for 30+ days</small><b style="color:#d9534f">{{ money(ak.deadCost) }}</b>
+          <span class="sub">{{ ak.deadItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'nosale30'; applyAgeFilter()">show them →</a></span></div>
+        <div class="kpi"><small>Never sold</small><b style="color:#d9534f">{{ money(ak.neverCost) }}</b>
+          <span class="sub">{{ ak.neverItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'never'; applyAgeFilter()">show them →</a></span></div>
+      </div>
+
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-md-4 col-sm-6">
+            <label>Show</label>
+            <select class="form-control form-control-sm" [(ngModel)]="ageFilter" (change)="applyAgeFilter()">
+              <option value="all">All items in stock</option>
+              <option value="nosale15">No sale for 15+ days</option>
+              <option value="nosale30">No sale for 30+ days</option>
+              <option value="nosale60">No sale for 60+ days</option>
+              <option value="never">Never sold</option>
+              <option value="old60">Has stock older than 60 days</option>
+              <option value="slow">Slow: stock lasts 90+ days</option>
+            </select>
+          </div>
+          <div class="form-group col-md-3 col-sm-6">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="ageCat" (change)="applyAgeFilter()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of ageCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-md-5 col-sm-12">
+            <label>Search item, code or group</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="ageSearch" (input)="applyAgeFilter()" placeholder="e.g. hair clip">
+          </div>
+        </div>
+        <p class="qb-note">
+          Ageing is <b>FIFO</b>: the stock you have now is taken as the most recent purchases, so each piece gets the age of
+          the purchase it came from. Stock without a purchase bill (opening stock) is aged from the day the item was created.
+          The date filter above does not apply here — this is stock <b>as on today</b>.
+        </p>
+      </div>
+
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-5">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Stock value by age</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('agebands', 'qbizo-stock-ageing')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-agebands"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Stock age by category <small>stock at cost</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('agecats', 'qbizo-ageing-categories')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-agecats"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Item-wise stock ageing <small>{{ ak.items | number }} items · oldest first</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(ageGrid, 'qbizo-stock-ageing')"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #ageGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+          [rowData]="ageView" [columnDefs]="ageCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="ageTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
+      </div>
+    </ng-container>
+
+    <!-- ═════════════ PURCHASE FORECAST ═════════════ -->
+    <ng-container *ngIf="tab === 'forecast'">
+      <div class="qb-kpis">
+        <div class="kpi main"><small>To buy for {{ fcCover }} days</small><b>{{ money(fk.buyCost) }}</b>
+          <span class="chg">{{ fk.buyItems | number }} items · {{ fk.buyQty | number }} pieces at purchase price</span></div>
+        <div class="kpi"><small>Out of stock, still selling</small><b style="color:#d9534f">{{ fk.out | number }}</b>
+          <span class="sub"><a href="javascript:;" (click)="showFc('out')">show them →</a></span></div>
+        <div class="kpi"><small>Runs out within {{ fcLead }} days</small><b style="color:#e8806b">{{ fk.now | number }}</b>
+          <span class="sub"><a href="javascript:;" (click)="showFc('now')">show them →</a></span></div>
+        <div class="kpi"><small>Runs out within {{ fcCover }} days</small><b [style.color]="'#A9844A'">{{ fk.low | number }}</b>
+          <span class="sub"><a href="javascript:;" (click)="showFc('low')">show them →</a></span></div>
+        <div class="kpi"><small>Overstock (over {{ fcCover * 3 }} days)</small><b style="color:#669999">{{ fk.over | number }}</b>
+          <span class="sub"><a href="javascript:;" (click)="showFc('over')">show them →</a></span></div>
+        <div class="kpi"><small>Items selling</small><b>{{ fk.selling | number }}</b>
+          <span class="sub">sold in the last {{ fcDays }} days</span></div>
+      </div>
+
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Average sales over</label>
+            <select class="form-control form-control-sm" [(ngModel)]="fcDays" (ngModelChange)="loadTab()">
+              <option *ngFor="let d of [7, 15, 30, 60, 90]" [ngValue]="d">Last {{ d }} days</option>
+            </select>
+          </div>
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Buy enough for (days)</label>
+            <input type="number" min="1" max="365" class="form-control form-control-sm" [(ngModel)]="fcCover" (change)="applyForecast()">
+          </div>
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Reorder now within (days)</label>
+            <input type="number" min="0" max="90" class="form-control form-control-sm" [(ngModel)]="fcLead" (change)="applyForecast()">
+          </div>
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Show</label>
+            <select class="form-control form-control-sm" [(ngModel)]="fcFilter" (change)="applyForecast()">
+              <option value="buy">Items to buy</option>
+              <option value="out">Out of stock</option>
+              <option value="now">Reorder now</option>
+              <option value="low">Low</option>
+              <option value="ok">OK</option>
+              <option value="over">Overstock</option>
+              <option value="nosale">No sales</option>
+              <option value="all">All items</option>
+            </select>
+          </div>
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Supplier</label>
+            <select class="form-control form-control-sm" [(ngModel)]="fcSupplier" (change)="applyForecast()">
+              <option value="">All suppliers</option>
+              <option *ngFor="let s of fcSuppliers" [value]="s">{{ s }}</option>
+            </select>
+          </div>
+          <div class="form-group col-md-2 col-sm-4">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="fcCat" (change)="applyForecast()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of fcCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-sm-12">
+            <label>Search item, code, group or supplier</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="fcSearch" (input)="applyForecast()" placeholder="e.g. lipstick">
+          </div>
+        </div>
+        <p class="qb-note">
+          <b>Avg / day</b> = pieces sold (less returns) ÷ days in the period (from the first sale if the item is newer).
+          <b>Days left</b> = stock in hand ÷ avg / day. <b>Suggested qty</b> = avg / day × the days to buy for − stock in hand.
+          Supplier and price are from the last purchase bill. The cards and charts follow the supplier, category and search filters.
+        </p>
+      </div>
+
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-5">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Items by stock status <small>click a bar to list them</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('fcstatus', 'qbizo-purchase-forecast')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-fcstatus"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Purchase cost by supplier <small>top 12 · for {{ fcCover }} days</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('fcsupp', 'qbizo-forecast-suppliers')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-fcsupp"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Purchase forecast <small>{{ fcView.length | number }} items · runs out soonest first</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(fcGrid, 'qbizo-purchase-forecast')"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #fcGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+          [rowData]="fcView" [columnDefs]="fcCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="fcTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
+      </div>
+    </ng-container>
+
+    <div class="qb-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+  </ng-container>
+</div>
+
+<!-- bills of a day → items of a bill -->
+<div class="modal fade" id="qbBillsModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">
+          <a href="javascript:;" *ngIf="bill" (click)="bill = null"><i class="fa fa-arrow-left"></i></a>
+          Bills on {{ dayLabel(billDay) }}<span *ngIf="bill"> · Bill {{ bill.bill_no }} at {{ timeLabel(bill.time) }}</span>
+        </h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <ng-container *ngIf="!bill">
+          <p class="text-muted small mb-2">{{ bills.length }} bills · {{ money(sum(bills, 'total')) }} · click a bill to see its items</p>
+          <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 460px;"
+            [rowData]="bills" [columnDefs]="billCols" [defaultColDef]="defaultColDef" (rowClicked)="openBill($event)"></ag-grid-angular>
+        </ng-container>
+        <ng-container *ngIf="bill">
+          <div class="qb-billhead">
+            <span><small>Bill no</small><b>{{ bill.bill_no }}</b></span>
+            <span><small>Date</small><b>{{ dayLabel(billDay) }}</b></span>
+            <span><small>Time</small><b>{{ timeLabel(bill.time) }}</b></span>
+            <span><small>Total</small><b>{{ money(bill.total) }}</b></span>
+            <span><small>Profit</small><b>{{ money(bill.profit) }}</b></span>
+            <span *ngIf="bill.discount"><small>Discount</small><b>{{ money(bill.discount) }}</b></span>
+            <span><small>Paid by</small><b>{{ bill.paid_by || '—' }}</b></span>
+            <span *ngIf="bill.customer || bill.mobile"><small>Customer</small><b>{{ bill.customer }} {{ bill.mobile }}</b></span>
+          </div>
+          <table class="table table-sm table-striped">
+            <thead><tr><th>#</th><th>Item</th><th>Group</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Discount</th><th class="text-right">Total</th><th class="text-right">Profit</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let x of billItems; let n = index">
+                <td>{{ n + 1 }}</td><td><b>{{ x.item }}</b> <small class="text-muted">{{ x.code }}</small></td><td>{{ x.item_group }}</td>
+                <td class="text-right">{{ num(x.qty) }}</td><td class="text-right">{{ money(x.price) }}</td><td class="text-right">{{ x.discount ? money(x.discount) : '' }}</td>
+                <td class="text-right"><b>{{ money(x.total) }}</b></td><td class="text-right">{{ money(x.profit) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>

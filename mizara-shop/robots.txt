@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /cart
+Disallow: /wishlist
+Disallow: /checkout
+Disallow: /account
+Allow: /
+
+Sitemap: https://shop.mizarafancy.com/sitemap.xml

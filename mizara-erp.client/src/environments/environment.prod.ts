@@ -1,5 +1,5 @@
 export const environment = {
     production: true,
-    serverHostAddress: 'https://YOUR-MIZARA-API.azurewebsites.net',
-    vatRate:5
+    serverHostAddress: 'https://erp.mizarafancy.com',
+    vatRate: 5
   };

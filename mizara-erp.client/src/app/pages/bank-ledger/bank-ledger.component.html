@@ -1,0 +1,112 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Bank Ledger</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-4">
+                    <label for="lAccount">Bank Account</label>
+                    <select appSelect2 id="lAccount" class="form-control" [options]="{ allowClear: false }"
+                        (selectionChanged)="onAccountChange($event)">
+                        <option *ngFor="let b of accounts" [value]="b.ba_id">
+                            {{ b.ba_name }}{{ b.ba_active_yn === 'N' ? ' (inactive)' : '' }}</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="lPeriod">Period</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="lPeriod" class="form-control" appDateRange
+                            [from]="from_date" [to]="to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-5 text-right">
+                    <label class="mr-3 mb-0 small text-muted">
+                        <input type="checkbox" [(ngModel)]="showChecks" (ngModelChange)="applyRows()"> Show balance checks
+                    </label>
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()" [disabled]="!account">
+                        <i class="fa fa-file-excel-o"></i> Export to Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div *ngIf="accounts.length === 0" class="ledger-empty">
+                <i class="fa fa-university"></i>
+                <div>No bank accounts yet.</div>
+                <button class="btn btn-sm btn-outline-info" (click)="goToBankAccounts()"><i class="fa fa-plus"></i> Add bank account</button>
+            </div>
+
+            <ng-container *ngIf="account">
+                <div class="acc-banner">
+                    <div class="acc-icon"><i class="fa fa-university"></i></div>
+                    <div class="acc-info">
+                        <div class="acc-title">{{ account.ba_name }}
+                            <span class="acc-type" [class.sav]="account.ba_type === 'Savings'">{{ account.ba_type }}</span>
+                        </div>
+                        <div class="acc-meta">
+                            <span *ngIf="account.ba_bank_name">{{ account.ba_bank_name }}</span>
+                            <span *ngIf="account.ba_account_no">A/c {{ account.ba_account_no }}</span>
+                            <span *ngIf="account.ba_ifsc">IFSC {{ account.ba_ifsc }}</span>
+                            <span *ngIf="account.ba_branch">{{ account.ba_branch }}</span>
+                            <span>{{ account.ba_shop_name || 'All shops' }}</span>
+                        </div>
+                    </div>
+                    <div class="acc-balance">
+                        <small>Ledger balance today</small>
+                        <b>₹ {{ account.ba_ledger_balance | number:'1.2-2' }}</b>
+                    </div>
+                </div>
+
+                <div class="ledger-cards">
+                    <div class="lc">
+                        <span class="lc-label">Opening Balance</span>
+                        <span class="lc-value">{{ opening | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="lc lc-in">
+                        <span class="lc-label"><i class="fa fa-arrow-down"></i> Money In</span>
+                        <span class="lc-value">{{ totalCredit | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="lc lc-out">
+                        <span class="lc-label"><i class="fa fa-arrow-up"></i> Money Out</span>
+                        <span class="lc-value">{{ totalDebit | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="lc lc-close">
+                        <span class="lc-label">Closing Balance</span>
+                        <span class="lc-value">{{ closing | number:'1.2-2' }}</span>
+                    </div>
+                    <div class="lc" [ngClass]="lastCheck ? diffClass(lastCheck.bl_difference) : ''">
+                        <span class="lc-label">Last Entered Balance</span>
+                        <span class="lc-value" *ngIf="lastCheck">{{ lastCheck.bl_entered_balance | number:'1.2-2' }}</span>
+                        <span class="lc-value muted" *ngIf="!lastCheck">—</span>
+                        <span class="lc-sub" *ngIf="lastCheck">
+                            {{ fmtDate(lastCheck.bl_date) }} ·
+                            {{ lastCheck.bl_difference === 0 ? 'matches ledger' : (lastCheck.bl_difference | number:'1.2-2') + ' vs ledger' }}</span>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-12">
+                        <ag-grid-angular #ledgerGrid class="ag-theme-quartz ag-theme-acmecorp"
+                            style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
+                            [pagination]="true" [defaultColDef]="defaultColDef"
+                            [paginationPageSize]="50" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                            [paginationPageSizeSelector]="[50, 100, 500, 2000]"
+                            [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
+                            (modelUpdated)="onGridModelUpdated()">
+                        </ag-grid-angular>
+                    </div>
+                </div>
+                <small class="text-muted d-block mt-2">
+                    Money in: card / UPI collections (Daily Cash), cash deposits, savings received.
+                    Money out: expenses paid from this account, savings moved out.
+                    Balance checks are the closing balances entered in Daily Cash, compared with the ledger.
+                </small>
+            </ng-container>
+        </div>
+    </div>
+</div>

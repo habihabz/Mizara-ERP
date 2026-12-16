@@ -1,0 +1,33 @@
+.section-title {
+  color: #669999;
+  border-bottom: 1px solid #eee;
+  padding-bottom: 4px;
+  margin-top: 12px;
+  margin-bottom: 8px;
+}
+.req { color: red; }
+
+.summary-card {
+  background: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+.summary-card .label { font-weight: 600; color: #555; font-size: 0.85em; }
+.summary-card .value { font-size: 1.3em; font-weight: 700; color: #333; }
+.summary-card .value.hours { color: #669999; }
+.summary-card .value.amount { color: #28a745; }
+
+.hours-display {
+  font-size: 1.1em;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 4px;
+  background: #e8f5e9;
+  color: #2e7d32;
+  display: inline-block;
+  margin-top: 4px;
+}
+
+.filter-row { margin-bottom: 12px; }

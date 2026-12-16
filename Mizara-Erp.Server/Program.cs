@@ -7,6 +7,8 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using QuestPDF.Infrastructure;
 using System.Text;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -71,6 +73,23 @@ builder.Services.AddCors(options =>
 
 // Add services to the container
 builder.Services.AddControllers();
+
+// Public website contact form: at most 5 messages per 10 minutes per visitor IP
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("enquiry", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
+    // Online shop sign-in / register / password: 10 attempts per minute per IP (plus account lock after 5 wrong passwords)
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    // Online shop read API (StoreController): generous for shoppers, stops scrapers hammering the database
+    options.AddPolicy("store", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
@@ -115,10 +134,21 @@ builder.Services.AddDbContext<DBContext>(options =>
             maxRetryDelay: TimeSpan.FromSeconds(60),
             errorNumbersToAdd: null
         )
-    )
-    // 🔍 SHOW GENERATED SQL
-    .EnableSensitiveDataLogging()
-    .LogTo(Console.WriteLine, LogLevel.Information);
+    );
+
+    // 🔍 SHOW GENERATED SQL — development only (would log parameter values and flood the journal in prod)
+    if (builder.Environment.IsDevelopment())
+    {
+        options.EnableSensitiveDataLogging()
+               .LogTo(Console.WriteLine, LogLevel.Information);
+    }
+});
+
+// Behind Nginx on the VPS: trust X-Forwarded-For / X-Forwarded-Proto from the local proxy
+builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                             | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
 });
 
 // Register repositories
@@ -133,6 +163,23 @@ builder.Services.AddTransient<ISupplier, SupplierRepository>();
 builder.Services.AddTransient<ICustomer, CustomerRepository>();
 builder.Services.AddTransient<IShop, ShopRepository>();
 builder.Services.AddTransient<ICountryCode, CountryCodeRepository>();
+builder.Services.AddTransient<IEmployee, EmployeeRepository>();
+builder.Services.AddTransient<IAttendance, AttendanceRepository>();
+builder.Services.AddTransient<IPayrollReport, PayrollReportRepository>();
+builder.Services.AddTransient<IWebsite, WebsiteRepository>();
+builder.Services.AddTransient<ICatalog, CatalogRepository>();
+builder.Services.AddTransient<IStore, StoreRepository>();
+builder.Services.AddTransient<IStoreAccount, StoreAccountRepository>();
+builder.Services.AddSingleton<CustomerAuth>();
+builder.Services.AddTransient<IShopOrder, ShopOrderRepository>();
+builder.Services.AddTransient<ShopOrderFlow>();
+builder.Services.AddSingleton<DelhiveryClient>();
+builder.Services.AddSingleton<RazorpayClient>();
+builder.Services.AddHostedService<ShopOrderWorker>();
+builder.Services.AddTransient<IBankAccount, BankAccountRepository>();
+builder.Services.AddTransient<IDailyCash, DailyCashRepository>();
+builder.Services.AddTransient<IExpense, ExpenseRepository>();
+builder.Services.AddTransient<IPurchaseAdvance, PurchaseAdvanceRepository>();
 builder.Services.AddTransient<IErrorLog, ErrorLogRepository>();
 builder.Services.AddTransient<IReport, ReportRepository>();
 builder.Services.AddTransient<IAIService, AIRepository>();
@@ -141,6 +188,9 @@ builder.Services.AddTransient<IAiRule, AiRuleRepository>();
 builder.Services.AddTransient<IChat, ChatRepository>();
 builder.Services.AddTransient<IMail, MailRepository>();
 builder.Services.AddTransient<IAppConstant, AppConstantRepository>();
+builder.Services.AddMemoryCache();
+builder.Services.AddTransient<IQbizo, QbizoRepository>();   // Offline ERP (Qbizo) reports over the WireGuard tunnel
+builder.Services.AddTransient<IWhatsAppInvite, WhatsAppInviteRepository>();
 
 
 builder.Services.AddHttpClient();
@@ -152,6 +202,7 @@ QuestPDF.Settings.License = LicenseType.Community;
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
@@ -166,6 +217,8 @@ app.Use(async (context, next) =>
         path.StartsWith("/swagger", StringComparison.OrdinalIgnoreCase) ||
         path.StartsWith("/Index.html", StringComparison.OrdinalIgnoreCase) ||
         path == "/" ||
+        path.StartsWith("/api/Public/", StringComparison.OrdinalIgnoreCase) ||   // anonymous shop-website endpoints (PublicController)
+        path.StartsWith("/api/Store/", StringComparison.OrdinalIgnoreCase) ||    // anonymous online-shop endpoints (StoreController)
         !path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
     {
         await next();
@@ -202,12 +255,15 @@ app.UseSwaggerUI(c =>
     c.SwaggerEndpoint("/swagger/v1/swagger.json", "My API V1");
     c.RoutePrefix = "swagger";
 });
-app.UseDeveloperExceptionPage();
+if (app.Environment.IsDevelopment())
+    app.UseDeveloperExceptionPage();
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
-app.MapFallbackToFile("/Index.html");
+// Lower-case: Linux file names are case-sensitive and Angular emits index.html
+app.MapFallbackToFile("index.html");
 
 app.Run();

@@ -13,3 +13,7 @@
   border-radius: 4px;
   font-size: 12px;
 }
+
+.constants-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.constants-search { display: flex; align-items: center; gap: 8px; }
+.constants-search .input-group { width: 340px; max-width: 100%; }

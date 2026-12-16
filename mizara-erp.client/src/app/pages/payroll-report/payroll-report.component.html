@@ -1,0 +1,99 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>HR</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Payroll Report</li>
+        </ol>
+    </nav>
+    <div class="x_panel">
+        <div class="x_content" style="display: block;">
+            <!-- Filters -->
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-2">
+                    <label for="filterEmployee">Employee</label>
+                    <select appSelect2 id="filterEmployee" class="form-control" name="filterEmployee"
+                        (selectionChanged)="onFilterEmployeeChange($event);">
+                        <option [value]="0">All Employees</option>
+                        <option *ngFor="let e of employees" [value]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="filterShop">Shop</label>
+                    <select appSelect2 id="filterShop" class="form-control" name="filterShop"
+                        (selectionChanged)="onFilterShopChange($event);">
+                        <option [value]="0">All Shops</option>
+                        <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label for="filterPayType">Pay Type</label>
+                    <select id="filterPayType" class="form-control" [(ngModel)]="filter.pay_type"
+                        (ngModelChange)="onFilterChange()">
+                        <option value="">All</option>
+                        <option value="Fixed">Fixed</option>
+                        <option value="Hourly">Hourly</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="payrollPeriod">Period</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="payrollPeriod" class="form-control" appDateRange
+                            [from]="filter.from_date" [to]="filter.to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-1 d-flex align-items-end">
+                    <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
+                            class="fa fa-file-excel-o"></i> Export</button>
+                </div>
+            </div>
+
+            <hr class="mt-3 mb-2">
+            <!-- Summary cards -->
+            <div class="row mb-3">
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Employees</div>
+                        <div class="value">{{ reportData.length }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Total Days Worked</div>
+                        <div class="value">{{ totalDays }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card">
+                        <div class="label">Total Hours</div>
+                        <div class="value">{{ totalHours | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="summary-card highlight">
+                        <div class="label">Total Payable</div>
+                        <div class="value">{{ totalPayable | number:'1.2-2' }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grid -->
+            <div *ngIf="reportData.length === 0">
+                &nbsp;No records found for the selected period.
+                <br />
+            </div>
+            <div class="row">
+                <div class="col-md-12">
+                    <ag-grid-angular #payrollGrid class="ag-theme-quartz ag-theme-acmecorp"
+                        style="height: 100%; width: 100%;" [rowData]="reportData" [columnDefs]="colDefs"
+                        [pagination]="pagination" [defaultColDef]="defaultColDef"
+                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        (gridReady)="onGridReady($event)" (modelUpdated)="onGridModelUpdated($event)">
+                    </ag-grid-angular>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

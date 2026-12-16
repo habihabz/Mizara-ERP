@@ -17,6 +17,9 @@ namespace Mizara_Erp.Server.Models
         // Common write result of every createOrUpdate*/delete* SP
         public DbSet<DbResult> DbResult { get; set; }
 
+        // Offline ERP: WhatsApp community invites
+        public DbSet<WhatsAppInvite> WhatsAppInvites { get; set; }
+
         // Master data & partners
         public DbSet<Make> Make { get; set; }
         public DbSet<MasterData> MasterDatas { get; set; }
@@ -25,6 +28,28 @@ namespace Mizara_Erp.Server.Models
         public DbSet<Customer> Cutomers { get; set; }
         public DbSet<Shop> Shops { get; set; }
         public DbSet<CountryCode> CountryCodes { get; set; }
+
+        // HR
+        public DbSet<Employee> Employees { get; set; }
+        public DbSet<Attendance> Attendance { get; set; }
+        public DbSet<PayrollReport> PayrollReport { get; set; }
+
+        // Shop website
+        public DbSet<WebSetting> WebSettings { get; set; }
+        public DbSet<WebSlide> WebSlides { get; set; }
+        public DbSet<WebCollection> WebCollections { get; set; }
+        public DbSet<WebProduct> WebProducts { get; set; }
+        public DbSet<WebEnquiry> WebEnquiries { get; set; }
+
+        // Accounts (cash & bank)
+        public DbSet<BankAccount> BankAccounts { get; set; }
+        public DbSet<DailyCash> DailyCash { get; set; }
+        public DbSet<DailyCashBank> DailyCashBanks { get; set; }
+        public DbSet<Expense> Expenses { get; set; }
+        public DbSet<PurchaseAdvance> PurchaseAdvances { get; set; }
+        public DbSet<PurchaseAdvanceBill> PurchaseAdvanceBills { get; set; }
+        public DbSet<PurchaseJournalLine> PurchaseJournalLines { get; set; }
+        public DbSet<BankLedger> BankLedger { get; set; }
 
         // Configuration & logging
         public DbSet<AppConstant> Constants { get; set; }

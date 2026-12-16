@@ -1,0 +1,38 @@
+# Public shop website (`mizara-website`)
+
+Multi-page website for the shop at **https://mizarafancy.com**, with **all content managed from the ERP** (Website menu). Plain HTML/CSS/JS, no build step, brand green `#07533D` / gold `#CFA86E` (`images/logo.png`, `logo-light.png` for dark backgrounds, `mark-light.png` hero "M", `icon.png` / `favicon.ico`).
+
+## Pages
+| Page | Shows |
+| :--- | :--- |
+| `index.html` (Home) | Hero slider (WebSlides), promise strip, about snippet, collections (6), featured products (`wp_featured_yn`), why-us, visit (hours + map), contact band |
+| `about.html` | Story (`about_text`), stats (years since `since_year`, collection / item counts), promise cards (`about_promise`), why-us |
+| `collections.html` | All collections + all products; `?c=<slug>` = one collection (chips to switch). Product cards: badge, price / old price / "Ask for price", WhatsApp + Enquire buttons |
+| `contact.html` | Call / WhatsApp / Email / Visit cards, enquiry form (→ WebEnquiries), hours, map, directions. `?product=<id>&name=` prefills the subject |
+
+## Code
+| File | Role |
+| :--- | :--- |
+| `js/site.js` | Loads `/api/Public/getSite` (sessionStorage cache 60 s), draws header/footer/WhatsApp button/announcement bar on every page, then the page by `<body data-page>`. **Every API value is escaped (`esc`) and links pass `safeUrl`** — keep it that way |
+| `css/style.css` | `:root` colours, sections, products, contact form; breakpoints 1024 / 860 / 560 px |
+| `*.html` | Static fallback text (SEO / API down); `[data-s="<setting key>"]` elements are filled from settings. css/js links carry `?v=__V__` (replaced at publish) |
+
+Settings text conventions (ERP > Website Content): `hours`, `why_points`, `about_promise` = one line per row, `Title | Text`; `about_text` paragraphs separated by a blank line.
+
+## API (ERP backend)
+- Admin (JWT): `WebsiteController` → `IWebsite` / `WebsiteRepository`; pages `website-content` (settings, slides, collections tabs), `website-products`, `website-enquiries`; shared `app-web-image-picker`.
+- Public (anonymous): `PublicController` at `/api/Public/` — `GET getSite`, `GET getProducts?collection=<slug>`, `GET image/<file>`, `POST sendEnquiry` (rate limit 5 / 10 min / IP, honeypot field `website`, max 20 / day / IP in SQL). This path is exempt from the origin / mobile-key gate in `Program.cs`, so **never add private data here**.
+- Images: `<FileLocation>/website/` (server `/var/mizara/attachments/website`), JPG/PNG/WEBP ≤ 5 MB, content-checked.
+- SQL: `db/create_website.sql` (run with `sqlcmd -f 65001`).
+
+## SEO
+- Static per page: `<title>`, description, canonical, Open Graph / Twitter tags, `robots` (fallback for crawlers without JS and for WhatsApp/Facebook previews).
+- `site.js` `seoPage()` / `seoProducts()` then set title (`seo_title`, `seo_city`), description, canonical, `og:*`, and JSON-LD: `Store` (address, phone, socials, map), `BreadcrumbList` (inner pages), `ItemList` of `Product` + `Offer` (`currency_code`) for featured / collection products. One `<h1>` per page (later slides use `h2.slide-title`).
+- `robots.txt` allows everything (Google must fetch `/api/Public/` to render content and photos); `/sitemap.xml` is proxied to `PublicController.sitemap` (pages + active collections, base = `site_url`).
+- ERP `index.html` has `noindex, nofollow` — staff system stays out of search results.
+- Settings group **SEO** in ERP > Website Content: `seo_title`, `meta_description`, `seo_city`, `site_url`, `currency_code`, `currency_symbol` (prices show the symbol).
+
+## Publish
+`.\deploy\publish-website.ps1 -Server root@200.97.161.59` uploads to `/var/www/mizara-website`, stamps `?v=` and installs `snippets/mizara-website-api.conf` (`deploy/nginx-website-api.conf`: `/api/Public/` → `127.0.0.1:5010`, html no-cache), adding the include to the certbot-managed site file if missing.
+Content changes need **no publish** — only code/design changes do. `-ComingSoon` publishes the logo-only holding page instead; `-Https` (first time) gets the certificate.
+Separate from the ERP (`erp.mizarafancy.com`) and from EduApp (Nginx `default` / `eduapp` sites), which it never touches.

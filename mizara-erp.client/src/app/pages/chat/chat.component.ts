@@ -1,4 +1,4 @@
-import { Component, AfterViewInit, ElementRef, ViewChild } from '@angular/core';
+import { Component, AfterViewInit, ElementRef, HostBinding, Input, ViewChild } from '@angular/core';
 import { ChatGptService } from '../../services/chatgpt.service';
 import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
@@ -19,6 +19,9 @@ declare var $: any;
 })
 export class ChatComponent implements AfterViewInit {
   pageLink: string = 'chat';
+  /** Compact mode = inside the chat-bot popup (layout): no page title, saved prompts behind a button. */
+  @Input() @HostBinding('class.compact') compact = false;
+  showSaved = false;
   currentUser: User = new User();
   userInput = '';
   messages: any[] = [];
@@ -151,7 +154,8 @@ export class ChatComponent implements AfterViewInit {
     this.selectedSql = msg.sql || '';
 
     setTimeout(() => {
-      $('#promptSqlModal').modal('show');
+      // Move the modal to <body> first: inside the chat-bot popup it would sit under the modal backdrop.
+      $('#promptSqlModal').appendTo('body').modal('show');
     });
   }
   renderVisual(msg: any) {
@@ -360,6 +364,7 @@ export class ChatComponent implements AfterViewInit {
     );
   }
   openSavedPrompt(msg: any) {
+    this.showSaved = false;
     this.userInput = msg.ct_question;
     this.send();
   }

@@ -1,0 +1,84 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Website</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Website Products</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row mb-2 align-items-end">
+        <div class="col-md-3">
+          <label for="wpFilter">Collection</label>
+          <select id="wpFilter" class="form-control" [(ngModel)]="filterCollection" (ngModelChange)="load()">
+            <option [ngValue]="0">All collections</option>
+            <option *ngFor="let c of collections" [ngValue]="c.wc_id">{{ c.wc_name }}</option>
+          </select>
+        </div>
+        <div class="col-md-6 text-muted small pb-2">
+          <i class="fa fa-info-circle"></i> Tick <b>Show on home page</b> to feature a product in "Trending". Leave the price blank to show "Ask for price".
+        </div>
+        <div class="col-md-3 text-right">
+          <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add product</button>
+        </div>
+      </div>
+
+      <div *ngIf="!products.length" class="text-muted p-2">No products yet. Click <b>Add product</b>.</div>
+      <ag-grid-angular *ngIf="products.length" #productGrid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="products" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [rowHeight]="52" [pagination]="true" [paginationPageSize]="20"
+        [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="productModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">{{ product.wp_id ? 'Edit' : 'Add' }} Product</h4></div>
+      <div class="modal-body">
+        <div class="row">
+          <div class="col-md-7">
+            <div class="form-group"><label>Product name *</label><input class="form-control" maxlength="150" [(ngModel)]="product.wp_name"></div>
+            <div class="form-group"><label>Collection *</label>
+              <select class="form-control" [(ngModel)]="product.wp_collection">
+                <option *ngFor="let c of collections" [ngValue]="c.wc_id">{{ c.wc_name }}{{ c.wc_active_yn === 'N' ? ' (hidden)' : '' }}</option>
+              </select>
+            </div>
+            <div class="form-group"><label>Description</label><textarea class="form-control" rows="3" maxlength="1000" [(ngModel)]="product.wp_description"></textarea></div>
+            <div class="row">
+              <div class="col-6 form-group"><label>Price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_price" placeholder="Ask for price"></div>
+              <div class="col-6 form-group"><label>Old price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_old_price" placeholder="Shown crossed out"></div>
+            </div>
+            <div class="row">
+              <div class="col-4 form-group"><label>Badge</label>
+                <input class="form-control" maxlength="30" list="wpBadges" [(ngModel)]="product.wp_badge" placeholder="None">
+                <datalist id="wpBadges"><option *ngFor="let b of badges" [value]="b"></option></datalist>
+              </div>
+              <div class="col-4 form-group"><label>Order</label><input type="number" class="form-control" [(ngModel)]="product.wp_sort"></div>
+              <div class="col-4 form-group"><label>Status</label>
+                <select class="form-control" [(ngModel)]="product.wp_active_yn"><option value="Y">Active</option><option value="N">Hidden</option></select>
+              </div>
+            </div>
+            <div class="custom-control custom-checkbox">
+              <input type="checkbox" class="custom-control-input" id="wpFeatured" [checked]="product.wp_featured_yn === 'Y'"
+                (change)="product.wp_featured_yn = $any($event.target).checked ? 'Y' : 'N'">
+              <label class="custom-control-label" for="wpFeatured">Show on home page (Trending)</label>
+            </div>
+          </div>
+          <div class="col-md-5">
+            <label>Photo</label>
+            <app-web-image-picker [(fileName)]="product.wp_image" ratio="1 / 1" hint="Square photo works best (e.g. 1000×1000)."></app-web-image-picker>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-brand" (click)="save()"><i class="fa fa-save"></i> Save</button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>

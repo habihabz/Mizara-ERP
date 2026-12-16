@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+
+# /api/Public/ must stay crawlable: Google needs it to render page content and product photos.
+Sitemap: https://mizarafancy.com/sitemap.xml

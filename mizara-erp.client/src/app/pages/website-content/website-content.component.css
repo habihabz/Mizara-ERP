@@ -1,0 +1,17 @@
+.settings-group { margin-bottom: 6px; }
+.group-title {
+  font-size: 15px; font-weight: 600; color: #07533D;
+  border-bottom: 1px solid #e6e9ed; padding-bottom: 6px; margin: 8px 0 12px;
+}
+.sticky-save {
+  position: sticky; bottom: 0; background: #fff; padding: 10px 0; border-top: 1px solid #eee;
+}
+
+.content-table td { vertical-align: middle; }
+.thumb {
+  width: 64px; height: 48px; object-fit: cover; border-radius: 4px; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 11px; color: #73879C; background: #eef5f2;
+}
+.thumb.wide { width: 96px; height: 54px; }
+.thumb.empty { border: 1px dashed #c9ddd5; }
+

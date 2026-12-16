@@ -32,5 +32,25 @@ namespace Mizara_Erp.Server.Repository
         //     }
         //     return dataTable;
         // }
+
+        // HR dashboard: rp_shop (0 = all), rp_month yyyy-MM (blank = this month), rp_flag = months of trend
+        public DataTable getHrDashboard(ReportParms reportParms)
+        {
+            int months = int.TryParse(reportParms.rp_flag, out var m) ? m : 12;
+            var dataTable = new DataTable();
+            using (var connection = db.Database.GetDbConnection())
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "getHrDashboard";
+                command.CommandType = CommandType.StoredProcedure;
+                command.Parameters.Add(new SqlParameter("@shop", reportParms.rp_shop ?? 0));
+                command.Parameters.Add(new SqlParameter("@month", reportParms.rp_month ?? ""));
+                command.Parameters.Add(new SqlParameter("@months", months));
+                using var reader = command.ExecuteReader();
+                dataTable.Load(reader);
+            }
+            return dataTable;
+        }
     }
 }

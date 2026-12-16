@@ -1,0 +1,140 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>HR</a></li>
+      <li class="breadcrumb-item active" aria-current="page">HR Dashboard</li>
+    </ol>
+  </nav>
+
+  <!-- Filters -->
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row align-items-end">
+        <div class="col-md-3">
+          <label for="hdShop">Shop</label>
+          <select id="hdShop" class="form-control" [(ngModel)]="shop" (ngModelChange)="load()">
+            <option [ngValue]="0">All Shops</option>
+            <option *ngFor="let s of shops" [ngValue]="s.s_id">{{ s.s_name }}</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label for="hdMonth">Month</label>
+          <input id="hdMonth" type="month" class="form-control" [(ngModel)]="month" (change)="load()">
+        </div>
+        <div class="col-md-2">
+          <label for="hdMonths">Trend</label>
+          <select id="hdMonths" class="form-control" [(ngModel)]="months" (ngModelChange)="load()">
+            <option [ngValue]="6">Last 6 months</option>
+            <option [ngValue]="12">Last 12 months</option>
+            <option [ngValue]="24">Last 24 months</option>
+          </select>
+        </div>
+        <div class="col-md-5 text-right text-muted small pb-2">
+          <i class="fa fa-info-circle"></i>
+          Salary = fixed monthly salaries + hourly pay (attendance hours × rate)
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="row kpi-row">
+    <div class="col-lg-3 col-sm-6">
+      <div class="kpi-card">
+        <div class="kpi-icon"><i class="fa fa-users"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-label">Employees · {{ current?.hd_month_name }}</div>
+          <div class="kpi-value">{{ current?.hd_employees || 0 }}</div>
+          <div class="kpi-sub">
+            {{ current?.hd_fixed_employees || 0 }} fixed · {{ current?.hd_hourly_employees || 0 }} hourly
+            · {{ current?.hd_worked_employees || 0 }} worked
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-3 col-sm-6">
+      <div class="kpi-card">
+        <div class="kpi-icon"><i class="fa fa-clock-o"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-label">Total Worked Hours</div>
+          <div class="kpi-value">{{ num(current?.hd_total_hours) }}</div>
+          <div class="kpi-sub">
+            {{ current?.hd_attendance_days || 0 }} attendance days
+            <span *ngIf="change('hd_total_hours') as c" class="delta" [class.up]="c > 0" [class.down]="c < 0">
+              <i class="fa" [ngClass]="c >= 0 ? 'fa-arrow-up' : 'fa-arrow-down'"></i> {{ c | number:'1.0-1' }}%
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-3 col-sm-6">
+      <div class="kpi-card gold">
+        <div class="kpi-icon"><i class="fa fa-money"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-label">Total Salary · {{ current?.hd_month_name }}</div>
+          <div class="kpi-value">{{ num(current?.hd_total_salary) }}</div>
+          <div class="kpi-sub">
+            vs last month
+            <span *ngIf="change('hd_total_salary') as c; else noCompare" class="delta" [class.up]="c > 0" [class.down]="c < 0">
+              <i class="fa" [ngClass]="c >= 0 ? 'fa-arrow-up' : 'fa-arrow-down'"></i> {{ c | number:'1.0-1' }}%
+            </span>
+            <ng-template #noCompare><span class="text-muted">—</span></ng-template>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-3 col-sm-6">
+      <div class="kpi-card">
+        <div class="kpi-icon"><i class="fa fa-calculator"></i></div>
+        <div class="kpi-body">
+          <div class="kpi-label">Average Cost / Hour</div>
+          <div class="kpi-value">{{ num(avgCostPerHour) }}</div>
+          <div class="kpi-sub">{{ months }}-month total: {{ num(periodTotalSalary) }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Salary expense trend -->
+  <div class="x_panel">
+    <div class="x_title d-flex align-items-center">
+      <h2 class="mr-auto">Salary Expense Trend <small>{{ shopLabel }}</small></h2>
+      <div class="btn-group btn-group-sm mr-2" role="group">
+        <button type="button" class="btn" [ngClass]="view === 'graph' ? 'btn-brand' : 'btn-outline-secondary'" (click)="setView('graph')">
+          <i class="fa fa-bar-chart"></i> Graph
+        </button>
+        <button type="button" class="btn" [ngClass]="view === 'table' ? 'btn-brand' : 'btn-outline-secondary'" (click)="setView('table')">
+          <i class="fa fa-table"></i> Tabular
+        </button>
+      </div>
+      <button *ngIf="view === 'graph'" type="button" class="btn btn-sm btn-outline-secondary" (click)="downloadChart()" title="Download PNG">
+        <i class="fa fa-download"></i>
+      </button>
+    </div>
+    <div class="x_content" style="display: block;">
+      <div *ngIf="!loading && !trend.length" class="text-muted p-3">No data.</div>
+      <div *ngIf="view === 'graph'" class="chart-box"><canvas #trendCanvas></canvas></div>
+      <ag-grid-angular *ngIf="view === 'table'" class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="trend" [columnDefs]="trendCols" [defaultColDef]="defaultColDef" [domLayout]="domLayout"
+        [enableCellTextSelection]="true">
+      </ag-grid-angular>
+    </div>
+  </div>
+
+  <!-- Employees this month -->
+  <div class="x_panel">
+    <div class="x_title">
+      <h2>Employees · {{ current?.hd_month_name }} <small>highest salary first</small></h2>
+      <div class="clearfix"></div>
+    </div>
+    <div class="x_content" style="display: block;">
+      <div *ngIf="!employees.length" class="text-muted p-2">No active employees.</div>
+      <ag-grid-angular *ngIf="employees.length" class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="employees" [columnDefs]="employeeCols" [defaultColDef]="defaultColDef" [domLayout]="domLayout"
+        [pagination]="true" [paginationPageSize]="10" [paginationPageSizeSelector]="[10, 25, 50]"
+        [enableCellTextSelection]="true">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>

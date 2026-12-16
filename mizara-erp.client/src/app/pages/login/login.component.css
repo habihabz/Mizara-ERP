@@ -8,7 +8,7 @@
   min-height: 100vh;
   width: 100vw;
   font-family: 'Inter', sans-serif;
-  background: linear-gradient(135deg, #0bc7d7 0%, #41d68f 100%);
+  background: radial-gradient(circle at 20% 20%, #0b6b50 0%, #07533D 45%, #043325 100%);
   position: fixed;
   top: 0;
   left: 0;
@@ -29,7 +29,7 @@
 .login-page-container::before {
   width: 400px;
   height: 400px;
-  background: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.08);
   top: -100px;
   left: -100px;
   transform: translate(calc(var(--mouse-x, 0) * -200px), calc(var(--mouse-y, 0) * -200px));
@@ -38,7 +38,7 @@
 .login-page-container::after {
   width: 500px;
   height: 500px;
-  background: rgba(11, 199, 215, 0.4);
+  background: rgba(207, 168, 110, 0.18);
   bottom: -150px;
   right: -100px;
   transform: translate(calc(var(--mouse-x, 0) * 300px), calc(var(--mouse-y, 0) * 300px));
@@ -94,7 +94,7 @@
 }
 
 .logo {
-  max-width: 140px;
+  max-width: 190px;
   height: auto;
   margin-bottom: 15px;
   filter: none;
@@ -166,13 +166,13 @@
 
 .styled-input:focus {
   background: #fff;
-  border-color: #0bc7d7;
-  box-shadow: 0 0 0 4px rgba(11, 199, 215, 0.15);
+  border-color: #07533D;
+  box-shadow: 0 0 0 4px rgba(7, 83, 61, 0.15);
 }
 
 .styled-input:focus + .input-icon,
 .input-wrapper:focus-within .input-icon {
-  color: #0bc7d7;
+  color: #07533D;
 }
 
 .form-actions {
@@ -191,21 +191,21 @@
 }
 
 .remember-me input {
-  accent-color: #0bc7d7;
+  accent-color: #07533D;
   width: 14px;
   height: 14px;
   cursor: pointer;
 }
 
 .forgot-password {
-  color: #0bc7d7;
+  color: #07533D;
   text-decoration: none;
   font-weight: 500;
   transition: color 0.3s ease;
 }
 
 .forgot-password:hover {
-  color: #41d68f;
+  color: #A9844A;
   text-decoration: underline;
 }
 
@@ -216,7 +216,7 @@
   gap: 8px;
   width: 100%;
   padding: 14px;
-  background: linear-gradient(135deg, #0bc7d7 0%, #41d68f 100%);
+  background: linear-gradient(135deg, #07533D 0%, #0b6b50 100%);
   border: none;
   border-radius: 12px;
   color: white;
@@ -225,13 +225,13 @@
   font-family: inherit;
   cursor: pointer;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 4px 15px rgba(11, 199, 215, 0.3);
+  box-shadow: 0 4px 15px rgba(7, 83, 61, 0.3);
   margin-top: 10px;
 }
 
 .btn-primary:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(65, 214, 143, 0.4);
+  box-shadow: 0 6px 20px rgba(207, 168, 110, 0.45);
 }
 
 .btn-primary:active {
@@ -246,7 +246,7 @@
 }
 
 .register-link {
-  color: #0bc7d7;
+  color: #07533D;
   text-decoration: none;
   font-weight: 500;
   margin-left: 4px;
@@ -254,7 +254,7 @@
 }
 
 .register-link:hover {
-  color: #41d68f;
+  color: #A9844A;
   text-decoration: underline;
 }
 
@@ -266,3 +266,27 @@
   color: rgba(255, 255, 255, 0.8);
   letter-spacing: 0.5px;
 }
+
+/* Shop selection step */
+.shop-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.shop-choice {
+  display: flex; align-items: center; gap: 10px; margin: 0; padding: 11px 14px; cursor: pointer;
+  border: 1.5px solid #e1e5ea; border-radius: 10px; background: #fff; color: #333; font-weight: 600;
+  transition: all .15s;
+}
+.shop-choice input { accent-color: #07533D; }
+.shop-choice .fa { color: #07533D; }
+.shop-choice:hover { border-color: #8fb8a9; }
+.shop-choice.active { border-color: #07533D; background: #f0f7f4; box-shadow: 0 0 0 3px rgba(7, 83, 61, .15); }
+
+/* "Visit our website" (mizarafancy.com) */
+.website-link {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 18px; padding: 10px 14px; border-radius: 10px;
+  border: 1.5px solid #CFA86E; color: #07533D; background: #fbf8f1;
+  font-weight: 600; font-size: 14px; text-decoration: none; transition: all .2s ease;
+}
+.website-link:hover { background: #07533D; border-color: #07533D; color: #E8CF9F; text-decoration: none; }
+.website-link .fa-external-link { font-size: 11px; opacity: .7; }
+.footer-text a { color: #E8CF9F; text-decoration: none; }
+.footer-text a:hover { text-decoration: underline; }

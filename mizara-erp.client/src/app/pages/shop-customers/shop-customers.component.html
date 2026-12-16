@@ -1,0 +1,60 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Online Shop</a></li>
+      <li class="breadcrumb-item active" aria-current="page">Shop Customers</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel">
+    <div class="x_content" style="display: block;">
+      <div class="row mb-2 align-items-end">
+        <div class="col-md-4">
+          <label for="scSearch">Search</label>
+          <input id="scSearch" class="form-control" [(ngModel)]="search" (keydown.enter)="load()" placeholder="Name, email, username or mobile">
+        </div>
+        <div class="col-md-2">
+          <button type="button" class="btn btn-brand mb-0" (click)="load()"><i class="fa fa-search"></i> Search</button>
+        </div>
+        <div class="col-md-6 text-muted small pb-2 text-right">
+          <i class="fa fa-info-circle"></i> Customers create these accounts on the online shop (Google or username / email + password).
+          Google sign-in is switched on with the constant <b>SHOP_GOOGLE_CLIENT_ID</b>.
+        </div>
+      </div>
+
+      <div *ngIf="!rows.length" class="text-muted p-2">No shop customers yet.</div>
+      <ag-grid-angular *ngIf="rows.length" #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+        [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
+        [domLayout]="domLayout" [rowHeight]="44" [pagination]="true" [paginationPageSize]="50"
+        [paginationPageSizeSelector]="[20, 50, 100, 500]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+      </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="scAddrModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title">Addresses — {{ selected?.sc_name }}</h4></div>
+      <div class="modal-body">
+        <div *ngIf="!addresses.length" class="text-muted">No saved addresses.</div>
+        <div class="row">
+          <div class="col-md-6 mb-3" *ngFor="let a of addresses">
+            <div class="border rounded p-3 h-100" [style.border-color]="a.sca_default_yn === 'Y' ? '#CFA86E' : null">
+              <span class="badge badge-light border">{{ a.sca_type }}</span>
+              <span *ngIf="a.sca_default_yn === 'Y'" class="badge badge-warning ml-1">Default</span>
+              <div class="mt-2"><b>{{ a.sca_name }}</b> · {{ a.sca_phone }}</div>
+              <div>{{ a.sca_line1 }}<span *ngIf="a.sca_line2">, {{ a.sca_line2 }}</span></div>
+              <div *ngIf="a.sca_landmark" class="text-muted">Near {{ a.sca_landmark }}</div>
+              <div>{{ a.sca_city }}<span *ngIf="a.sca_district && a.sca_district !== a.sca_city">, {{ a.sca_district }}</span>, {{ a.sca_state }} – <b>{{ a.sca_pincode }}</b></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
