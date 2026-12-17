@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AgGridAngular } from 'ag-grid-angular';
 import { ColDef, DomLayoutType, RowClickedEvent } from 'ag-grid-community';
@@ -413,7 +413,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     { headerName: 'Customer', field: 'customer', flex: 1, minWidth: 120, valueGetter: p => [p.data?.customer, p.data?.mobile].filter(x => x).join(' · ') },
   ];
 
-  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService) {
+  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService, private host: ElementRef<HTMLElement>) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) this.router.navigate(['login']);
   }
@@ -541,25 +541,49 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.applyForecast();
     }
     this.computeTotals();
-    setTimeout(() => this.drawCharts(), 100);
+    setTimeout(() => { this.drawCharts(); this.fitGrid(); }, 100);
   }
 
-  setTab(t: Tab) { this.tab = t; this.loadTab(); }
+  setTab(t: Tab) {
+    this.tab = t;
+    if (this.view === 'summary' && !this.hasSummary()) this.view = 'table';   // that report has no summary cards
+    this.loadTab();
+  }
 
   /** Every report (except the dashboard) shows either its table or its graphs; the filters above are shared.
    *  Grids stay alive while hidden (column filters and sorting survive); chart canvases exist only in graph view. */
-  view: 'table' | 'graph' = 'table';
+  view: 'summary' | 'table' | 'graph' = 'table';
+  /** Reports with KPI cards get a third "Summary" view for them (and their help note). */
+  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast'];
   private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays'];
-  setView(v: 'table' | 'graph') {
+  setView(v: 'summary' | 'table' | 'graph') {
     if (this.view === v) return;
     this.view = v;
     if (v === 'graph') { setTimeout(() => this.drawCharts(), 50); return; }
+    if (v === 'table') setTimeout(() => this.fitGrid(), 30);
+    this.destroyReportCharts();
+  }
+  private destroyReportCharts() {
     for (const k of Object.keys(this.charts)) {
       if (QbizoReportsComponent.DASH_CHARTS.includes(k)) continue;
       this.charts[k].destroy();
       delete this.charts[k];
     }
   }
+  hasSummary(): boolean { return QbizoReportsComponent.SUMMARY_TABS.includes(this.tab); }
+
+  /** Grid height that fills the window below the grid's top edge, so the page itself does not scroll. */
+  gridHeight = 560;
+  @HostListener('window:resize') fitGrid() {
+    const grid = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('ag-grid-angular'))
+      .find(g => g.offsetParent !== null && !g.closest('.modal'));
+    if (!grid) return;
+    const top = grid.getBoundingClientRect().top + window.scrollY;
+    this.gridHeight = Math.max(360, Math.floor(window.innerHeight - top - 28));
+  }
+
+  /** Info popup: how the numbers on the current report are worked out. */
+  showInfo() { $('#qbInfoModal').modal('show'); }
 
   /** Every calendar day in the range, zeros where the shop had no bills (charts need the gaps). */
   private fillDays(rows: any[]): any[] {

@@ -1,0 +1,93 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Reorder by Supplier</li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the
+    desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel ro-filter">
+      <label>Sales of the last
+        <select class="form-control form-control-sm" [(ngModel)]="days" (change)="load()">
+          <option *ngFor="let d of [14, 30, 60, 90]" [ngValue]="d">{{ d }} days</option></select></label>
+      <label>Running out within
+        <select class="form-control form-control-sm" [(ngModel)]="within" (change)="load()">
+          <option *ngFor="let d of [7, 15, 30]" [ngValue]="d">{{ d }} days</option></select></label>
+      <label>Order for
+        <select class="form-control form-control-sm" [(ngModel)]="cover" (change)="load()">
+          <option *ngFor="let d of [15, 30, 45, 60]" [ngValue]="d">{{ d }} days</option></select></label>
+      <label>Show
+        <select class="form-control form-control-sm" [(ngModel)]="status" (change)="applyFilter()">
+          <option value="All">All</option>
+          <option value="Out of stock">Out of stock</option>
+          <option value="Running out">Running out</option>
+          <option value="Below re-order level" *ngIf="hasStatus('Below re-order level')">Below re-order level</option></select></label>
+      <input type="text" class="form-control form-control-sm ro-search" [(ngModel)]="search" (input)="applyFilter()" placeholder="Search item, code or supplier">
+      <span class="ro-spacer"></span>
+      <button type="button" class="btn btn-light btn-sm" (click)="expandAll(true)"><i class="fa fa-plus-square-o"></i> Open all</button>
+      <button type="button" class="btn btn-light btn-sm" (click)="expandAll(false)"><i class="fa fa-minus-square-o"></i> Close all</button>
+      <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
+        <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="ro-kpis" *ngIf="rows.length">
+      <div class="kpi main"><small>To order</small><b>{{ itemCount }} items</b><span class="sub">from {{ groups.length }} suppliers</span></div>
+      <div class="kpi"><small>Out of stock</small><b class="text-danger">{{ outCount }}</b><span class="sub">{{ itemCount - outCount }} running low</span></div>
+      <div class="kpi"><small>Order value</small><b>{{ money(totalAmount, 0) }}</b><span class="sub">at the cheapest supplier's price</span></div>
+      <div class="kpi" *ngIf="totalSaving > 0"><small>Saving vs last supplier</small><b class="text-success">{{ money(totalSaving, 0) }}</b><span class="sub">by buying where it's cheapest</span></div>
+    </div>
+
+    <div class="text-muted ro-empty" *ngIf="!loading && !error && !groups.length">Nothing to reorder. Every item has enough stock for now.</div>
+
+    <div class="x_panel ro-group" *ngFor="let g of groups">
+      <div class="ro-head" (click)="g.open = !g.open">
+        <i class="fa" [class.fa-chevron-down]="g.open" [class.fa-chevron-right]="!g.open"></i>
+        <h2>{{ g.supplier }}</h2>
+        <span class="ro-meta">{{ g.items.length }} {{ g.items.length === 1 ? 'item' : 'items' }}
+          <span *ngIf="g.outOfStock" class="text-danger"> · {{ g.outOfStock }} out of stock</span> · about <b>{{ money(g.amount, 0) }}</b>
+          <span *ngIf="g.saving > 0" class="text-success"> · saves {{ money(g.saving, 0) }}</span></span>
+        <span class="ro-spacer"></span>
+        <a *ngIf="g.phone" class="btn btn-light btn-sm" [href]="'tel:' + g.phone" (click)="$event.stopPropagation()"><i class="fa fa-phone"></i> {{ g.phone }}</a>
+        <button type="button" class="btn btn-light btn-sm" (click)="copyOrder(g); $event.stopPropagation()"><i class="fa fa-clipboard"></i> Copy order</button>
+        <button *ngIf="g.phone" type="button" class="btn btn-success btn-sm" (click)="whatsapp(g); $event.stopPropagation()"><i class="fa fa-whatsapp"></i> WhatsApp</button>
+      </div>
+      <div class="table-responsive" *ngIf="g.open">
+        <table class="table table-sm table-hover ro-table">
+          <thead><tr><th>Item</th><th>Status</th><th class="text-right">Stock</th><th class="text-right">Sells / day</th><th class="text-right">Lasts</th>
+            <th class="text-right">Order qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th><th>Suppliers</th><th>Last sold</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let i of g.items" (click)="openItem(i)" title="Open in Items & Stock">
+              <td><b>{{ i.item }}</b><div class="small text-muted">{{ i.code }}<span *ngIf="i.category"> · {{ i.category }}</span></div></td>
+              <td><span class="badge" [ngClass]="statusClass(i.status)">{{ i.status }}</span></td>
+              <td class="text-right">{{ num(i.stock) }} {{ i.unit }}</td>
+              <td class="text-right">{{ +i.avg_daily > 0 ? num(i.avg_daily) : 'no sales in ' + days + ' d' }}</td>
+              <td class="text-right">{{ i.days_left != null && +i.stock > 0 ? num(i.days_left) + ' d' : '–' }}</td>
+              <td class="text-right"><b>{{ num(qty(i)) }}</b><div class="small text-muted" *ngIf="i.suggested_qty == null">last bought</div></td>
+              <td class="text-right">{{ money(i.rate) }}<div class="small text-muted">{{ date(i.rate_date) }}</div></td>
+              <td class="text-right"><b>{{ money(qty(i) * i.rate) }}</b></td>
+              <td><ng-container *ngIf="+i.suppliers > 1; else single">
+                  cheapest of {{ i.suppliers }}<div class="small text-success" *ngIf="+i.saving_per_unit > 0">
+                    last from {{ i.last_supplier }} at {{ money(i.last_rate) }} — saves {{ money(i.saving_per_unit) }} each</div></ng-container>
+                <ng-template #single><span class="text-muted">only supplier</span></ng-template></td>
+              <td>{{ date(i.last_sale) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="ro-note" *ngIf="rows.length">Order qty = average daily sales × {{ cover }} days − stock (items with no sales in {{ days }} days: the quantity last bought).
+      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item.</div>
+  </ng-container>
+
+  <div class="ro-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

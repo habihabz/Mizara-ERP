@@ -1,11 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/services/api_service.dart';
-import '../../core/services/storage_service.dart';
-import '../../core/utils/jwt_helper.dart';
+import '../../core/services/session_service.dart';
+import '../../core/utils/format.dart';
+import '../../core/utils/full_site.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/dashboard_provider.dart';
+import '../../providers/sales_provider.dart';
+import '../sales/sales_screen.dart';
+import '../items/items_screen.dart';
+import '../../providers/items_provider.dart';
+import '../online/online_orders_screen.dart';
+import '../../widgets/kpi.dart';
+import '../purchase/purchase_form_screen.dart';
+import '../purchase/purchase_list_screen.dart';
+import '../expenses/expense_list_screen.dart';
+import '../money/cash_bank_screen.dart';
+import '../reorder/supplier_reorder_screen.dart';
+import '../../providers/expense_provider.dart';
 import '../chat/chat_screen.dart';
 import '../menu/menu_screen.dart';
 import '../settings/settings_screen.dart';
@@ -28,6 +43,13 @@ class _DashboardScreenState extends State<DashboardScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkSessionValidity();
+      // a fresh sign-in: never show the previous user's figures
+      context.read<SalesProvider>().clear();
+      context.read<ItemsProvider>().clear();
+      context.read<ExpenseProvider>().clear();
+      context.read<DashboardProvider>()
+        ..clear()
+        ..load();
     });
   }
 
@@ -44,10 +66,15 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  /// On open / resume: renew a remembered session if its token is about to run out.
   Future<void> _checkSessionValidity() async {
-    final token = await StorageService.getToken();
-    if (token == null || token.isEmpty || JwtHelper.isTokenExpired(token)) {
-      ApiService.notifySessionExpired('Your session has timed out. Please sign in again.');
+    try {
+      final token = await SessionService.validToken();
+      if (token == null) {
+        ApiService.notifySessionExpired('Your session has timed out. Please sign in again.');
+      }
+    } on SessionOfflineException {
+      // offline: stay signed in; the next request renews once the server is reachable
     }
   }
 
@@ -55,6 +82,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final List<Widget> pages = [
       _buildDashboardHome(),
+      const SalesScreen(),
+      const ItemsScreen(),
+      const PurchaseListScreen(),
       const MenuScreen(),
     ];
 
@@ -110,6 +140,21 @@ class _DashboardScreenState extends State<DashboardScreen>
               label: 'Dashboard',
             ),
             NavigationDestination(
+              icon: Icon(Icons.point_of_sale_outlined),
+              selectedIcon: Icon(Icons.point_of_sale_rounded, color: AppTheme.primary),
+              label: 'Sales',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.inventory_2_outlined),
+              selectedIcon: Icon(Icons.inventory_2_rounded, color: AppTheme.primary),
+              label: 'Items',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.shopping_bag_outlined),
+              selectedIcon: Icon(Icons.shopping_bag_rounded, color: AppTheme.primary),
+              label: 'Purchase',
+            ),
+            NavigationDestination(
               icon: Icon(Icons.grid_view_outlined),
               selectedIcon: Icon(Icons.grid_view_rounded, color: AppTheme.primary),
               label: 'Menus',
@@ -126,7 +171,10 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     final todayFormatted = DateFormat('EEEE, dd MMMM yyyy').format(DateTime.now());
 
-    return CustomScrollView(
+    return RefreshIndicator(
+      onRefresh: () => context.read<DashboardProvider>().load(),
+      child: CustomScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         // App Bar
         SliverAppBar(
@@ -217,38 +265,134 @@ class _DashboardScreenState extends State<DashboardScreen>
 
               const SizedBox(height: 16),
 
-              // Quick Action Shortcuts
+              // Shop (till) sales from Qbizo: the main figures
+              _buildTillSales(),
+
+              // Everything else is one tap away
               _buildQuickShortcuts(),
 
-              const SizedBox(height: 20),
+              if (context.watch<DashboardProvider>().loadedAt != null) ...[
+                const SizedBox(height: 14),
+                Text(
+                    'Updated ${DateFormat('hh:mm a').format(context.watch<DashboardProvider>().loadedAt!)} · pull down to refresh',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+              ],
 
-              // Placeholder until the shop modules (sales, stock) and their KPIs are built
-              _buildComingSoonCard(),
-
-              const SizedBox(height: 30),
+              const SizedBox(height: 80),
             ]),
           ),
         ),
       ],
+      ),
     );
   }
 
-  Widget _buildComingSoonCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.border),
-      ),
-      child: const Row(
+  // ─── Shop (till) sales, Qbizo ───
+  Widget _buildTillSales() {
+    final dash = context.watch<DashboardProvider>();
+    if (dash.tillNoAccess) return const SizedBox(); // role without Qbizo Reports: section hidden
+    final t = dash.tillToday;
+    final m = dash.tillMonth;
+    void openSales() => setState(() => _currentIndex = 1);
+
+    if (t == null || m == null) {
+      if (dash.tillError == null) return const SizedBox(); // first load still running
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _kpiHeader('SHOP SALES'),
+          Text(dash.tillError!, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        ]),
+      );
+    }
+
+    double net(Map<String, dynamic> x) => Fmt.toDouble(x['sales']) - Fmt.toDouble(x['returns']);
+    final today = net(t);
+    final bills = Fmt.toInt(t['bills']);
+    final y = dash.tillYesterday;
+    final yNet = y == null ? null : net(y);
+    final change = (yNet != null && yNet > 0) ? (today - yNet) * 100 / yNet : null;
+    final lastBill = Fmt.date(t['last_bill']);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.insights_rounded, color: AppTheme.primary, size: 28),
-          SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'Sales, stock and profit KPIs will appear here once the shop modules are added.',
-              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+          _kpiHeader('SHOP SALES'),
+          // today, large
+          InkWell(
+            onTap: openSales,
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF0F766E), Color(0xFF115E59)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const Expanded(
+                      child: Text('Sales today',
+                          style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                    const Text('Details', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                    const Icon(Icons.chevron_right_rounded, color: Colors.white70, size: 18),
+                  ]),
+                  const SizedBox(height: 6),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(Fmt.money(today, compact: true),
+                        style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (change != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+                          child: Text(
+                            '${change >= 0 ? '▲' : '▼'} ${change.abs().toStringAsFixed(change.abs() < 10 ? 1 : 0)}%',
+                            style: TextStyle(
+                                color: change >= 0 ? const Color(0xFF34D399) : const Color(0xFFFCA5A5),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      Text(
+                        [
+                          '$bills bills',
+                          if (bills > 0) 'avg ${Fmt.money(today / bills, compact: true)}',
+                          if (yNet != null) 'yesterday ${Fmt.money(yNet, compact: true)}',
+                        ].join(' · '),
+                        style: const TextStyle(color: Colors.white70, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    [
+                      'Cash ${Fmt.money(t['cash'], compact: true)}',
+                      'UPI / card ${Fmt.money(t['bank'], compact: true)}',
+                      if (lastBill != null) 'last bill ${DateFormat('hh:mm a').format(lastBill)}',
+                    ].join(' · '),
+                    style: const TextStyle(color: Colors.white60, fontSize: 11),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -256,50 +400,95 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
+  void _openOnlineOrders() => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const OnlineOrdersScreen()),
+      );
+
+  Widget _kpiHeader(String text) => KpiHeader(text);
+
+  void _push(Widget page) => Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  /// Home quick-access grid: 3 tiles a row on phones, 4 on wider screens.
   Widget _buildQuickShortcuts() {
+    final tiles = <Widget>[
+      _buildShortcutButton(
+          title: 'Cash & Bank', subtitle: 'Cash box, bank', icon: Icons.account_balance_wallet_rounded,
+          color: const Color(0xFF07533D), onTap: () => _push(const CashBankScreen())),
+      _buildShortcutButton(
+          title: 'Reorder', subtitle: 'By supplier', icon: Icons.local_shipping_rounded,
+          color: AppTheme.warning, onTap: () => _push(const SupplierReorderScreen())),
+      _buildShortcutButton(
+          title: 'Shop Sales', subtitle: 'Reports', icon: Icons.point_of_sale_rounded,
+          color: AppTheme.info, onTap: () => setState(() => _currentIndex = 1)),
+      _buildShortcutButton(
+          title: 'Items & Stock', subtitle: 'Search, scan', icon: Icons.inventory_2_rounded,
+          color: AppTheme.primary, onTap: () => setState(() => _currentIndex = 2)),
+      _buildShortcutButton(
+          title: 'New Purchase', subtitle: 'Money, bills', icon: Icons.add_shopping_cart_rounded,
+          color: AppTheme.accent,
+          onTap: () async {
+            final saved = await Navigator.push<bool>(
+              context,
+              MaterialPageRoute(builder: (_) => const PurchaseFormScreen()),
+            );
+            if (saved == true && mounted) context.read<DashboardProvider>().load();
+          }),
+      _buildShortcutButton(
+          title: 'Purchases', subtitle: 'Money out', icon: Icons.shopping_bag_rounded,
+          color: AppTheme.accent, onTap: () => setState(() => _currentIndex = 3)),
+      _buildShortcutButton(
+          title: 'Add Expense', subtitle: 'Cash or bank', icon: Icons.payments_rounded,
+          color: AppTheme.danger, onTap: _addExpense),
+      _buildShortcutButton(
+          title: 'Expenses', subtitle: 'List', icon: Icons.receipt_long_rounded,
+          color: AppTheme.danger, onTap: _openExpenses),
+      _buildShortcutButton(
+          title: 'Online Orders', subtitle: _onlineSubtitle(), icon: Icons.language_rounded,
+          color: AppTheme.info, onTap: _openOnlineOrders),
+      _buildShortcutButton(
+          title: 'AI Assistant', subtitle: 'Ask', icon: Icons.auto_awesome_rounded,
+          color: const Color(0xFF7C3AED), onTap: () => _push(const ChatScreen())),
+      _buildShortcutButton(
+          title: 'All Menus', subtitle: 'ERP modules', icon: Icons.grid_view_rounded,
+          color: AppTheme.textSecondary, onTap: () => setState(() => _currentIndex = 4)),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'QUICK WORKFLOWS',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1,
-            color: AppTheme.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _buildShortcutButton(
-                title: 'AI Assistant',
-                subtitle: 'Ask about your shop',
-                icon: Icons.auto_awesome_rounded,
-                color: const Color(0xFF7C3AED),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ChatScreen()),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildShortcutButton(
-                title: 'All Modules',
-                subtitle: 'ERP menus',
-                icon: Icons.grid_view_rounded,
-                color: AppTheme.primary,
-                onTap: () => setState(() => _currentIndex = 1),
-              ),
-            ),
-          ],
-        ),
+        const KpiHeader('QUICK ACCESS'),
+        LayoutBuilder(builder: (ctx, c) {
+          final cols = c.maxWidth >= 520 ? 4 : 3;
+          const gap = 10.0;
+          final w = (c.maxWidth - gap * (cols - 1)) / cols;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [for (final t in tiles) SizedBox(width: w, child: t)],
+          );
+        }),
       ],
     );
+  }
+
+  Future<void> _addExpense() async {
+    final saved = await ExpenseListScreen.add(context);
+    if (saved && mounted) context.read<DashboardProvider>().load();
+  }
+
+  Future<void> _openExpenses() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const ExpenseListScreen()),
+    );
+    if (changed == true && mounted) context.read<DashboardProvider>().load();
+  }
+
+  /// "3 new" when online orders wait to be confirmed.
+  String _onlineSubtitle() {
+    final d = context.watch<DashboardProvider>().data;
+    final n = d == null ? 0 : Fmt.toInt(d['md_new_orders']);
+    return n > 0 ? '$n new to confirm' : 'Website orders';
   }
 
   Widget _buildShortcutButton({
@@ -439,6 +628,65 @@ class _DashboardScreenState extends State<DashboardScreen>
                   },
                 ),
                 ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF07533D)),
+                  title: const Text('Cash & Bank'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _push(const CashBankScreen());
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.local_shipping_rounded, color: AppTheme.warning),
+                  title: const Text('Reorder by Supplier'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _push(const SupplierReorderScreen());
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.point_of_sale_rounded, color: AppTheme.info),
+                  title: const Text('Shop Sales'),
+                  selected: _currentIndex == 1,
+                  onTap: () {
+                    Navigator.pop(context);
+                    setState(() => _currentIndex = 1);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.inventory_2_rounded, color: AppTheme.warning),
+                  title: const Text('Items & Stock'),
+                  selected: _currentIndex == 2,
+                  onTap: () {
+                    Navigator.pop(context);
+                    setState(() => _currentIndex = 2);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.language_rounded, color: AppTheme.info),
+                  title: const Text('Online Orders'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openOnlineOrders();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.shopping_bag_rounded, color: AppTheme.accent),
+                  title: const Text('Purchase Entry'),
+                  selected: _currentIndex == 3,
+                  onTap: () {
+                    Navigator.pop(context);
+                    setState(() => _currentIndex = 3);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.payments_rounded, color: AppTheme.danger),
+                  title: const Text('Expenses'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openExpenses();
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.auto_awesome_rounded, color: Color(0xFF7C3AED)),
                   title: const Text('AI Assistant'),
                   onTap: () {
@@ -452,12 +700,21 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ListTile(
                   leading: const Icon(Icons.grid_view_rounded, color: AppTheme.primary),
                   title: const Text('All ERP Modules & Menus'),
-                  selected: _currentIndex == 1,
+                  selected: _currentIndex == 4,
                   onTap: () {
                     Navigator.pop(context);
-                    setState(() => _currentIndex = 1);
+                    setState(() => _currentIndex = 4);
                   },
                 ),
+                if (kIsWeb)
+                  ListTile(
+                    leading: const Icon(Icons.desktop_windows_outlined, color: AppTheme.textSecondary),
+                    title: const Text('Full ERP (desktop view)'),
+                    onTap: () {
+                      Navigator.pop(context);
+                      FullSite.open();
+                    },
+                  ),
                 const Divider(color: AppTheme.border),
                 ListTile(
                   leading: const Icon(Icons.settings_outlined),

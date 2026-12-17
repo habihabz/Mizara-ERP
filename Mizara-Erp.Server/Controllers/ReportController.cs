@@ -53,5 +53,22 @@ namespace Mizara_Erp.Server.Controllers
                 return BadRequest(new { message = ex.Message });
             }
         }
+
+        // Staff mobile app home screen (rp_shop: 0 = all shops)
+        [HttpPost("getMobileDashboard")]
+        [Authorize]
+        public ActionResult getMobileDashboard([FromBody] ReportParms reportParms)
+        {
+            try
+            {
+                DataTable datatable = ireport.getMobileDashboard(reportParms);
+                return Ok(new DataTableConvert().ConvertDataTableToList(datatable));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error in getMobileDashboard");
+                return BadRequest(new { message = ex.Message });
+            }
+        }
     }
 }

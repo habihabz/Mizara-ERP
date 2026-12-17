@@ -77,3 +77,12 @@
 .qb-view-tabs button .fa { margin-right: 5px; }
 .qb-view-extra { display: flex; align-items: center; gap: 6px; }
 .qb-view-label { font-size: 12px; color: #777; }
+
+/* refresh + connection in the breadcrumb bar */
+.qb-bc { align-items: center; }
+.qb-bc-tools { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.qb-bc-tools .qb-last { width: auto; font-size: 11px; color: #888; }
+.qb-info-btn { border: 1px solid #d8d2c4; border-radius: 16px; color: #07533D; font-weight: 600; }
+.qb-info h6 { color: #07533D; font-weight: 700; margin-top: 10px; }
+.qb-info ul { padding-left: 18px; margin-bottom: 6px; }
+.qb-info li { margin-bottom: 6px; line-height: 1.5; }

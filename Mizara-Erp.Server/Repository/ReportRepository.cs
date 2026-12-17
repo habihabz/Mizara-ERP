@@ -52,5 +52,22 @@ namespace Mizara_Erp.Server.Repository
             }
             return dataTable;
         }
+
+        // Mobile ERP dashboard: rp_shop (0 = all) -> one row of today's / this month's KPIs
+        public DataTable getMobileDashboard(ReportParms reportParms)
+        {
+            var dataTable = new DataTable();
+            using (var connection = db.Database.GetDbConnection())
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = "getMobileDashboard";
+                command.CommandType = CommandType.StoredProcedure;
+                command.Parameters.Add(new SqlParameter("@shop", reportParms.rp_shop ?? 0));
+                using var reader = command.ExecuteReader();
+                dataTable.Load(reader);
+            }
+            return dataTable;
+        }
     }
 }

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:provider/provider.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/full_site.dart';
 import '../../providers/auth_provider.dart';
 import '../dashboard/dashboard_screen.dart';
 
@@ -49,6 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final success = await auth.login(
       _usernameController.text,
       _passwordController.text,
+      remember: _rememberMe,
     );
 
     if (!mounted) return;
@@ -107,7 +110,7 @@ class _LoginScreenState extends State<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Default is Azure Cloud Production. Only change if connecting to a local test server:',
+                  'Default is the production server (erp.mizarafancy.com). Only change if connecting to a local test server:',
                   style: TextStyle(color: AppTheme.textSecondary, fontSize: 13),
                 ),
                 const SizedBox(height: 14),
@@ -120,7 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     prefixIcon: const Icon(Icons.link, size: 20),
                     suffixIcon: isProd
                         ? const Tooltip(
-                            message: 'Production Azure Server Active',
+                            message: 'Production server active',
                             child: Icon(Icons.verified, color: AppTheme.success, size: 18),
                           )
                         : const Tooltip(
@@ -137,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   runSpacing: 6,
                   children: [
                     ChoiceChip(
-                      label: const Text('Azure Cloud (Default)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                      label: const Text('Production (Default)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       avatar: Icon(Icons.cloud_done, size: 14, color: isProd ? Colors.white : AppTheme.primary),
                       selected: isProd,
                       selectedColor: AppTheme.primary,
@@ -265,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       child: Image.asset(
-                        'assets/images/mizara-logo.png',
+                        'assets/images/mizara-icon.png',
                         width: 70,
                         height: 70,
                         fit: BoxFit.contain,
@@ -278,7 +281,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     const Text(
-                      'Welcome to T-COMP',
+                      'Welcome to Mizara',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 22,
@@ -447,6 +450,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
 
+                        if (kIsWeb) ...[
+                          const SizedBox(height: 8),
+                          Center(
+                            child: TextButton.icon(
+                              onPressed: FullSite.open,
+                              icon: const Icon(Icons.desktop_windows_outlined, size: 16),
+                              label: const Text('Open full ERP (desktop view)', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                        ],
+
                         const Spacer(),
 
                         // Server Host badge
@@ -480,7 +494,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     constraints: const BoxConstraints(maxWidth: 260),
                                     child: Text(
                                       auth.isProduction
-                                          ? 'Azure Cloud (Production)'
+                                          ? 'Production server'
                                           : 'Test: ${auth.serverUrl}',
                                       style: TextStyle(
                                         fontSize: 10,

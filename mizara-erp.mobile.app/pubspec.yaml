@@ -38,6 +38,11 @@ dependencies:
   shared_preferences: ^2.5.6
   intl: ^0.20.3
   provider: ^6.1.5+1
+  image_picker: ^1.2.4
+  flutter_secure_storage: ^11.2.0
+  url_launcher: ^6.3.3
+  mobile_scanner: ^7.5.1
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:
@@ -49,6 +54,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: 0.14.4
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -89,3 +95,28 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# App icon (new Mizara "M"). Regenerate after changing assets/images/app_icon.png:
+#   dart run flutter_launcher_icons
+flutter_launcher_icons:
+  image_path: "assets/images/app_icon.png"
+  android: true
+  min_sdk_android: 23
+  adaptive_icon_background: "#FBF8F1"
+  adaptive_icon_foreground: "assets/images/app_icon.png"
+  adaptive_icon_foreground_inset: 12
+  ios: true
+  remove_alpha_ios: true
+  background_color_ios: "#FBF8F1"
+  web:
+    generate: true
+    image_path: "assets/images/app_icon.png"
+    background_color: "#FBF8F1"
+    theme_color: "#07533D"
+  windows:
+    generate: true
+    image_path: "assets/images/app_icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/images/app_icon.png"

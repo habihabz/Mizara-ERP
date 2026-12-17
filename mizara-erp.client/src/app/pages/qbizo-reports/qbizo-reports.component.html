@@ -1,9 +1,21 @@
 <div class="right_col" role="main" style="min-height: 99vh;">
   <nav aria-label="breadcrumb">
-    <ol class="breadcrumb">
+    <ol class="breadcrumb qb-bc">
       <li class="breadcrumb-item"><a>Home</a></li>
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">{{ pageTitle }}</li>
+      <!-- connection + refresh live in the breadcrumb bar so the page below is all report -->
+      <li class="qb-bc-tools" *ngIf="qbizo.available && qb.configured">
+        <span class="qb-last" *ngIf="lastBill" title="Last bill in Qbizo">Last bill {{ lastBill }}</span>
+        <span class="qb-conn" [title]="'Connected to ' + qb.database + ' on ' + qb.server + (qbizo.source === 'server' ? ' via the server' : ' from this PC')">
+          <i class="fa fa-circle" [class.off]="errorCode === 'OFFLINE'"></i> {{ qb.database }} · {{ qb.server }}
+          <i class="fa" [class.fa-cloud]="qbizo.source === 'server'" [class.fa-desktop]="qbizo.source === 'desktop'"></i>
+          <a href="javascript:;" *ngIf="qbizo.canEditSettings" (click)="qbizo.openSettings()" title="Connection settings"><i class="fa fa-cog"></i></a>
+        </span>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh
+        </button>
+      </li>
     </ol>
   </nav>
 
@@ -22,24 +34,15 @@
   </div>
 
   <ng-container *ngIf="qbizo.available && qb.configured">
-    <!-- filter bar -->
-    <div class="x_panel qb-filter">
-      <div class="qb-presets" *ngIf="single !== 'forecast'">
+    <!-- date filter (not on the forecast page, which has its own averaging period) -->
+    <div class="x_panel qb-filter" *ngIf="single !== 'forecast'">
+      <div class="qb-presets">
         <button type="button" *ngFor="let p of presets" [class.on]="preset === p.key" (click)="applyPreset(p.key)">{{ p.label }}</button>
       </div>
       <div class="qb-range">
-        <label *ngIf="single !== 'forecast'">From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="preset = 'custom'"></label>
-        <label *ngIf="single !== 'forecast'">To <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="preset = 'custom'"></label>
-        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
-          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Show
-        </button>
-        <span class="qb-conn" [title]="'Connected to ' + qb.database + ' on ' + qb.server + (qbizo.source === 'server' ? ' via the server' : ' from this PC')">
-          <i class="fa fa-circle" [class.off]="errorCode === 'OFFLINE'"></i> {{ qb.database }} · {{ qb.server }}
-          <i class="fa" [class.fa-cloud]="qbizo.source === 'server'" [class.fa-desktop]="qbizo.source === 'desktop'"></i>
-          <a href="javascript:;" *ngIf="qbizo.canEditSettings" (click)="qbizo.openSettings()" title="Connection settings"><i class="fa fa-cog"></i></a>
-        </span>
+        <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="preset = 'custom'; load()"></label>
+        <label>To <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="preset = 'custom'; load()"></label>
       </div>
-      <div class="qb-last" *ngIf="lastBill">Last bill in Qbizo: {{ lastBill }}</div>
     </div>
 
     <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
@@ -155,15 +158,19 @@
       </div>
     </ng-container>
 
-    <!-- Table / Graph switch shared by every report: filters stay above it, so both views show the same data.
-         Anything in #viewExtra (e.g. months, top-N) sits on the right of the switch. -->
-    <ng-template #viewBar let-extra="extra">
+    <!-- Summary / Table / Graph switch shared by every report: filters stay above it, so all views show the same data.
+         `extra` (e.g. months, top-N) sits on the right, next to the Info button (how the numbers are worked out). -->
+    <ng-template #viewBar let-extra="extra" let-summary="summary">
       <div class="qb-view">
         <div class="qb-view-tabs">
+          <button type="button" *ngIf="summary" [class.on]="view === 'summary'" (click)="setView('summary')"><i class="fa fa-th-large"></i> Summary</button>
           <button type="button" [class.on]="view === 'table'" (click)="setView('table')"><i class="fa fa-table"></i> Table</button>
           <button type="button" [class.on]="view === 'graph'" (click)="setView('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
         </div>
-        <div class="qb-view-extra" *ngIf="extra"><ng-container *ngTemplateOutlet="extra"></ng-container></div>
+        <div class="qb-view-extra">
+          <ng-container *ngIf="extra"><ng-container *ngTemplateOutlet="extra"></ng-container></ng-container>
+          <button type="button" class="btn btn-light btn-sm qb-info-btn" (click)="showInfo()" title="How these numbers are worked out"><i class="fa fa-info-circle"></i> Info</button>
+        </div>
       </div>
     </ng-template>
 
@@ -189,7 +196,7 @@
       <div class="x_panel" [hidden]="view !== 'table'">
         <div class="qb-ph"><h2>Day by day <small>click a day to see its bills</small></h2>
           <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(dailyGrid, 'qbizo-daily-sales')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
-        <ag-grid-angular #dailyGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 560px;"
+        <ag-grid-angular #dailyGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
           [rowData]="daily" [columnDefs]="dailyCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="dailyTotal"
           [getRowStyle]="totalRowStyle" (rowClicked)="onDailyRow($event)" [rowClass]="'qb-click'"></ag-grid-angular>
       </div>
@@ -267,19 +274,6 @@
 
     <!-- ═════════════ MARGINS & STOCK ═════════════ -->
     <ng-container *ngIf="tab === 'margins'">
-      <div class="qb-kpis">
-        <div class="kpi main"><small>Items shown</small><b>{{ mk.items | number }}</b>
-          <span class="chg">{{ margins.length | number }} active items in Qbizo</span></div>
-        <div class="kpi"><small>Stock at cost</small><b>{{ money(mk.stockCost) }}</b><span class="sub">purchase price × stock in hand</span></div>
-        <div class="kpi gold"><small>Stock at selling price</small><b>{{ money(mk.stockValue) }}</b>
-          <span class="sub">GP on stock {{ pct(mk.stockGp) }} · {{ money(mk.stockValue - mk.stockCost) }}</span></div>
-        <div class="kpi"><small>Low margin (GP under {{ lowGp }}%)</small><b [style.color]="mk.low ? '#c27c0e' : null">{{ mk.low | number }}</b>
-          <span class="sub"><a href="javascript:;" (click)="marginFilter = 'low'; applyMarginFilter()">show them →</a></span></div>
-        <div class="kpi"><small>At or below cost</small><b [style.color]="mk.loss ? '#d9534f' : null">{{ mk.loss | number }}</b>
-          <span class="sub">{{ mk.nocost | number }} with no purchase price</span></div>
-        <div class="kpi"><small>Sold in these dates</small><b>{{ money(mk.soldSales) }}</b>
-          <span class="sub">real GP {{ pctOf(mk.soldProfit, mk.soldSales) || '—' }} after discounts</span></div>
-      </div>
 
       <div class="x_panel qb-mfilter">
         <div class="form-row">
@@ -313,14 +307,24 @@
             <input type="text" class="form-control form-control-sm" [(ngModel)]="marginSearch" (input)="applyMarginFilter()" placeholder="e.g. lipstick">
           </div>
         </div>
-        <p class="qb-note">
-          <b>GP %</b> = (selling − purchase) ÷ selling price, from the Qbizo price list.
-          <b>Actual GP %</b> = what really sold in the dates above, after bill discounts.
-          Sorted lowest GP first. <span class="g-red">Red</span> under 10% or below cost, <span class="g-amber">amber</span> under {{ lowGp }}%.
-        </p>
       </div>
 
-      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>Items shown</small><b>{{ mk.items | number }}</b>
+            <span class="chg">{{ margins.length | number }} active items in Qbizo</span></div>
+          <div class="kpi"><small>Stock at cost</small><b>{{ money(mk.stockCost) }}</b><span class="sub">purchase price × stock in hand</span></div>
+          <div class="kpi gold"><small>Stock at selling price</small><b>{{ money(mk.stockValue) }}</b>
+            <span class="sub">GP on stock {{ pct(mk.stockGp) }} · {{ money(mk.stockValue - mk.stockCost) }}</span></div>
+          <div class="kpi"><small>Low margin (GP under {{ lowGp }}%)</small><b [style.color]="mk.low ? '#c27c0e' : null">{{ mk.low | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="marginFilter = 'low'; applyMarginFilter(); setView('table')">show them →</a></span></div>
+          <div class="kpi"><small>At or below cost</small><b [style.color]="mk.loss ? '#d9534f' : null">{{ mk.loss | number }}</b>
+            <span class="sub">{{ mk.nocost | number }} with no purchase price</span></div>
+          <div class="kpi"><small>Sold in these dates</small><b>{{ money(mk.soldSales) }}</b>
+            <span class="sub">real GP {{ pctOf(mk.soldProfit, mk.soldSales) || '—' }} after discounts</span></div>
+        </div>
+      </div>
       <div class="row" *ngIf="view === 'graph'">
         <div class="col-lg-6">
           <div class="x_panel">
@@ -344,7 +348,7 @@
             <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(marginGrid, 'qbizo-margins')"><i class="fa fa-file-excel-o"></i> Excel</button>
           </div>
         </div>
-        <ag-grid-angular #marginGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+        <ag-grid-angular #marginGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
           [rowData]="marginView" [columnDefs]="marginCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="marginTotal"
           [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
       </div>
@@ -352,16 +356,6 @@
 
     <!-- ═════════════ STOCK AGEING ═════════════ -->
     <ng-container *ngIf="tab === 'ageing'">
-      <div class="qb-kpis">
-        <div class="kpi main"><small>Stock at cost (as on today)</small><b>{{ money(ak.stockCost) }}</b>
-          <span class="chg">{{ ak.items | number }} items in stock · avg age {{ ak.avgAge | number:'1.0-0' }} days</span></div>
-        <div class="kpi" *ngFor="let b of ageBands"><small>{{ b.label }}</small><b [style.color]="b.color">{{ money(ageValue(b.key)) }}</b>
-          <span class="sub">{{ pctOf(ageValue(b.key), ak.stockCost) || '0%' }} of stock value</span></div>
-        <div class="kpi"><small>No sale for 30+ days</small><b style="color:#d9534f">{{ money(ak.deadCost) }}</b>
-          <span class="sub">{{ ak.deadItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'nosale30'; applyAgeFilter()">show them →</a></span></div>
-        <div class="kpi"><small>Never sold</small><b style="color:#d9534f">{{ money(ak.neverCost) }}</b>
-          <span class="sub">{{ ak.neverItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'never'; applyAgeFilter()">show them →</a></span></div>
-      </div>
 
       <div class="x_panel qb-mfilter">
         <div class="form-row">
@@ -389,14 +383,21 @@
             <input type="text" class="form-control form-control-sm" [(ngModel)]="ageSearch" (input)="applyAgeFilter()" placeholder="e.g. hair clip">
           </div>
         </div>
-        <p class="qb-note">
-          Ageing is <b>FIFO</b>: the stock you have now is taken as the most recent purchases, so each piece gets the age of
-          the purchase it came from. Stock without a purchase bill (opening stock) is aged from the day the item was created.
-          The date filter above does not apply here — this is stock <b>as on today</b>.
-        </p>
       </div>
 
-      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>Stock at cost (as on today)</small><b>{{ money(ak.stockCost) }}</b>
+            <span class="chg">{{ ak.items | number }} items in stock · avg age {{ ak.avgAge | number:'1.0-0' }} days</span></div>
+          <div class="kpi" *ngFor="let b of ageBands"><small>{{ b.label }}</small><b [style.color]="b.color">{{ money(ageValue(b.key)) }}</b>
+            <span class="sub">{{ pctOf(ageValue(b.key), ak.stockCost) || '0%' }} of stock value</span></div>
+          <div class="kpi"><small>No sale for 30+ days</small><b style="color:#d9534f">{{ money(ak.deadCost) }}</b>
+            <span class="sub">{{ ak.deadItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'nosale30'; applyAgeFilter(); setView('table')">show them →</a></span></div>
+          <div class="kpi"><small>Never sold</small><b style="color:#d9534f">{{ money(ak.neverCost) }}</b>
+            <span class="sub">{{ ak.neverItems | number }} items · <a href="javascript:;" (click)="ageFilter = 'never'; applyAgeFilter(); setView('table')">show them →</a></span></div>
+        </div>
+      </div>
       <div class="row" *ngIf="view === 'graph'">
         <div class="col-lg-5">
           <div class="x_panel">
@@ -417,7 +418,7 @@
         <div class="qb-ph"><h2>Item-wise stock ageing <small>{{ ak.items | number }} items · oldest first</small></h2>
           <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(ageGrid, 'qbizo-stock-ageing')"><i class="fa fa-file-excel-o"></i> Excel</button>
         </div>
-        <ag-grid-angular #ageGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+        <ag-grid-angular #ageGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
           [rowData]="ageView" [columnDefs]="ageCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="ageTotal"
           [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
       </div>
@@ -425,38 +426,24 @@
 
     <!-- ═════════════ PURCHASE FORECAST ═════════════ -->
     <ng-container *ngIf="tab === 'forecast'">
-      <div class="qb-kpis">
-        <div class="kpi main"><small>To buy for {{ fcCover }} days</small><b>{{ money(fk.buyCost) }}</b>
-          <span class="chg">{{ fk.buyItems | number }} items · {{ fk.buyQty | number }} pieces at purchase price</span></div>
-        <div class="kpi"><small>Out of stock, still selling</small><b style="color:#d9534f">{{ fk.out | number }}</b>
-          <span class="sub"><a href="javascript:;" (click)="showFc('out')">show them →</a></span></div>
-        <div class="kpi"><small>Runs out within {{ fcLead }} days</small><b style="color:#e8806b">{{ fk.now | number }}</b>
-          <span class="sub"><a href="javascript:;" (click)="showFc('now')">show them →</a></span></div>
-        <div class="kpi"><small>Runs out within {{ fcCover }} days</small><b [style.color]="'#A9844A'">{{ fk.low | number }}</b>
-          <span class="sub"><a href="javascript:;" (click)="showFc('low')">show them →</a></span></div>
-        <div class="kpi"><small>Overstock (over {{ fcCover * 3 }} days)</small><b style="color:#669999">{{ fk.over | number }}</b>
-          <span class="sub"><a href="javascript:;" (click)="showFc('over')">show them →</a></span></div>
-        <div class="kpi"><small>Items selling</small><b>{{ fk.selling | number }}</b>
-          <span class="sub">sold in the last {{ fcDays }} days</span></div>
-      </div>
 
       <div class="x_panel qb-mfilter">
         <div class="form-row">
-          <div class="form-group col-md-2 col-sm-4">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
             <label>Average sales over</label>
             <select class="form-control form-control-sm" [(ngModel)]="fcDays" (ngModelChange)="loadTab()">
               <option *ngFor="let d of [7, 15, 30, 60, 90]" [ngValue]="d">Last {{ d }} days</option>
             </select>
           </div>
-          <div class="form-group col-md-2 col-sm-4">
-            <label>Buy enough for (days)</label>
+          <div class="form-group col-lg-1 col-md-4 col-sm-6">
+            <label title="Suggested quantity covers this many days of sales">Buy for (days)</label>
             <input type="number" min="1" max="365" class="form-control form-control-sm" [(ngModel)]="fcCover" (change)="applyForecast()">
           </div>
-          <div class="form-group col-md-2 col-sm-4">
-            <label>Reorder now within (days)</label>
+          <div class="form-group col-lg-1 col-md-4 col-sm-6">
+            <label title="Reorder now when stock runs out within this many days">Reorder within</label>
             <input type="number" min="0" max="90" class="form-control form-control-sm" [(ngModel)]="fcLead" (change)="applyForecast()">
           </div>
-          <div class="form-group col-md-2 col-sm-4">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
             <label>Show</label>
             <select class="form-control form-control-sm" [(ngModel)]="fcFilter" (change)="applyForecast()">
               <option value="buy">Items to buy</option>
@@ -469,33 +456,44 @@
               <option value="all">All items</option>
             </select>
           </div>
-          <div class="form-group col-md-2 col-sm-4">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
             <label>Supplier</label>
             <select class="form-control form-control-sm" [(ngModel)]="fcSupplier" (change)="applyForecast()">
               <option value="">All suppliers</option>
               <option *ngFor="let s of fcSuppliers" [value]="s">{{ s }}</option>
             </select>
           </div>
-          <div class="form-group col-md-2 col-sm-4">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
             <label>Category</label>
             <select class="form-control form-control-sm" [(ngModel)]="fcCat" (change)="applyForecast()">
               <option value="">All categories</option>
               <option *ngFor="let c of fcCats" [value]="c">{{ c }}</option>
             </select>
           </div>
-          <div class="form-group col-sm-12">
-            <label>Search item, code, group or supplier</label>
-            <input type="text" class="form-control form-control-sm" [(ngModel)]="fcSearch" (input)="applyForecast()" placeholder="e.g. lipstick">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
+            <label>Search</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="fcSearch" (input)="applyForecast()" placeholder="item, code, group, supplier">
           </div>
         </div>
-        <p class="qb-note">
-          <b>Avg / day</b> = pieces sold (less returns) ÷ days in the period (from the first sale if the item is newer).
-          <b>Days left</b> = stock in hand ÷ avg / day. <b>Suggested qty</b> = avg / day × the days to buy for − stock in hand.
-          Supplier and price are from the last purchase bill. The cards and charts follow the supplier, category and search filters.
-        </p>
       </div>
 
-      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null }"></ng-container>
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>To buy for {{ fcCover }} days</small><b>{{ money(fk.buyCost) }}</b>
+            <span class="chg">{{ fk.buyItems | number }} items · {{ fk.buyQty | number }} pieces at purchase price</span></div>
+          <div class="kpi"><small>Out of stock, still selling</small><b style="color:#d9534f">{{ fk.out | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="showFc('out')">show them →</a></span></div>
+          <div class="kpi"><small>Runs out within {{ fcLead }} days</small><b style="color:#e8806b">{{ fk.now | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="showFc('now')">show them →</a></span></div>
+          <div class="kpi"><small>Runs out within {{ fcCover }} days</small><b [style.color]="'#A9844A'">{{ fk.low | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="showFc('low')">show them →</a></span></div>
+          <div class="kpi"><small>Overstock (over {{ fcCover * 3 }} days)</small><b style="color:#669999">{{ fk.over | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="showFc('over')">show them →</a></span></div>
+          <div class="kpi"><small>Items selling</small><b>{{ fk.selling | number }}</b>
+            <span class="sub">sold in the last {{ fcDays }} days</span></div>
+        </div>
+      </div>
       <div class="row" *ngIf="view === 'graph'">
         <div class="col-lg-5">
           <div class="x_panel">
@@ -516,7 +514,7 @@
         <div class="qb-ph"><h2>Purchase forecast <small>{{ fcView.length | number }} items · runs out soonest first</small></h2>
           <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(fcGrid, 'qbizo-purchase-forecast')"><i class="fa fa-file-excel-o"></i> Excel</button>
         </div>
-        <ag-grid-angular #fcGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 620px;"
+        <ag-grid-angular #fcGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
           [rowData]="fcView" [columnDefs]="fcCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="fcTotal"
           [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
       </div>
@@ -564,6 +562,76 @@
               </tr>
             </tbody>
           </table>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Info: how the numbers on the current report are worked out (kept off the page so the report has the space) -->
+<div class="modal fade" id="qbInfoModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fa fa-info-circle"></i> {{ single ? pageTitle : 'Qbizo reports' }} — how it works</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+      </div>
+      <div class="modal-body qb-info">
+        <ul>
+          <li>Data is read live from the shop billing software <b>Qbizo</b> ({{ qb.database }}), read-only. Only active, not-deleted bills count.
+            Results are kept for 2 minutes; <b>Refresh</b> (top right) reads Qbizo again.</li>
+          <li>The filters above the <b>Summary / Table / Graph</b> switch apply to all three views. Click a bar in a graph to list those items in the table.</li>
+        </ul>
+
+        <ng-container *ngIf="tab === 'dashboard' || tab === 'daily' || tab === 'monthly' || tab === 'items'">
+          <h6>Sales figures</h6>
+          <ul>
+            <li><b>Net sales</b> = bill totals after discounts, less sales returns.</li>
+            <li><b>Profit</b> = net sales − purchase cost of the pieces sold. <b>Margin %</b> = profit ÷ net sales × 100.</li>
+            <li><b>Avg bill</b> = net sales ÷ number of bills. Cash vs bank / UPI comes from how each bill was paid.</li>
+            <li>Days with no bills show as zero. Click a day to see its bills, and a bill to see its items.</li>
+            <li>Monthly <b>growth %</b> = (this month − last month) ÷ last month × 100.</li>
+          </ul>
+        </ng-container>
+
+        <ng-container *ngIf="tab === 'margins'">
+          <h6>Item margins &amp; stock</h6>
+          <ul>
+            <li><b>Profit / piece</b> = selling price − purchase price, from the Qbizo price list (base unit, latest batch).</li>
+            <li><b>GP %</b> = (selling − purchase) ÷ selling × 100. <b>Mark-up %</b> = (selling − purchase) ÷ purchase × 100.</li>
+            <li><b>Stock at cost</b> = stock in hand × purchase price. <b>Stock at selling price</b> = stock × selling price.
+              <b>GP on stock</b> = (at selling − at cost) ÷ at selling × 100.</li>
+            <li><b>Actual GP %</b> = what really sold in the chosen dates, after bill discounts: profit ÷ sales × 100.</li>
+            <li>Sorted lowest GP first. <span class="g-red">Red</span> = under 10% or below cost, <span class="g-amber">amber</span> = under {{ lowGp }}% (the "low margin" line you choose).</li>
+          </ul>
+        </ng-container>
+
+        <ng-container *ngIf="tab === 'ageing'">
+          <h6>Stock ageing</h6>
+          <ul>
+            <li>Ageing is <b>FIFO</b>: the stock you have now is taken as the most recent purchases, so each piece gets the age of the purchase it came from.</li>
+            <li>Stock without a purchase bill (opening stock) is aged from the day the item was created.</li>
+            <li><b>Avg age</b> = the stock-weighted average age of the pieces in hand. Bands: 0–30, 31–60, 61–90, 91–180 and over 180 days.</li>
+            <li><b>Days no sale</b> = days since the last sale (or since it came in, if never sold).</li>
+            <li><b>Stock lasts</b> = stock ÷ (pieces sold in the last 30 days ÷ 30).</li>
+            <li>The date filter does not apply: this is stock <b>as on today</b>.</li>
+          </ul>
+        </ng-container>
+
+        <ng-container *ngIf="tab === 'forecast'">
+          <h6>Purchase forecast</h6>
+          <ul>
+            <li><b>Sold</b> = pieces sold − pieces returned in the averaging period (last {{ fcDays }} days).</li>
+            <li><b>Avg / day</b> = sold ÷ days in the period. For an item whose first sale is newer, the period starts at that first sale.</li>
+            <li><b>Days left</b> = stock in hand ÷ avg / day (0 when out of stock). <b>Runs out</b> = today + days left.</li>
+            <li><b>Suggested qty</b> = avg / day × {{ fcCover }} days (Buy for) − stock in hand, rounded up; never below 0.
+              <b>Buy cost</b> = suggested qty × purchase price.</li>
+            <li><b>Status</b>: <i>Out of stock</i> = no stock but selling · <i>Reorder now</i> = runs out within {{ fcLead }} days ·
+              <i>Low</i> = within {{ fcCover }} days · <i>Overstock</i> = lasts more than {{ fcCover * 3 }} days · <i>OK</i> = in between ·
+              <i>No sales</i> = nothing sold in the period.</li>
+            <li>Supplier, last purchase date / quantity and purchase price come from the last purchase bill.
+              The summary cards and graphs follow the supplier, category and search filters.</li>
+          </ul>
         </ng-container>
       </div>
     </div>

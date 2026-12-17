@@ -2,45 +2,48 @@
 <html>
 <head>
   <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
+    Served from /m/ on the ERP server (flutter build web --base-href /m/, see deploy/publish-mobile-web.ps1).
+    $FLUTTER_BASE_HREF is replaced by the `--base-href` value.
   -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Mizara ERP for staff: dashboard, sales, purchase entry.">
 
-  <!-- iOS meta tags & icons -->
+  <!-- iOS / Android "Add to Home Screen" -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="erp_mobile_app">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mizara ERP">
+  <meta name="theme-color" content="#FFFFFF">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>erp_mobile_app</title>
+  <title>Mizara ERP</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    /* shown until Flutter draws its first frame (the first visit downloads a few MB) */
+    html, body { margin: 0; height: 100%; background: #F8FAFC; }
+    #mz-loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                  gap: 18px; font: 500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #64748B; }
+    #mz-loading img { width: 88px; height: 88px; border-radius: 20px; box-shadow: 0 8px 24px rgba(15, 23, 42, .12); }
+    #mz-loading i { width: 26px; height: 26px; border: 3px solid #E2E8F0; border-top-color: #0F766E; border-radius: 50%;
+                    animation: mz-spin .8s linear infinite; }
+    @keyframes mz-spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <div id="mz-loading"><img src="apple-touch-icon.png" alt="Mizara"><i></i><span>Loading Mizara ERP…</span></div>
+  <script>
+    // remove the loading screen once Flutter has drawn
+    window.addEventListener("flutter-first-frame", function () {
+      var el = document.getElementById("mz-loading");
+      if (el) el.remove();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

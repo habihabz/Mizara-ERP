@@ -10,5 +10,11 @@ namespace Mizara_Erp.Server.Models
 
         [Display(Name = "Password")]
         public string? password { get; set; } = string.Empty;
+
+        // Staff apps: true = also return a refresh token ("remember me", see create_refresh_tokens.sql)
+        public bool remember { get; set; }
+
+        // Optional device label stored with the session (e.g. "Android", "Windows")
+        public string? device { get; set; }
     }
 }

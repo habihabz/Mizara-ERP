@@ -18,6 +18,9 @@ namespace Mizara_Erp.Server.Models
         [Display(Name = "Token")]
         public string? token { get; set; } = string.Empty;
 
+        // Only when "remember me" was asked for: swap it at api/Login/refreshToken for a new token pair
+        public string? refreshToken { get; set; }
+
         [Display(Name = "user")]
         public User? user { get; set; } = new User();
 

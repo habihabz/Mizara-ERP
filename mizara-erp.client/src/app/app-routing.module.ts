@@ -33,6 +33,9 @@ import { ShopCustomersComponent } from './pages/shop-customers/shop-customers.co
 import { StartComponent } from './pages/start/start.component';
 import { QbizoReportsComponent } from './pages/qbizo-reports/qbizo-reports.component';
 import { QbizoCustomersComponent } from './pages/qbizo-customers/qbizo-customers.component';
+import { QbizoItemsComponent } from './pages/qbizo-items/qbizo-items.component';
+import { QbizoReorderComponent } from './pages/qbizo-reorder/qbizo-reorder.component';
+import { QbizoCashBankComponent } from './pages/qbizo-cash-bank/qbizo-cash-bank.component';
 import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
 import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.component';
 import { DailyCashComponent } from './pages/daily-cash/daily-cash.component';
@@ -97,6 +100,9 @@ const routes: Routes = [
       { path: 'qbizo-margins', component: QbizoReportsComponent, data: { tab: 'margins', title: 'Item Margins & Stock' } },
       { path: 'qbizo-forecast', component: QbizoReportsComponent, data: { tab: 'forecast', title: 'Purchase Forecast' } },
       { path: 'qbizo-customers', component: QbizoCustomersComponent },
+      { path: 'qbizo-items', component: QbizoItemsComponent },
+      { path: 'qbizo-reorder', component: QbizoReorderComponent },
+      { path: 'qbizo-cash-bank', component: QbizoCashBankComponent },
 
       // Accounts
       { path: 'bank-accounts', component: BankAccountsComponent },

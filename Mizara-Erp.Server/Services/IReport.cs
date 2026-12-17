@@ -11,5 +11,6 @@ namespace Mizara_Erp.Server.Services
     public interface IReport
     {
         DataTable getHrDashboard(ReportParms reportParms);
+        DataTable getMobileDashboard(ReportParms reportParms);
     }
 }

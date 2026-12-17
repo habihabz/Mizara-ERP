@@ -33,6 +33,12 @@ Nginx sites on this VPS: `mizara-erp` → erp.mizarafancy.com · `mizara-website
 ## Every update
 `.\deploy\publish.ps1 -Server root@<ip>`. Run any new `db/*.sql` scripts with `sqlcmd -S localhost -U sa -C -d mizara-erp -i <file>`.
 
+Mobile version for phones (the staff Flutter app built for the browser, at `https://<erp domain>/m/`):
+`.\deploy\publish-mobile-web.ps1 -Server root@<ip>`. One-time nginx setup: copy `nginx-mizara-mobile-map.conf` to
+`/etc/nginx/conf.d/mizara-mobile-map.conf` and `nginx-mizara-mobile.conf` to `/etc/nginx/snippets/mizara-mobile.conf`,
+add `include snippets/mizara-mobile.conf;` to the ERP's HTTPS server block, then `nginx -t && systemctl reload nginx`.
+Phones opening the ERP are then sent to `/m/` (see docs/context/mobile.md).
+
 ## Troubleshooting
 - Logs: `journalctl -u mizara-erp -f`
 - Roll back: `systemctl stop mizara-erp && rm -rf /var/www/mizara-erp && mv /var/www/mizara-erp.prev /var/www/mizara-erp && systemctl start mizara-erp`

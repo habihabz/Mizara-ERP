@@ -1,0 +1,198 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Items &amp; Stock</li>
+    </ol>
+  </nav>
+
+  <div class="qi-empty" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-cubes"></i>
+    <h4>Qbizo is not connected</h4>
+    <p>Items and stock come from the shop billing database (Qbizo). Ask the admin to set up the server connection,
+      or open this page in the Mizara ERP desktop app on a shop PC.</p>
+  </div>
+
+  <ng-container *ngIf="ready">
+    <!-- search -->
+    <div class="x_panel qi-filter">
+      <div class="input-group qi-search">
+        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-barcode"></i></span></div>
+        <input #searchBox type="text" class="form-control" [(ngModel)]="q" (input)="onType()" (keyup.enter)="search(true)"
+          placeholder="Code, name, description, alias, HSN or scan a barcode" maxlength="100" autocomplete="off">
+        <div class="input-group-append">
+          <button type="button" class="btn btn-primary" (click)="search(true)" [disabled]="searching || !q.trim()">
+            <i class="fa" [class.fa-search]="!searching" [class.fa-spinner]="searching" [class.fa-spin]="searching"></i> Search
+          </button>
+          <button type="button" class="btn btn-outline-secondary" (click)="clear()"><i class="fa fa-eraser"></i> Clear</button>
+        </div>
+      </div>
+      <span class="qi-hint">Every word must match. A barcode scanner works here: an exact code or barcode opens the item.</span>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <!-- results -->
+    <div class="x_panel" *ngIf="searched">
+      <div class="qi-ph">
+        <h2>Results <small>{{ results.length }} for “{{ searched }}”{{ results.length >= 100 ? ' (first 100 — type more words to narrow)' : '' }}</small></h2>
+        <span class="qi-how"><i class="fa fa-hand-pointer-o"></i> Click an item to see everything about it</span>
+      </div>
+      <ag-grid-angular *ngIf="results.length" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;"
+        [style.height.px]="results.length > 8 ? 360 : 60 + results.length * 38"
+        [rowData]="results" [columnDefs]="cols" [defaultColDef]="defaultColDef" [rowHeight]="36"
+        [rowStyle]="{ cursor: 'pointer' }" (cellClicked)="onRowClicked($event)"></ag-grid-angular>
+      <div class="text-muted" *ngIf="!results.length">No item matches. Try fewer words or part of the code.</div>
+    </div>
+
+    <!-- detail -->
+    <div #detailTop></div>
+    <ng-container *ngIf="item as it">
+      <div class="x_panel qi-head">
+        <button type="button" class="close" title="Close" (click)="closeDetail()">&times;</button>
+        <h3>{{ it.item }}</h3>
+        <div class="qi-sub">{{ it.code }}<span *ngIf="it.category"> · {{ it.category }}</span><span *ngIf="it.item_group && it.item_group !== it.category"> · {{ it.item_group }}</span></div>
+        <div *ngFor="let d of [it.description, it.description1, it.description2]"><div class="qi-desc" *ngIf="d">{{ d }}</div></div>
+        <div class="mt-1"><span class="badge badge-danger mr-1" *ngFor="let f of flags">{{ f }}</span></div>
+
+        <div class="qi-kpis">
+          <div class="kpi" [style.border-color]="stockColor(it)">
+            <small>In stock</small><b [style.color]="stockColor(it)">{{ qty(it.stock) }} {{ unit }}</b>
+            <span class="sub">
+              <ng-container *ngIf="+it.damage > 0">{{ qty(it.damage) }} damaged · </ng-container>
+              <ng-container *ngIf="+it.reorder_level > 0">re-order at {{ qty(it.reorder_level) }} · </ng-container>
+              <ng-container *ngIf="it.days_cover != null">about {{ qty(it.days_cover) }} days of sales</ng-container>
+              <ng-container *ngIf="+it.stock <= 0">Out of stock</ng-container>
+            </span>
+          </div>
+          <div class="kpi"><small>Stock value</small><b>{{ money(it.stock_value, 0) }}</b><span class="sub">cost {{ money(it.stock_cost, 0) }}</span></div>
+          <div class="kpi"><small>Selling price</small><b>{{ money(it.sell_price) }}</b><span class="sub">{{ it.mrp != null ? 'MRP ' + money(it.mrp) : 'per ' + (unit || 'unit') }}</span></div>
+          <div class="kpi"><small>Purchase price</small><b>{{ money(it.purchase_price) }}</b><span class="sub">margin {{ it.gp_pct != null ? qty(it.gp_pct) + '%' : '–' }}</span></div>
+          <div class="kpi"><small>Sold, last 30 days</small><b>{{ qty(it.sold30) }} {{ unit }}</b><span class="sub">90 days: {{ qty(it.sold90) }}</span></div>
+          <div class="kpi"><small>Last sold</small><b>{{ ago(it.last_sale) }}</b><span class="sub">all time {{ qty(it.sold_total) }} {{ unit }}</span></div>
+        </div>
+      </div>
+
+      <!-- suppliers compared -->
+      <div class="x_panel" *ngIf="advice as a">
+        <div class="qi-ph"><h2>Suppliers &amp; Prices <small>{{ suppliers.length }} suppliers</small></h2></div>
+        <div class="qi-suggest">
+          <i class="fa fa-thumbs-up"></i>
+          <div>
+            <small>Suggested supplier</small>
+            <b>{{ a.best.supplier }}</b>
+            <div>Lowest price: <b>{{ money(a.best.last_rate) }}{{ per }}</b> (bill of {{ date(a.best.last_purchase) }}).</div>
+            <div *ngIf="a.sameAsBest.length">Same price from {{ a.sameAsBest.join(', ') }}; {{ a.best.supplier }} was more recent.</div>
+            <div *ngIf="a.savingPerUnit > 0 && a.latest">You last bought from {{ a.latest.supplier }} at {{ money(a.latest.last_rate) }}{{ per }} —
+              saves <b>{{ money(a.savingPerUnit) }}{{ per }} ({{ qty(a.savingPct.toFixed(1)) }}%)</b><ng-container *ngIf="monthlySaving > 0">, about {{ money(monthlySaving, 0) }} a month at the current sales</ng-container>.</div>
+            <div *ngIf="a.savingPerUnit === 0 && a.latest && a.latest.supplier_id === a.best.supplier_id">This is also the supplier you bought from last.</div>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-bordered table-hover qi-table">
+            <thead><tr><th>#</th><th>Supplier</th><th class="text-right">Latest rate</th><th class="text-right">vs best</th><th class="text-right">Avg</th>
+              <th class="text-right">Lowest – highest</th><th class="text-right">Bills</th><th class="text-right">Bought</th><th>Last bill</th><th>Phone</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let s of suppliers" [class.qi-best]="+s.suggested === 1">
+                <td>{{ s.price_rank }}</td>
+                <td><b>{{ s.supplier }}</b>
+                  <span class="badge badge-success ml-1" *ngIf="+s.suggested === 1">Suggested</span>
+                  <span class="badge badge-info ml-1" *ngIf="+s.latest === 1">Bought last</span></td>
+                <td class="text-right"><b>{{ money(s.last_rate) }}</b></td>
+                <td class="text-right" [class.text-danger]="+s.above_best > 0">{{ +s.above_best > 0 ? '+' + money(s.above_best) + ' (' + qty(s.above_best_pct) + '%)' : '—' }}</td>
+                <td class="text-right">{{ money(s.avg_rate) }}</td>
+                <td class="text-right">{{ s.min_rate === s.max_rate ? money(s.min_rate) : money(s.min_rate) + ' – ' + money(s.max_rate) }}</td>
+                <td class="text-right">{{ s.purchases }}</td>
+                <td class="text-right">{{ qty(s.qty) }} {{ unit }}</td>
+                <td>{{ date(s.last_purchase) }}</td>
+                <td><a *ngIf="s.phone" [href]="tel(s.phone)"><i class="fa fa-phone"></i> {{ s.phone }}</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="qi-note">Rate = cost per {{ unit || 'base unit' }} on the bill, after discount. Suggested = lowest price on each supplier's latest bill (same price: the more recent one).</div>
+      </div>
+
+      <div class="row">
+        <div class="col-lg-6">
+          <!-- last purchase (one supplier) / purchase history -->
+          <div class="x_panel" *ngIf="it.last_purchase && !advice">
+            <div class="qi-ph"><h2>Last Purchase</h2></div>
+            <table class="table table-sm qi-kv">
+              <tr><td>Date</td><td>{{ date(it.last_purchase) }}</td></tr>
+              <tr *ngIf="it.supplier"><td>Supplier</td><td>{{ it.supplier }}</td></tr>
+              <tr><td>Quantity</td><td>{{ qty(it.last_purchase_qty) }} {{ unit }}</td></tr>
+              <tr><td>Rate</td><td>{{ money(it.last_purchase_rate) }}{{ per }}</td></tr>
+              <tr *ngIf="it.last_purchase_no"><td>Invoice no.</td><td>{{ it.last_purchase_no }}</td></tr>
+              <tr><td>Bought in total</td><td>{{ qty(it.purchased_total) }} {{ unit }}</td></tr>
+            </table>
+          </div>
+          <div class="x_panel" *ngIf="purchases.length">
+            <div class="qi-ph"><h2>Purchase History <small>latest {{ purchases.length }}</small></h2></div>
+            <table class="table table-sm table-hover qi-table">
+              <thead><tr><th>Date</th><th>Bill</th><th>Supplier</th><th class="text-right">Qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th></tr></thead>
+              <tbody><tr *ngFor="let p of purchases" [class.qi-best-text]="advice && p.supplier_id === advice.best.supplier_id">
+                <td>{{ date(p.date) }}</td><td>{{ p.no }}</td><td>{{ p.supplier }}</td>
+                <td class="text-right">{{ qty(p.qty) }}</td><td class="text-right">{{ money(p.rate) }}</td><td class="text-right">{{ money(p.amount) }}</td>
+              </tr></tbody>
+            </table>
+          </div>
+          <div class="x_panel" *ngIf="monthly.length">
+            <div class="qi-ph"><h2>Sales by Month</h2></div>
+            <table class="table table-sm qi-table">
+              <thead><tr><th>Month</th><th class="text-right">Sales</th><th class="text-right">Profit</th><th class="text-right">Qty</th><th class="text-right">Bills</th></tr></thead>
+              <tbody><tr *ngFor="let m of monthly"><td>{{ month(m.month) }}</td><td class="text-right">{{ money(m.sales, 0) }}</td>
+                <td class="text-right">{{ money(m.profit, 0) }}</td><td class="text-right">{{ qty(m.qty) }}</td><td class="text-right">{{ m.bills }}</td></tr></tbody>
+            </table>
+            <div class="qi-note">Quantity as billed (packs count as packs).</div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="x_panel" *ngIf="showWarehouses">
+            <div class="qi-ph"><h2>Stock by Warehouse</h2></div>
+            <table class="table table-sm qi-kv"><tr *ngFor="let w of warehouses"><td>{{ w.warehouse }}</td><td>{{ qty(w.stock) }} {{ unit }}</td></tr></table>
+          </div>
+          <div class="x_panel" *ngIf="prices.length > 1">
+            <div class="qi-ph"><h2>Prices</h2></div>
+            <table class="table table-sm qi-table">
+              <thead><tr><th>Unit</th><th>Price list</th><th class="text-right">Price</th><th class="text-right">MRP</th><th class="text-right">Cost</th><th class="text-right">Disc.</th></tr></thead>
+              <tbody><tr *ngFor="let p of prices"><td>{{ p.unit }}</td><td>{{ p.price_list }}</td><td class="text-right">{{ money(p.sell_price) }}</td>
+                <td class="text-right">{{ money(p.mrp) }}</td><td class="text-right">{{ money(p.purchase_price) }}</td><td class="text-right">{{ p.discount_pct != null ? qty(p.discount_pct) + '%' : '' }}</td></tr></tbody>
+            </table>
+          </div>
+          <div class="x_panel" *ngIf="showBatches">
+            <div class="qi-ph"><h2>Batches</h2></div>
+            <table class="table table-sm qi-table">
+              <thead><tr><th>Batch</th><th>Expiry</th><th>Last purchase</th><th class="text-right">Stock</th><th class="text-right">Price</th><th class="text-right">Cost</th></tr></thead>
+              <tbody><tr *ngFor="let b of batches"><td>{{ b.batch_no || 'Batch ' + b.batch_id }}</td><td>{{ date(b.expiry) }}</td><td>{{ date(b.last_purchase) }}</td>
+                <td class="text-right">{{ qty(b.stock) }}</td><td class="text-right">{{ money(b.sell_price) }}</td><td class="text-right">{{ money(b.purchase_price) }}</td></tr></tbody>
+            </table>
+          </div>
+          <div class="x_panel">
+            <div class="qi-ph"><h2>Codes</h2></div>
+            <table class="table table-sm qi-kv">
+              <tr *ngIf="codes.length"><td>Barcodes</td><td><div *ngFor="let c of codes">{{ c }}</div></td></tr>
+              <tr *ngIf="it.hsn"><td>HSN</td><td>{{ it.hsn }}</td></tr>
+              <tr *ngIf="it.alias"><td>Alias</td><td>{{ it.alias }}</td></tr>
+              <tr *ngIf="it.part_no"><td>Part no.</td><td>{{ it.part_no }}</td></tr>
+              <tr *ngIf="it.mfr_code"><td>Maker code</td><td>{{ it.mfr_code }}</td></tr>
+              <tr *ngIf="it.created"><td>Added</td><td>{{ date(it.created) }}</td></tr>
+            </table>
+          </div>
+          <div class="x_panel" *ngIf="moves.length">
+            <div class="qi-ph"><h2>Latest Stock Movements</h2></div>
+            <table class="table table-sm qi-table">
+              <thead><tr><th>Date</th><th>Type</th><th>Party</th><th class="text-right">Qty</th><th class="text-right">Rate</th></tr></thead>
+              <tbody><tr *ngFor="let m of moves"><td>{{ dateTime(m.date) }}</td><td>{{ moveType(m.type) }}<span *ngIf="m.no"> #{{ m.no }}</span></td><td>{{ m.party }}</td>
+                <td class="text-right" [class.text-success]="+m.qty >= 0" [class.text-danger]="+m.qty < 0"><b>{{ +m.qty >= 0 ? '+' : '−' }}{{ qty(m.qty < 0 ? -m.qty : m.qty) }}</b></td>
+                <td class="text-right">{{ money(m.rate) }}</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+  </ng-container>
+
+  <div class="qi-loading" *ngIf="searching || loadingDetail"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

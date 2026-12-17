@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../core/constants/api_constants.dart';
 import '../core/services/api_service.dart';
+import '../core/services/session_service.dart';
 import '../core/services/storage_service.dart';
 import '../core/services/navigation_service.dart';
 import '../core/utils/jwt_helper.dart';
@@ -13,6 +14,7 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   User? _currentUser;
   String? _token;
+  bool _remembered = false; // a refresh token is stored ("remember me")
   List<MenuWrapper> _menus = [];
   String _serverUrl = ApiConstants.defaultProductionUrl;
 
@@ -25,6 +27,12 @@ class AuthProvider extends ChangeNotifier {
       await logout();
       NavigationService.navigateToLogin(reason: reason);
     };
+    // a remembered session was renewed in the background: keep the UI in step
+    SessionService.onRenewed = (token, user) {
+      _token = token;
+      _currentUser = user;
+      notifyListeners();
+    };
   }
 
   bool get isLoading => _isLoading;
@@ -35,7 +43,7 @@ class AuthProvider extends ChangeNotifier {
       _token != null &&
       _token!.isNotEmpty &&
       _currentUser != null &&
-      !JwtHelper.isTokenExpired(_token);
+      (_remembered || !JwtHelper.isTokenExpired(_token));
   List<MenuWrapper> get menus => _menus;
   String get serverUrl => _serverUrl;
   bool get isProduction => _serverUrl == ApiConstants.defaultProductionUrl;
@@ -45,9 +53,26 @@ class AuthProvider extends ChangeNotifier {
     _token = await StorageService.getToken();
     _currentUser = await StorageService.getUser();
 
-    if (_token != null && JwtHelper.isTokenExpired(_token)) {
-      await logout();
-      return;
+    _remembered = await StorageService.getRefreshToken() != null;
+    // JWT expired or about to: renew it from the remembered session ("remember me")
+    if (_token != null && JwtHelper.isTokenExpired(_token, buffer: SessionService.renewBefore)) {
+      try {
+        final renewed = await SessionService.renew();
+        if (renewed != null) {
+          _token = renewed;
+          _currentUser = await StorageService.getUser();
+        } else if (JwtHelper.isTokenExpired(_token)) {
+          await logout();
+          return;
+        }
+      } on SessionOfflineException {
+        // Offline: keep a remembered session (it renews once the server is reachable);
+        // without one, an expired token means signing in again.
+        if (JwtHelper.isTokenExpired(_token) && await StorageService.getRefreshToken() == null) {
+          await logout();
+          return;
+        }
+      }
     }
 
     if (isAuthenticated) {
@@ -69,7 +94,8 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> login(String username, String password) async {
+  /// [remember] = stay signed in (the server also returns a refresh token, renewed automatically).
+  Future<bool> login(String username, String password, {bool remember = true}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -80,6 +106,8 @@ class AuthProvider extends ChangeNotifier {
         body: {
           'username': username.trim(),
           'password': password,
+          'remember': remember,
+          'device': SessionService.deviceLabel,
         },
         requiresAuth: false,
       );
@@ -93,6 +121,8 @@ class AuthProvider extends ChangeNotifier {
           _currentUser = creds.user;
 
           await StorageService.saveToken(_token!);
+          await StorageService.saveRefreshToken(remember ? data['refreshToken']?.toString() : null);
+          _remembered = await StorageService.getRefreshToken() != null;
           await StorageService.saveUser(_currentUser!);
           await StorageService.saveUsername(username.trim());
 
@@ -120,8 +150,12 @@ class AuthProvider extends ChangeNotifier {
     } catch (e) {
       final errStr = e.toString();
       if (errStr.contains('Failed to fetch') || errStr.contains('XMLHttpRequest')) {
-        _errorMessage =
-            'Browser CORS restriction blocked the request.\n• To test in Chrome, run:\n  flutter run -d chrome --web-browser-flag "--disable-web-security"\n• Or run natively on Windows / Android:\n  flutter run -d windows';
+        // Browsers report every unreachable server this way (wrong URL, server down, untrusted
+        // certificate, or a real CORS block), so name the server and the usual causes.
+        _errorMessage = 'Could not reach the server at $_serverUrl.\n'
+            '• Check the address in Server Settings and that the server is running.\n'
+            '• Local https://localhost:7299 in a browser: trust the dev certificate '
+            '(dotnet dev-certs https --trust).';
       } else {
         _errorMessage =
             'Connection failed: ${e.toString().replaceAll('Exception:', '').trim()}';
@@ -154,6 +188,8 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await SessionService.revoke(); // end the remembered session on the server too
+    _remembered = false;
     _token = null;
     _currentUser = null;
     _menus = [];

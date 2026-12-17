@@ -24,6 +24,27 @@ namespace Mizara_Erp.Server.Repository
         }
 
 
+        public DbResult createRefreshToken(string username, string hash, string? device)
+        {
+            return db.Set<DbResult>().FromSqlRaw("EXEC dbo.createRefreshToken @username,@hash,@device;",
+                new SqlParameter("username", username + ""),
+                new SqlParameter("hash", hash),
+                new SqlParameter("device", (object?)device ?? DBNull.Value)).ToList().FirstOrDefault() ?? new DbResult();
+        }
+
+        public RefreshTokenResult useRefreshToken(string hash, string newHash)
+        {
+            return db.Set<RefreshTokenResult>().FromSqlRaw("EXEC dbo.useRefreshToken @hash,@new_hash;",
+                new SqlParameter("hash", hash),
+                new SqlParameter("new_hash", newHash)).ToList().FirstOrDefault() ?? new RefreshTokenResult();
+        }
+
+        public DbResult revokeRefreshToken(string hash)
+        {
+            return db.Set<DbResult>().FromSqlRaw("EXEC dbo.revokeRefreshToken @hash;",
+                new SqlParameter("hash", hash)).ToList().FirstOrDefault() ?? new DbResult();
+        }
+
         public PasswordResetResult sendPasswordResetCode(PasswordResetParms passwordResetParms)
         {
             var username = new SqlParameter("username", passwordResetParms.username + "");

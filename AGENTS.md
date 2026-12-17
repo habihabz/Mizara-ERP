@@ -11,7 +11,7 @@
 > | Module behaviour (HR, cash, bank, purchase money, roadmap) | [docs/context/business-rules.md](docs/context/business-rules.md) |
 > | Backend layering, templates, config, security | [docs/context/architecture.md](docs/context/architecture.md) |
 > | Angular code, page layout, grids, charts | [docs/context/frontend.md](docs/context/frontend.md) |
-> | Flutter app | [docs/context/mobile.md](docs/context/mobile.md) |
+> | Flutter apps (staff ERP app, customer shop app) | [docs/context/mobile.md](docs/context/mobile.md) |
 > | Windows desktop app (Electron) | [docs/context/desktop.md](docs/context/desktop.md) |
 > | Public shop website (mizarafancy.com) | [docs/context/website.md](docs/context/website.md) |
 > | Online shop (shop.mizarafancy.com, storefront + store API) | [docs/context/shop.md](docs/context/shop.md) |
@@ -62,11 +62,11 @@ When working on any requirement, bug fix, or feature addition in this repository
 - **Web and desktop share one codebase**: the desktop app opens the deployed Angular app, so every screen or feature change is made **once** in `mizara-erp.client` (plus API/DB) and reaches web and desktop together after `deploy/publish.ps1`. Never duplicate pages in `mizara-erp.desktop`.
 - Desktop-specific UI: branch in Angular on `window.mizaraDesktop?.isDesktop`. Only window, menu, offline-page and installer changes go in `mizara-erp.desktop` (bump its `version`, `npm run dist`). Details: [docs/context/desktop.md](docs/context/desktop.md).
 
-### Mobile App (Flutter — `mizara-erp.mobile.app`)
-- **State Management**: Use `Provider`.
-- **API Calls**: Route requests through `ApiService` so that `Authorization: Bearer <token>` and `X-Mobile-Key` are automatically attached.
+### Mobile Apps (Flutter — two separate apps)
+- **Staff app `mizara-erp.mobile.app`** (dashboard, purchase entry, menus, AI): route requests through `ApiService` so that `Authorization: Bearer <token>` and `X-Mobile-Key` are automatically attached. Default to the production endpoint (`ApiConstants.defaultProductionUrl`); allow switching to test/localhost in settings.
+- **Customer app `mizara-shop.mobile.app`** (shop, cart, checkout, orders): talks only to `https://shop.mizarafancy.com` `/api/Store/*` + `/api/Public/*` through `Api` (customer `mz_c` session in secure storage). **Never** put the staff mobile key, JWT or any other ERP endpoint in it.
+- **State Management**: Use `Provider` in both.
 - **UI Responsiveness**: Design layouts that wrap or adjust amounts dynamically based on screen width; prevent text or number overlapping on small screens.
-- **Default Server**: Default to the production endpoint (`ApiConstants.defaultProductionUrl`); allow switching to test/localhost in settings.
 
 ---
 

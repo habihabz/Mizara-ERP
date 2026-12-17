@@ -78,6 +78,9 @@ import { ShopCustomersComponent } from './pages/shop-customers/shop-customers.co
 import { StartComponent } from './pages/start/start.component';
 import { QbizoReportsComponent } from './pages/qbizo-reports/qbizo-reports.component';
 import { QbizoCustomersComponent } from './pages/qbizo-customers/qbizo-customers.component';
+import { QbizoItemsComponent } from './pages/qbizo-items/qbizo-items.component';
+import { QbizoReorderComponent } from './pages/qbizo-reorder/qbizo-reorder.component';
+import { QbizoCashBankComponent } from './pages/qbizo-cash-bank/qbizo-cash-bank.component';
 import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
 
 // Accounts
@@ -156,6 +159,9 @@ const jwtConfig: JwtModuleOptions = {
     StartComponent,
     QbizoReportsComponent,
     QbizoCustomersComponent,
+    QbizoItemsComponent,
+    QbizoReorderComponent,
+    QbizoCashBankComponent,
     BankAccountsComponent,
     DailyCashComponent,
     ExpensesComponent,

@@ -126,7 +126,7 @@ BEGIN
         WHERE u.u_username = @username AND ISNULL(u.u_active_yn, 'Y') = 'Y'
           AND (u.u_is_admin = 'Y'
                OR EXISTS (SELECT 1 FROM dbo.RoleMenu rm JOIN dbo.Menus m ON m.m_id = rm.rm_menu
-                          WHERE rm.rm_role = u.u_role_id AND m.m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-customers')))
+                          WHERE rm.rm_role = u.u_role_id AND m.m_link LIKE 'qbizo-%'))
     ) THEN 'Y' ELSE 'N' END AS allowed;
 END;
 GO

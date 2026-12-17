@@ -44,7 +44,7 @@ Mizara-ERP/
 
 ### Security pipeline
 1. **Origin / mobile-key gate** (Program.cs): every `/api/*` request must come from an allowed origin **or** carry `X-Mobile-Key`; else 403. OPTIONS, Swagger, static files bypass.
-2. **JWT Bearer** (`IJwtAuthManager`); every action `[Authorize]` except login/forgot flows.
+2. **JWT Bearer** (`IJwtAuthManager`, 8 h); every action `[Authorize]` except login/forgot flows. **Remember me** (staff apps): `getlogin {remember: true, device}` also returns `refreshToken` (32 random bytes; only its SHA-256 is stored in `UserRefreshTokens`). `POST api/Login/refreshToken {refreshToken}` → new JWT + **new** refresh token (rotation, rate limit "auth"); replaying a used token revokes the whole session; sessions end after `REFRESH_TOKEN_DAYS` (30) unused / `REFRESH_TOKEN_MAX_DAYS` (90) total, on deactivation or any password change. `POST api/Login/logout {refreshToken}` ends it. Script `db/create_refresh_tokens.sql`.
 
 ### Layering (mandatory)
 `Controller → Services/I<Name>.cs → Repository/<Name>Repository.cs → Stored Procedure`

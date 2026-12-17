@@ -42,7 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
             ),
             const SizedBox(height: 12),
-            _buildPresetTile('Azure Production Cloud (Default)', ApiConstants.defaultProductionUrl),
+            _buildPresetTile('Production – erp.mizarafancy.com (Default)', ApiConstants.defaultProductionUrl),
             _buildPresetTile('Localhost Test (7299)', ApiConstants.defaultLocalUrl),
             _buildPresetTile('Android Emulator Test (10.0.2.2:7299)', ApiConstants.defaultAndroidEmulatorUrl),
             const SizedBox(height: 12),
@@ -283,7 +283,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           // App Details Section
           const Text(
-            'ABOUT T-COMP ERP',
+            'ABOUT MIZARA ERP',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,

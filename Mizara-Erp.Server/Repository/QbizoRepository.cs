@@ -73,7 +73,12 @@ namespace Mizara_Erp.Server.Repository
         }
 
         // ───────────────────────── params ─────────────────────────
-        private sealed class Args { public DateTime? from; public DateTime? to; public int? limit; public long? id; public int? days; }
+        private sealed class Args
+        {
+            public DateTime? from; public DateTime? to; public int? limit; public long? id; public int? days; public int? within; public int? cover;
+            /// <summary>Item search: @w1..@w4 = '%word%' LIKE patterns (unused slots '%'), @exact = the whole text, @prefix = 'text%'.</summary>
+            public string[]? words; public string? exact; public string? prefix;
+        }
         private sealed class BadParams(string m) : Exception(m);
 
         private static string? Str(Dictionary<string, JsonElement> p, string k) =>
@@ -99,6 +104,24 @@ namespace Mizara_Erp.Server.Repository
             if (to < from) throw new BadParams("\"To\" date is before \"From\" date");
             if ((to - from).TotalDays > 800) throw new BadParams("Choose at most about 2 years");
             return new Args { from = from, to = to };
+        }
+
+        /// <summary>Escapes LIKE wildcards; patterns use ESCAPE '\'.</summary>
+        private static string LikeEscape(string s) =>
+            s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
+
+        /// <summary>Item search text "q": every word (up to 4) must appear in the code, name, descriptions, alias, part no,
+        /// HSN, group, category or a barcode. Same rules as itemSearchParams in qbizo.js.</summary>
+        private static Args ItemSearch(Dictionary<string, JsonElement> p)
+        {
+            var q = (Str(p, "q") ?? "").Trim();
+            if (q.Length == 0) throw new BadParams("Type a name, code, description or barcode");
+            if (q.Length > 100) q = q[..100];
+            var words = q.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                         .Distinct(StringComparer.OrdinalIgnoreCase).Take(4)
+                         .Select(w => "%" + LikeEscape(w) + "%").ToList();
+            while (words.Count < 4) words.Add("%");
+            return new Args { words = words.ToArray(), exact = q, prefix = LikeEscape(q) + "%", limit = Clamp(Num(p, "limit"), 5, 200, 50) };
         }
 
         // ───────────────────────── reports ─────────────────────────
@@ -396,6 +419,316 @@ namespace Mizara_Erp.Server.Repository
                 LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
                 WHERE x.TransactionID = @id ORDER BY x.SlNo, x.TransactionDetailID
                 """),
+
+            // Item lookup: every word of "q" must appear in the code, name, descriptions, alias, part no, HSN, group,
+            // category or a barcode (ItemBarcodes, batch EAN / system barcode). Exact code / barcode first, then names
+            // starting with the text. Stock in base units: sellable (every warehouse but "Damage") and damage.
+            ["itemSearch"] = (ItemSearch, $"""
+                {RU}
+                ;WITH bc AS (SELECT ItemID, LTRIM(RTRIM(Barcode)) AS code FROM dbo.ItemBarcodes WHERE IsDeleted = 0 AND ISNULL(Barcode, '') <> ''
+                             UNION SELECT ItemID, LTRIM(RTRIM(EANBarcode)) FROM dbo.ItemBatches WHERE IsDeleted = 0 AND ISNULL(EANBarcode, '') <> ''
+                             UNION SELECT ItemID, CAST(SystemBarcode AS NVARCHAR(30)) FROM dbo.ItemBatches WHERE IsDeleted = 0 AND SystemBarcode IS NOT NULL),
+                hit AS (
+                    SELECT TOP (@limit) im.ItemID,
+                           CASE WHEN im.ItemCode = @exact OR EXISTS (SELECT 1 FROM bc WHERE bc.ItemID = im.ItemID AND bc.code = @exact) THEN 0
+                                WHEN im.ItemName LIKE @prefix ESCAPE '\' OR im.ItemCode LIKE @prefix ESCAPE '\' THEN 1 ELSE 2 END AS rnk
+                    FROM dbo.ItemMaster im
+                    LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                    LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                    CROSS APPLY (SELECT CONCAT(im.ItemCode, N' ', im.ItemName, N' ', im.Description, N' ', im.Description1, N' ', im.Description2, N' ',
+                                               im.Alias, N' ', im.PartNo, N' ', im.ManufacturerItemCode, N' ', im.HSNCode, N' ', pg.GroupName, N' ', pc.CategoryName,
+                                               (SELECT N' ' + bc.code FROM bc WHERE bc.ItemID = im.ItemID FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)')) AS hay) h
+                    WHERE im.IsDeleted = 0
+                      AND h.hay LIKE @w1 ESCAPE '\' AND h.hay LIKE @w2 ESCAPE '\' AND h.hay LIKE @w3 ESCAPE '\' AND h.hay LIKE @w4 ESCAPE '\'
+                    ORDER BY rnk, im.ItemName)
+                SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item,
+                       NULLIF(LTRIM(RTRIM(CONCAT(im.Description, N' ', im.Description1, N' ', im.Description2))), N'') AS description,
+                       pc.CategoryName AS category, pg.GroupName AS item_group, u.UnitCode AS unit,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp,
+                       CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price,
+                       CAST(ISNULL(st.stock, 0) AS DECIMAL(18,3)) AS stock, CAST(ISNULL(st.damage, 0) AS DECIMAL(18,3)) AS damage,
+                       CAST(NULLIF(im.ReOrderLevel, 0) AS DECIMAL(18,3)) AS reorder_level,
+                       CONVERT(CHAR(10), ls.last_sale, 120) AS last_sale, hit.rnk AS match_rank
+                FROM hit
+                JOIN dbo.ItemMaster im ON im.ItemID = hit.ItemID
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+                OUTER APPLY (SELECT SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock, SUM(CASE WHEN w.Name = N'Damage' THEN ws.Stock ELSE 0 END) AS damage
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0) st
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.PurchasePrice, p.MRP FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                             ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+                OUTER APPLY (SELECT MAX(m.TransactionDate) AS last_sale FROM dbo.StockMovement m WHERE m.ItemID = im.ItemID AND m.VoucherType = 1 AND ISNULL(m.IsDeleted, 0) = 0) ls
+                ORDER BY hit.rnk, im.ItemName
+                """),
+
+            // Cash & bank books of the till (Qbizo accounting: Accounts in groups Cash In Hand / Bank, postings in JournalDetails;
+            // only active, not deleted JournalHeader rows — an edited voucher leaves its old copy inactive): 1 balance per book
+            // with today / this month in and out, 2 last 14 days in / out, 3 latest 25 entries other than sales bills.
+            ["cashBank"] = (_ => new Args(), $"""
+                {RU}
+                DECLARE @today DATE = CAST(GETDATE() AS DATE);
+                -- 1. cash and bank books (Accounts in groups Cash In Hand / Bank and their sub-groups): balance now, today and yesterday in / out
+                ;WITH grp AS (SELECT GroupID, GroupName, CASE WHEN GroupName LIKE N'%Cash%' THEN N'Cash' ELSE N'Bank' END AS kind FROM dbo.AccountGroups
+                              WHERE ISNULL(IsDeleted, 0) = 0 AND (GroupName IN (N'Cash In Hand', N'Bank') OR ParentID IN (SELECT GroupID FROM dbo.AccountGroups WHERE GroupName IN (N'Cash In Hand', N'Bank')))),
+                acc AS (SELECT a.AccountID, a.Name, g.kind, ISNULL(a.OpeningBalance, 0) AS opening FROM dbo.Accounts a JOIN grp g ON g.GroupID = a.GroupID
+                        WHERE ISNULL(a.IsDeleted, 0) = 0 AND a.IsActive = 1),
+                mv AS (SELECT j.LedgerID, CAST(h.JournalDate AS DATE) AS d, ISNULL(j.DebitAmount, 0) AS dr, ISNULL(j.CreditAmount, 0) AS cr
+                       FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID
+                       WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND j.LedgerID IN (SELECT AccountID FROM acc))
+                SELECT acc.AccountID AS account_id, acc.Name AS account, acc.kind,
+                       CAST(acc.opening + ISNULL(SUM(mv.dr - mv.cr), 0) AS DECIMAL(18,2)) AS balance,
+                       CAST(ISNULL(SUM(CASE WHEN mv.d = @today THEN mv.dr END), 0) AS DECIMAL(18,2)) AS today_in,
+                       CAST(ISNULL(SUM(CASE WHEN mv.d = @today THEN mv.cr END), 0) AS DECIMAL(18,2)) AS today_out,
+                       CAST(acc.opening + ISNULL(SUM(CASE WHEN mv.d < @today THEN mv.dr - mv.cr END), 0) AS DECIMAL(18,2)) AS opening_today,
+                       CAST(ISNULL(SUM(CASE WHEN mv.d >= DATEFROMPARTS(YEAR(@today), MONTH(@today), 1) THEN mv.dr END), 0) AS DECIMAL(18,2)) AS month_in,
+                       CAST(ISNULL(SUM(CASE WHEN mv.d >= DATEFROMPARTS(YEAR(@today), MONTH(@today), 1) THEN mv.cr END), 0) AS DECIMAL(18,2)) AS month_out,
+                       CONVERT(CHAR(10), MAX(mv.d), 120) AS last_entry
+                FROM acc LEFT JOIN mv ON mv.LedgerID = acc.AccountID
+                GROUP BY acc.AccountID, acc.Name, acc.kind, acc.opening
+                ORDER BY CASE acc.kind WHEN N'Cash' THEN 0 ELSE 1 END, acc.Name;
+                -- 2. cash / bank day by day, last 14 days (sales and everything else)
+                ;WITH acc AS (SELECT a.AccountID, CASE WHEN g.GroupName LIKE N'%Cash%' OR pg.GroupName LIKE N'%Cash%' THEN N'Cash' ELSE N'Bank' END AS kind
+                              FROM dbo.Accounts a JOIN dbo.AccountGroups g ON g.GroupID = a.GroupID LEFT JOIN dbo.AccountGroups pg ON pg.GroupID = g.ParentID
+                              WHERE ISNULL(a.IsDeleted, 0) = 0 AND a.IsActive = 1 AND (g.GroupName IN (N'Cash In Hand', N'Bank') OR pg.GroupName IN (N'Cash In Hand', N'Bank')))
+                SELECT CONVERT(CHAR(10), CAST(h.JournalDate AS DATE), 120) AS date,
+                       CAST(SUM(CASE WHEN acc.kind = N'Cash' THEN ISNULL(j.DebitAmount, 0) ELSE 0 END) AS DECIMAL(18,2)) AS cash_in,
+                       CAST(SUM(CASE WHEN acc.kind = N'Cash' THEN ISNULL(j.CreditAmount, 0) ELSE 0 END) AS DECIMAL(18,2)) AS cash_out,
+                       CAST(SUM(CASE WHEN acc.kind = N'Bank' THEN ISNULL(j.DebitAmount, 0) ELSE 0 END) AS DECIMAL(18,2)) AS bank_in,
+                       CAST(SUM(CASE WHEN acc.kind = N'Bank' THEN ISNULL(j.CreditAmount, 0) ELSE 0 END) AS DECIMAL(18,2)) AS bank_out
+                FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID JOIN acc ON acc.AccountID = j.LedgerID
+                WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate >= DATEADD(DAY, -13, @today)
+                GROUP BY CAST(h.JournalDate AS DATE) ORDER BY date DESC;
+                -- 3. latest 25 cash / bank entries other than sales bills (expenses, returns, transfers), with the other ledger
+                ;WITH acc AS (SELECT a.AccountID, a.Name, CASE WHEN g.GroupName LIKE N'%Cash%' OR pg.GroupName LIKE N'%Cash%' THEN N'Cash' ELSE N'Bank' END AS kind
+                              FROM dbo.Accounts a JOIN dbo.AccountGroups g ON g.GroupID = a.GroupID LEFT JOIN dbo.AccountGroups pg ON pg.GroupID = g.ParentID
+                              WHERE ISNULL(a.IsDeleted, 0) = 0 AND a.IsActive = 1 AND (g.GroupName IN (N'Cash In Hand', N'Bank') OR pg.GroupName IN (N'Cash In Hand', N'Bank')))
+                SELECT TOP 25 CONVERT(VARCHAR(16), h.JournalDate, 120) AS date, acc.kind, acc.Name AS account,
+                       ISNULL(h.VoucherName, N'') AS type, h.VoucherNumber AS no,
+                       COALESCE(NULLIF(LTRIM(RTRIM(ra.Name)), N''), NULLIF(LTRIM(RTRIM(rp.PersonName)), N''), N'') AS other,
+                       NULLIF(LTRIM(RTRIM(CONCAT(h.Narration, N' ', j.Description))), N'') AS note,
+                       CAST(ISNULL(j.DebitAmount, 0) - ISNULL(j.CreditAmount, 0) AS DECIMAL(18,2)) AS amount
+                FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID JOIN acc ON acc.AccountID = j.LedgerID
+                LEFT JOIN dbo.Accounts ra ON ra.AccountID = j.RelatedLedgerID
+                LEFT JOIN dbo.Persons rp ON rp.LedgerID = j.RelatedLedgerID
+                WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND ISNULL(h.VoucherName, N'') <> N'SalesInvoice'
+                  AND (ISNULL(j.DebitAmount, 0) <> 0 OR ISNULL(j.CreditAmount, 0) <> 0)
+                ORDER BY h.JournalDate DESC, h.JournalID DESC;
+
+                """),
+
+            // Reorder by supplier: out of stock, below re-order level or running out within @within days (average daily sales
+            // of the last @days), each item under its cheapest supplier (lowest cost per base unit on that supplier's latest
+            // bill); suggested quantity covers @cover days of sales.
+            ["supplierReorder"] = (p => new Args { days = Clamp(Num(p, "days"), 7, 180, 30), within = Clamp(Num(p, "within"), 0, 90, 15),
+                                                   cover = Clamp(Num(p, "cover"), 7, 120, 30) }, $"""
+                {RU}
+                -- Reorder by supplier: items out of stock, below their re-order level or running out within @within days at the average
+                -- daily sales of the last @days, each under its cheapest supplier (lowest cost per base unit on that supplier's latest
+                -- bill; same price: bought more recently). Suggested quantity = enough for @cover days of sales, less the stock.
+                DECLARE @today DATE = CAST(GETDATE() AS DATE);
+                DECLARE @start DATE = DATEADD(DAY, 1 - @days, @today);
+                DECLARE @firstSale DATE = (SELECT CAST(MIN(TransactionDate) AS DATE) FROM dbo.StockMovement WHERE VoucherType = 1 AND ISNULL(IsDeleted, 0) = 0);
+                DECLARE @effStart DATE = CASE WHEN @firstSale > @start THEN @firstSale ELSE @start END;
+                DECLARE @effDays INT = CASE WHEN DATEDIFF(DAY, @effStart, @today) + 1 < 1 THEN 1 ELSE DATEDIFF(DAY, @effStart, @today) + 1 END;
+                ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.IsDeleted = 0 GROUP BY b.ItemID),
+                sw AS (SELECT ItemID, SUM(CASE WHEN VoucherType = 1 THEN BaseQuantity ELSE -BaseQuantity END) AS sold
+                       FROM dbo.StockMovement WHERE ISNULL(IsDeleted, 0) = 0 AND VoucherType IN (1, 3) AND TransactionDate >= @effStart AND TransactionDate < DATEADD(DAY, 1, @today)
+                       GROUP BY ItemID),
+                ls AS (SELECT ItemID, MAX(TransactionDate) AS last_sale FROM dbo.StockMovement WHERE ISNULL(IsDeleted, 0) = 0 AND VoucherType = 1 GROUP BY ItemID),
+                pu AS (SELECT m.ItemID, m.LedgerID, m.TransactionDate, m.TransactionID, m.BaseQuantity, ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS rate
+                       FROM dbo.StockMovement m WHERE m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 AND m.LedgerID IS NOT NULL),
+                sl AS (SELECT ItemID, LedgerID, rate, TransactionDate, BaseQuantity,
+                              ROW_NUMBER() OVER (PARTITION BY ItemID, LedgerID ORDER BY TransactionDate DESC, TransactionID DESC) AS rn FROM pu),
+                rk AS (SELECT ItemID, LedgerID, rate, TransactionDate, BaseQuantity,
+                              ROW_NUMBER() OVER (PARTITION BY ItemID ORDER BY rate, TransactionDate DESC) AS price_rank,
+                              ROW_NUMBER() OVER (PARTITION BY ItemID ORDER BY TransactionDate DESC) AS recent_rank,
+                              COUNT(*) OVER (PARTITION BY ItemID) AS suppliers
+                       FROM sl WHERE rn = 1),
+                x AS (SELECT im.ItemID, im.ItemCode, im.ItemName, im.BaseUnitID, im.ProductGrouptID, NULLIF(im.ReOrderLevel, 0) AS reorder_level,
+                             ISNULL(st.stock, 0) AS stock, CASE WHEN ISNULL(sw.sold, 0) > 0 THEN sw.sold ELSE 0 END AS sold, ls.last_sale,
+                             CASE WHEN ISNULL(sw.sold, 0) > 0 THEN sw.sold * 1.0 / @effDays ELSE 0 END AS avg_daily
+                      FROM dbo.ItemMaster im
+                      LEFT JOIN st ON st.ItemID = im.ItemID LEFT JOIN sw ON sw.ItemID = im.ItemID LEFT JOIN ls ON ls.ItemID = im.ItemID
+                      WHERE im.IsActive = 1 AND im.IsDeleted = 0 AND ISNULL(im.Disabled, 0) = 0
+                        AND EXISTS (SELECT 1 FROM rk WHERE rk.ItemID = im.ItemID)),
+                y AS (SELECT x.*, CASE WHEN x.avg_daily > 0 THEN CASE WHEN x.stock <= 0 THEN 0 ELSE x.stock / x.avg_daily END END AS days_left,
+                             CASE WHEN x.stock <= 0 THEN N'Out of stock'
+                                  WHEN x.avg_daily > 0 AND x.stock / x.avg_daily <= @within THEN N'Running out'
+                                  WHEN x.reorder_level IS NOT NULL AND x.stock <= x.reorder_level THEN N'Below re-order level' END AS status
+                      FROM x)
+                SELECT b.LedgerID AS supplier_id, ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', b.LedgerID)) AS supplier,
+                       COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N''), NULLIF(LTRIM(RTRIM(sp.ContactPhone)), N''), NULLIF(LTRIM(RTRIM(sp.WorkPhone)), N'')) AS phone,
+                       y.ItemID AS item_id, y.ItemCode AS code, y.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group, u.UnitCode AS unit,
+                       y.status, CAST(y.stock AS DECIMAL(18,3)) AS stock, CAST(y.reorder_level AS DECIMAL(18,3)) AS reorder_level,
+                       CAST(y.sold AS DECIMAL(18,3)) AS sold, @effDays AS period_days, CAST(y.avg_daily AS DECIMAL(18,3)) AS avg_daily,
+                       CAST(y.days_left AS DECIMAL(18,1)) AS days_left,
+                       CONVERT(CHAR(10), CASE WHEN y.avg_daily > 0 THEN DATEADD(DAY, CAST(FLOOR(ISNULL(y.days_left, 0)) AS INT), @today) END, 120) AS runout_date,
+                       CONVERT(CHAR(10), y.last_sale, 120) AS last_sale,
+                       CAST(CASE WHEN y.avg_daily > 0 THEN CASE WHEN CEILING(y.avg_daily * @cover - CASE WHEN y.stock > 0 THEN y.stock ELSE 0 END) > 0
+                                                                THEN CEILING(y.avg_daily * @cover - CASE WHEN y.stock > 0 THEN y.stock ELSE 0 END) ELSE 0 END END AS DECIMAL(18,0)) AS suggested_qty,
+                       CAST(b.rate AS DECIMAL(18,2)) AS rate, CONVERT(CHAR(10), b.TransactionDate, 120) AS rate_date, CAST(b.BaseQuantity AS DECIMAL(18,3)) AS last_qty_here,
+                       b.suppliers,
+                       NULLIF(LTRIM(RTRIM(lsp.PersonName)), N'') AS last_supplier, CAST(l.rate AS DECIMAL(18,2)) AS last_rate, CONVERT(CHAR(10), l.TransactionDate, 120) AS last_purchase,
+                       CAST(CASE WHEN l.rate > b.rate THEN l.rate - b.rate ELSE 0 END AS DECIMAL(18,2)) AS saving_per_unit,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price
+                FROM y
+                JOIN rk b ON b.ItemID = y.ItemID AND b.price_rank = 1
+                JOIN rk l ON l.ItemID = y.ItemID AND l.recent_rank = 1
+                LEFT JOIN dbo.Persons sp ON sp.LedgerID = b.LedgerID
+                LEFT JOIN dbo.Persons lsp ON lsp.LedgerID = l.LedgerID
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = y.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                LEFT JOIN dbo.Units u ON u.UnitID = y.BaseUnitID
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice FROM dbo.ItemPrices p JOIN dbo.ItemBatches ib ON ib.ItemBatchID = p.ItemBatchID
+                             WHERE ib.ItemID = y.ItemID AND ib.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = y.BaseUnitID
+                             ORDER BY p.PriceCategoryID, ib.ItemBatchID DESC) pr
+                WHERE y.status IS NOT NULL
+                ORDER BY supplier, CASE y.status WHEN N'Out of stock' THEN 0 WHEN N'Running out' THEN 1 ELSE 2 END, y.days_left, y.ItemName;
+
+                """),
+
+            // One item in full: 1 item (prices of the newest batch, stock, sold in 30 / 90 days, days of stock left,
+            // last purchase + supplier), 2 stock per warehouse, 3 batches, 4 prices per unit / price list, 5 barcodes,
+            // 6 sales per month (last 6), 7 latest 20 stock movements (+ in / - out, base units),
+            // 8 suppliers compared (latest cost per base unit each, suggested = cheapest), 9 latest 30 purchase lines.
+            ["itemDetail"] = (p => new Args { id = Math.Max(1, Math.Min(long.MaxValue, Num(p, "id") ?? 0)) }, $"""
+                {RU}
+                DECLARE @today DATE = CAST(GETDATE() AS DATE);
+                DECLARE @batch BIGINT = (SELECT TOP 1 ItemBatchID FROM dbo.ItemBatches WHERE ItemID = @id AND IsDeleted = 0 ORDER BY ItemBatchID DESC);
+                -- 1. the item
+                ;WITH st AS (SELECT SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock, SUM(CASE WHEN w.Name = N'Damage' THEN ws.Stock ELSE 0 END) AS damage
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.ItemID = @id AND b.IsDeleted = 0),
+                mv AS (SELECT MAX(CASE WHEN VoucherType = 1 THEN TransactionDate END) AS last_sale,
+                              SUM(CASE WHEN TransactionDate >= DATEADD(DAY, -29, @today) THEN CASE VoucherType WHEN 1 THEN BaseQuantity WHEN 3 THEN -BaseQuantity ELSE 0 END ELSE 0 END) AS sold30,
+                              SUM(CASE WHEN TransactionDate >= DATEADD(DAY, -89, @today) THEN CASE VoucherType WHEN 1 THEN BaseQuantity WHEN 3 THEN -BaseQuantity ELSE 0 END ELSE 0 END) AS sold90,
+                              SUM(CASE VoucherType WHEN 1 THEN BaseQuantity WHEN 3 THEN -BaseQuantity ELSE 0 END) AS sold_total,
+                              SUM(CASE WHEN VoucherType = 2 THEN BaseQuantity ELSE 0 END) AS purchased_total
+                       FROM dbo.StockMovement WHERE ItemID = @id AND ISNULL(IsDeleted, 0) = 0),
+                lp AS (SELECT TOP 1 m.TransactionDate, m.BaseQuantity, m.BaseUnitPrice, m.VoucherNumber, m.LedgerID FROM dbo.StockMovement m
+                       WHERE m.ItemID = @id AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 ORDER BY m.TransactionDate DESC, m.TransactionID DESC)
+                SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item,
+                       NULLIF(LTRIM(RTRIM(im.Description)), N'') AS description, NULLIF(LTRIM(RTRIM(im.Description1)), N'') AS description1,
+                       NULLIF(LTRIM(RTRIM(im.Description2)), N'') AS description2, NULLIF(LTRIM(RTRIM(im.Alias)), N'') AS alias,
+                       NULLIF(LTRIM(RTRIM(im.PartNo)), N'') AS part_no, NULLIF(LTRIM(RTRIM(im.ManufacturerItemCode)), N'') AS mfr_code,
+                       NULLIF(LTRIM(RTRIM(im.HSNCode)), N'') AS hsn, pc.CategoryName AS category, pg.GroupName AS item_group,
+                       u.UnitCode AS unit, u.UnitDescription AS unit_name,
+                       CAST(NULLIF(im.ReOrderLevel, 0) AS DECIMAL(18,3)) AS reorder_level, CAST(NULLIF(im.ReOrderQty, 0) AS DECIMAL(18,3)) AS reorder_qty,
+                       CAST(NULLIF(im.StockMin, 0) AS DECIMAL(18,3)) AS stock_min, CAST(NULLIF(im.StockMax, 0) AS DECIMAL(18,3)) AS stock_max,
+                       CAST(im.IsActive AS INT) AS is_active, CAST(ISNULL(im.Disabled, 0) AS INT) AS disabled, CAST(ISNULL(im.HideInPOS, 0) AS INT) AS hide_in_pos,
+                       CONVERT(CHAR(10), im.CreatedDate, 120) AS created,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp, CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price,
+                       CAST(CASE WHEN pr.SalesPrice > 0 AND pr.PurchasePrice > 0 THEN (pr.SalesPrice - pr.PurchasePrice) * 100 / pr.SalesPrice END AS DECIMAL(9,2)) AS gp_pct,
+                       CAST(ISNULL(st.stock, 0) AS DECIMAL(18,3)) AS stock, CAST(ISNULL(st.damage, 0) AS DECIMAL(18,3)) AS damage,
+                       CAST(ISNULL(st.stock, 0) * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS stock_cost,
+                       CAST(ISNULL(st.stock, 0) * ISNULL(pr.SalesPrice, 0) AS DECIMAL(18,2)) AS stock_value,
+                       CONVERT(VARCHAR(16), mv.last_sale, 120) AS last_sale,
+                       CAST(ISNULL(mv.sold30, 0) AS DECIMAL(18,3)) AS sold30, CAST(ISNULL(mv.sold90, 0) AS DECIMAL(18,3)) AS sold90,
+                       CAST(ISNULL(mv.sold_total, 0) AS DECIMAL(18,3)) AS sold_total, CAST(ISNULL(mv.purchased_total, 0) AS DECIMAL(18,3)) AS purchased_total,
+                       CAST(CASE WHEN mv.sold30 > 0 THEN ISNULL(st.stock, 0) * 30 / mv.sold30 END AS DECIMAL(18,0)) AS days_cover,
+                       CONVERT(CHAR(10), lp.TransactionDate, 120) AS last_purchase, CAST(lp.BaseQuantity AS DECIMAL(18,3)) AS last_purchase_qty,
+                       CAST(lp.BaseUnitPrice AS DECIMAL(18,2)) AS last_purchase_rate, lp.VoucherNumber AS last_purchase_no,
+                       NULLIF(LTRIM(RTRIM(sup.PersonName)), N'') AS supplier
+                FROM dbo.ItemMaster im
+                CROSS JOIN st CROSS JOIN mv
+                LEFT JOIN lp ON 1 = 1
+                LEFT JOIN dbo.Persons sup ON sup.LedgerID = lp.LedgerID
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.PurchasePrice, p.MRP FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                             ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+                WHERE im.ItemID = @id AND im.IsDeleted = 0;
+                -- 2. stock per warehouse
+                SELECT ISNULL(w.Name, CONCAT(N'Warehouse ', ws.WarehouseID)) AS warehouse, CAST(SUM(ws.Stock) AS DECIMAL(18,3)) AS stock
+                FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                WHERE b.ItemID = @id AND b.IsDeleted = 0
+                GROUP BY ws.WarehouseID, w.Name ORDER BY ws.WarehouseID;
+                -- 3. batches (newest first): base-unit standard price and stock of each
+                SELECT b.ItemBatchID AS batch_id, NULLIF(LTRIM(RTRIM(b.BatchNo)), N'') AS batch_no, NULLIF(LTRIM(RTRIM(b.EANBarcode)), N'') AS ean,
+                       b.SystemBarcode AS system_barcode, CONVERT(CHAR(10), b.ExpiryDate, 120) AS expiry, CONVERT(CHAR(10), b.LastPurchaseDate, 120) AS last_purchase,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp, CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price,
+                       CAST(ISNULL(s.stock, 0) AS DECIMAL(18,3)) AS stock
+                FROM dbo.ItemBatches b
+                JOIN dbo.ItemMaster im ON im.ItemID = b.ItemID
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.PurchasePrice, p.MRP FROM dbo.ItemPrices p
+                             WHERE p.ItemBatchID = b.ItemBatchID AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID ORDER BY p.PriceCategoryID) pr
+                OUTER APPLY (SELECT SUM(ws.Stock) AS stock FROM dbo.WarehouseStocks ws WHERE ws.ItemBatchID = b.ItemBatchID) s
+                WHERE b.ItemID = @id AND b.IsDeleted = 0
+                ORDER BY b.ItemBatchID DESC;
+                -- 4. prices of the newest batch: every unit and price list
+                SELECT ISNULL(u.UnitCode, N'Base') AS unit, pcat.PriceCategoryName AS price_list,
+                       CAST(p.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(p.MRP, 0) AS DECIMAL(18,2)) AS mrp,
+                       CAST(p.PurchasePrice AS DECIMAL(18,2)) AS purchase_price, CAST(NULLIF(p.DiscountPerc, 0) AS DECIMAL(9,2)) AS discount_pct
+                FROM dbo.ItemPrices p
+                LEFT JOIN dbo.Units u ON u.UnitID = p.UnitID
+                LEFT JOIN dbo.PriceCategory pcat ON pcat.PriceCategoryID = p.PriceCategoryID
+                WHERE p.ItemBatchID = @batch AND p.IsDeleted = 0
+                ORDER BY p.PriceCategoryID, p.UnitID;
+                -- 5. barcodes
+                SELECT DISTINCT LTRIM(RTRIM(x.Barcode)) AS barcode, u.UnitCode AS unit
+                FROM dbo.ItemBarcodes x LEFT JOIN dbo.Units u ON u.UnitID = x.UnitID
+                WHERE x.ItemID = @id AND x.IsDeleted = 0 AND ISNULL(x.Barcode, '') <> '';
+                -- 6. sales per month, last 6 months (bills, as on the bill: quantity in the unit sold)
+                SELECT CONVERT(CHAR(7), h.TransactionDate, 120) AS month, CAST(SUM(x.Quantity) AS DECIMAL(18,3)) AS qty,
+                       CAST(SUM(x.NetTotal) AS DECIMAL(18,2)) AS sales, CAST(SUM(x.Profit) AS DECIMAL(18,2)) AS profit, COUNT(DISTINCT x.TransactionID) AS bills
+                FROM dbo.SalesDetails x
+                JOIN dbo.SalesHeader h ON h.TransactionID = x.TransactionID AND h.IsActive = 1 AND h.IsDeleted = 0
+                WHERE x.ItemCode = @id AND h.TransactionDate >= DATEADD(MONTH, -5, DATEFROMPARTS(YEAR(@today), MONTH(@today), 1))
+                GROUP BY CONVERT(CHAR(7), h.TransactionDate, 120) ORDER BY month DESC;
+                -- 7. latest 20 stock movements (+ in, - out, base units)
+                SELECT TOP 20 CONVERT(VARCHAR(16), m.TransactionDate, 120) AS date, ISNULL(m.VoucherName, CONCAT(N'Type ', m.VoucherType)) AS type,
+                       m.VoucherNumber AS no, CAST(CASE WHEN m.TransactionType IN (1, 3) THEN m.BaseQuantity ELSE -m.BaseQuantity END AS DECIMAL(18,3)) AS qty,
+                       CAST(m.BaseUnitPrice AS DECIMAL(18,2)) AS rate, NULLIF(LTRIM(RTRIM(pp.PersonName)), N'') AS party
+                FROM dbo.StockMovement m
+                LEFT JOIN dbo.Persons pp ON pp.LedgerID = m.LedgerID
+                WHERE m.ItemID = @id AND ISNULL(m.IsDeleted, 0) = 0
+                ORDER BY m.TransactionDate DESC, m.TransactionID DESC;
+                -- 8. suppliers compared: every supplier this item was bought from, rate = cost per base unit (after discount) of
+                --    their latest bill; suggested = lowest latest rate (ties: bought more recently)
+                ;WITH pu AS (SELECT m.LedgerID, m.TransactionDate, m.TransactionID, m.BaseQuantity,
+                                    ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS rate
+                             FROM dbo.StockMovement m
+                             WHERE m.ItemID = @id AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 AND m.LedgerID IS NOT NULL),
+                ag AS (SELECT LedgerID, COUNT(*) AS purchases, SUM(BaseQuantity) AS qty, MIN(rate) AS min_rate, MAX(rate) AS max_rate,
+                              SUM(BaseQuantity * rate) / NULLIF(SUM(BaseQuantity), 0) AS avg_rate, MIN(TransactionDate) AS first_date, MAX(TransactionDate) AS last_date
+                       FROM pu GROUP BY LedgerID),
+                la AS (SELECT LedgerID, rate, BaseQuantity AS qty, ROW_NUMBER() OVER (PARTITION BY LedgerID ORDER BY TransactionDate DESC, TransactionID DESC) AS rn FROM pu),
+                x AS (SELECT ag.*, la.rate AS last_rate, la.qty AS last_qty,
+                             ROW_NUMBER() OVER (ORDER BY la.rate, ag.last_date DESC) AS price_rank,
+                             MIN(la.rate) OVER () AS best_rate, COUNT(*) OVER () AS suppliers,
+                             MAX(ag.last_date) OVER () AS latest_date
+                      FROM ag JOIN la ON la.LedgerID = ag.LedgerID AND la.rn = 1)
+                SELECT x.LedgerID AS supplier_id, ISNULL(NULLIF(LTRIM(RTRIM(p.PersonName)), N''), CONCAT(N'Ledger ', x.LedgerID)) AS supplier,
+                       COALESCE(NULLIF(LTRIM(RTRIM(p.Mobile)), N''), NULLIF(LTRIM(RTRIM(p.Phone)), N''), NULLIF(LTRIM(RTRIM(p.ContactPhone)), N''), NULLIF(LTRIM(RTRIM(p.WorkPhone)), N'')) AS phone,
+                       x.purchases, CAST(x.qty AS DECIMAL(18,3)) AS qty,
+                       CAST(x.last_rate AS DECIMAL(18,2)) AS last_rate, CAST(x.last_qty AS DECIMAL(18,3)) AS last_qty,
+                       CAST(x.min_rate AS DECIMAL(18,2)) AS min_rate, CAST(x.max_rate AS DECIMAL(18,2)) AS max_rate, CAST(x.avg_rate AS DECIMAL(18,2)) AS avg_rate,
+                       CONVERT(CHAR(10), x.first_date, 120) AS first_purchase, CONVERT(CHAR(10), x.last_date, 120) AS last_purchase,
+                       x.price_rank, x.suppliers,
+                       CAST(CASE WHEN x.suppliers > 1 AND x.price_rank = 1 THEN 1 ELSE 0 END AS INT) AS suggested,
+                       CAST(CASE WHEN x.last_date = x.latest_date THEN 1 ELSE 0 END AS INT) AS latest,
+                       CAST(x.last_rate - x.best_rate AS DECIMAL(18,2)) AS above_best,
+                       CAST(CASE WHEN x.best_rate > 0 THEN (x.last_rate - x.best_rate) * 100 / x.best_rate END AS DECIMAL(9,2)) AS above_best_pct
+                FROM x LEFT JOIN dbo.Persons p ON p.LedgerID = x.LedgerID
+                ORDER BY x.price_rank;
+                -- 9. purchase history: latest 30 purchase lines (base units, cost per base unit)
+                SELECT TOP 30 CONVERT(CHAR(10), m.TransactionDate, 120) AS date, m.VoucherNumber AS no, m.LedgerID AS supplier_id,
+                       ISNULL(NULLIF(LTRIM(RTRIM(pp.PersonName)), N''), N'—') AS supplier, CAST(m.BaseQuantity AS DECIMAL(18,3)) AS qty,
+                       CAST(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS DECIMAL(18,2)) AS rate,
+                       CAST(m.BaseQuantity * ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS DECIMAL(18,2)) AS amount
+                FROM dbo.StockMovement m
+                LEFT JOIN dbo.Persons pp ON pp.LedgerID = m.LedgerID
+                WHERE m.ItemID = @id AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0
+                ORDER BY m.TransactionDate DESC, m.TransactionID DESC;
+
+                """),
         };
 
         public async Task<QbizoResult> runReport(QbizoReportRequest request, CancellationToken ct)
@@ -408,7 +741,7 @@ namespace Mizara_Erp.Server.Repository
             try { args = def.args(request!.@params ?? new()); }
             catch (BadParams e) { return new QbizoResult { ok = false, code = "BAD_PARAMS", message = e.Message }; }
 
-            var key = $"qbizo|{name}|{args.from:yyyy-MM-dd}|{args.to:yyyy-MM-dd}|{args.limit}|{args.id}|{args.days}";
+            var key = $"qbizo|{name}|{args.from:yyyy-MM-dd}|{args.to:yyyy-MM-dd}|{args.limit}|{args.id}|{args.days}|{args.within}|{args.cover}|{args.exact?.ToUpperInvariant()}";
             if (cache.TryGetValue(key, out QbizoResult? hit) && hit != null) return hit;
 
             try
@@ -421,6 +754,14 @@ namespace Mizara_Erp.Server.Repository
                 if (args.limit != null) cmd.Parameters.Add("@limit", SqlDbType.Int).Value = args.limit.Value;
                 if (args.id != null) cmd.Parameters.Add("@id", SqlDbType.BigInt).Value = args.id.Value;
                 if (args.days != null) cmd.Parameters.Add("@days", SqlDbType.Int).Value = args.days.Value;
+                if (args.within != null) cmd.Parameters.Add("@within", SqlDbType.Int).Value = args.within.Value;
+                if (args.cover != null) cmd.Parameters.Add("@cover", SqlDbType.Int).Value = args.cover.Value;
+                if (args.words != null)
+                {
+                    for (int i = 0; i < 4; i++) cmd.Parameters.Add($"@w{i + 1}", SqlDbType.NVarChar, 210).Value = args.words[i];
+                    cmd.Parameters.Add("@exact", SqlDbType.NVarChar, 100).Value = args.exact ?? "";
+                    cmd.Parameters.Add("@prefix", SqlDbType.NVarChar, 210).Value = args.prefix ?? "%";
+                }
 
                 var sets = new List<List<Dictionary<string, object?>>>();
                 await using var rd = await cmd.ExecuteReaderAsync(ct);

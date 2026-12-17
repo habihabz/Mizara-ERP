@@ -116,7 +116,7 @@ class _SplashScreenState extends State<SplashScreen>
                           ],
                         ),
                         child: Image.asset(
-                          'assets/images/mizara-logo.png',
+                          'assets/images/mizara-icon.png',
                           width: 110,
                           height: 110,
                           fit: BoxFit.contain,
@@ -129,7 +129,7 @@ class _SplashScreenState extends State<SplashScreen>
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: const Text(
-                              'T',
+                              'M',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 48,
@@ -140,13 +140,13 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                       ),
                       const SizedBox(height: 24),
-                      const Text(
-                        'T-COMP',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 3,
+                      Image.asset(
+                        'assets/images/mizara-logo-light.png',
+                        width: 200,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Text(
+                          'MIZARA',
+                          style: TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900, letterSpacing: 3),
                         ),
                       ),
                       const SizedBox(height: 8),

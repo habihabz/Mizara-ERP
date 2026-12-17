@@ -12,5 +12,10 @@ namespace Mizara_Erp.Server.Services
 
         List<UsernameReminder> sendUsernameReminder(PasswordResetParms passwordResetParms);
 
+        // "Remember me" sessions (hash = SHA-256 hex of the refresh token)
+        DbResult createRefreshToken(string username, string hash, string? device);
+        RefreshTokenResult useRefreshToken(string hash, string newHash);
+        DbResult revokeRefreshToken(string hash);
+
     }
 }

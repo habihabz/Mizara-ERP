@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Mizara_Erp.Server.Controllers
 {
@@ -54,6 +55,12 @@ namespace Mizara_Erp.Server.Controllers
                         user = user
 
                     };
+                    if (Login.remember)
+                    {
+                        var refresh = NewRefreshToken();
+                        if (_ilogin.createRefreshToken(Login.username, HashToken(refresh), Login.device).id > 0)
+                            credentials.refreshToken = refresh;
+                    }
                     return Ok(credentials);
                 }
                 else
@@ -68,6 +75,63 @@ namespace Mizara_Erp.Server.Controllers
             }
         }
 
+
+        // ───────── "Remember me" (staff apps) ─────────
+        // The refresh token is 32 random bytes; only its SHA-256 is stored. Each call rotates it:
+        // the old one stops working, and presenting it again ends the whole session (theft check).
+
+        private static string NewRefreshToken() =>
+            Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        private static string HashToken(string token) =>
+            Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
+
+        private static bool LooksLikeRefreshToken(string? t) => !string.IsNullOrEmpty(t) && t.Length >= 40 && t.Length <= 100;
+
+        /// <summary>Swap a refresh token for a new JWT + new refresh token. 401 = sign in again.</summary>
+        [HttpPost("refreshToken")]
+        [EnableRateLimiting("auth")]
+        public ActionResult<Credentials> refreshToken([FromBody] RefreshTokenRequest request)
+        {
+            Response.Headers.CacheControl = "no-store";
+            if (!LooksLikeRefreshToken(request?.refreshToken))
+                return Unauthorized(new Credentials { message = "Please sign in again", user = null });
+            try
+            {
+                var next = NewRefreshToken();
+                var result = _ilogin.useRefreshToken(HashToken(request!.refreshToken!), HashToken(next));
+                if (result.id <= 0 || string.IsNullOrEmpty(result.username))
+                    return Unauthorized(new Credentials { message = "Your session has ended. Please sign in again.", user = null });
+
+                User user = _iusers.getUserByUsername(result.username);
+                user.u_password = "";
+                return Ok(new Credentials
+                {
+                    username = result.username,
+                    token = _jwtAuthManager.GenerateToken(result.username),
+                    refreshToken = next,
+                    message = "Success",
+                    user = user
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error in refreshToken");
+                return StatusCode(StatusCodes.Status500InternalServerError, new Credentials { message = "Could not renew the session", user = null });
+            }
+        }
+
+        /// <summary>Sign out: ends the remembered session on the server.</summary>
+        [HttpPost("logout")]
+        public ActionResult logout([FromBody] RefreshTokenRequest request)
+        {
+            if (LooksLikeRefreshToken(request?.refreshToken))
+            {
+                try { _ilogin.revokeRefreshToken(HashToken(request!.refreshToken!)); }
+                catch (Exception ex) { _logger.LogError(ex, "Error in logout"); }
+            }
+            return Ok(new { message = "Success" });
+        }
 
         [HttpPost("sendPasswordResetCode")]
         public PasswordResetResult sendPasswordResetCode([FromBody] PasswordResetParms passwordResetParms)

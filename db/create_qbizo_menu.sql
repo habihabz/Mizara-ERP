@@ -43,7 +43,7 @@ WHERE m.m_link = 'qbizo-forecast' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r W
 SELECT m_id, m_name, m_link, m_parrent FROM dbo.Menus WHERE m_id = @menuId OR m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast');
 GO
 
-/* Who may read Qbizo through the server API: an active admin, or an active user whose role has the qbizo-reports, qbizo-margins, qbizo-forecast or qbizo-customers menu. */
+/* Who may read Qbizo through the server API: an active admin, or an active user whose role has the qbizo-reports, qbizo-margins, qbizo-forecast, qbizo-customers or qbizo-items menu. */
 CREATE OR ALTER PROCEDURE dbo.checkQbizoAccess
     @username NVARCHAR(100)
 AS
@@ -54,7 +54,7 @@ BEGIN
         WHERE u.u_username = @username AND ISNULL(u.u_active_yn, 'Y') = 'Y'
           AND (u.u_is_admin = 'Y'
                OR EXISTS (SELECT 1 FROM dbo.RoleMenu rm JOIN dbo.Menus m ON m.m_id = rm.rm_menu
-                          WHERE rm.rm_role = u.u_role_id AND m.m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-customers')))
+                          WHERE rm.rm_role = u.u_role_id AND m.m_link LIKE 'qbizo-%'))
     ) THEN 'Y' ELSE 'N' END AS allowed;
 END;
 GO

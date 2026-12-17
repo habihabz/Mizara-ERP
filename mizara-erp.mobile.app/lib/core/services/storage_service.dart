@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/api_constants.dart';
 import '../../models/user_model.dart';
@@ -52,7 +54,22 @@ class StorageService {
     final p = await _prefs;
     final saved = p.getString(_keyServerUrl);
     if (saved != null && saved.trim().isNotEmpty) {
+      // The old placeholder default never pointed at a real server.
+      if (saved.contains('YOUR-MIZARA-API')) {
+        await p.remove(_keyServerUrl);
+        return defaultServerUrl;
+      }
       return saved.trim();
+    }
+    return defaultServerUrl;
+  }
+
+  /// The browser version served by an ERP server (e.g. https://erp.mizarafancy.com/m/) talks to that same server;
+  /// the phone apps and a local `flutter run` use production.
+  static String get defaultServerUrl {
+    if (kIsWeb) {
+      final host = Uri.base.host;
+      if (host.isNotEmpty && host != 'localhost' && host != '127.0.0.1') return Uri.base.origin;
     }
     return ApiConstants.defaultProductionUrl;
   }
@@ -67,9 +84,35 @@ class StorageService {
     return p.getString(_keySavedUsername);
   }
 
+  // ─── "Remember me" refresh token: platform keystore, never shared_preferences ───
+  static const _secure = FlutterSecureStorage();
+  static const String _keyRefresh = 'auth_refresh_token';
+
+  static Future<void> saveRefreshToken(String? token) async {
+    try {
+      if (token == null || token.isEmpty) {
+        await _secure.delete(key: _keyRefresh);
+      } else {
+        await _secure.write(key: _keyRefresh, value: token);
+      }
+    } catch (_) {
+      // keystore unavailable: the session simply won't be remembered
+    }
+  }
+
+  static Future<String?> getRefreshToken() async {
+    try {
+      final t = await _secure.read(key: _keyRefresh);
+      return (t == null || t.isEmpty) ? null : t;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> clearAuth() async {
     final p = await _prefs;
     await p.remove(_keyToken);
     await p.remove(_keyUser);
+    await saveRefreshToken(null);
   }
 }

@@ -17,6 +17,9 @@ namespace Mizara_Erp.Server.Models
         // Common write result of every createOrUpdate*/delete* SP
         public DbSet<DbResult> DbResult { get; set; }
 
+        // "Remember me" refresh-token rotation (useRefreshToken)
+        public DbSet<RefreshTokenResult> RefreshTokenResults { get; set; }
+
         // Offline ERP: WhatsApp community invites
         public DbSet<WhatsAppInvite> WhatsAppInvites { get; set; }
 

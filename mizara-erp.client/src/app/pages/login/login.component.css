@@ -290,3 +290,14 @@
 .website-link .fa-external-link { font-size: 11px; opacity: .7; }
 .footer-text a { color: #E8CF9F; text-decoration: none; }
 .footer-text a:hover { text-decoration: underline; }
+
+/* "Open mobile version": only on phone-sized screens (nginx sends phones to /m/ unless they chose the full site) */
+.mobile-version-link {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mobile-version-link {
+    display: flex;
+  }
+}
