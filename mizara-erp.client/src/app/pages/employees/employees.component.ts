@@ -69,6 +69,7 @@ export class EmployeesComponent implements OnInit, OnDestroy {
     { headerName: "Name", field: "e_name", pinned: 'left' },
     { headerName: "Designation", field: "e_designation_name" },
     { headerName: "Shop", field: "e_shop_name" },
+    { headerName: "Also works at", field: "e_other_shop_names" },
     {
       headerName: "Phone",
       valueGetter: (params) => (params.data.e_country_code || '') + (params.data.e_phone || '')
@@ -244,6 +245,7 @@ export class EmployeesComponent implements OnInit, OnDestroy {
       return;
     }
 
+    e.e_other_shops = this.otherShopIds().join(',');
     e.e_cre_by = this.currentUser.u_id;
     this.iemployeeService.createOrUpdateEmployee(e).subscribe(
       (data: DbResult) => {
@@ -263,6 +265,17 @@ export class EmployeesComponent implements OnInit, OnDestroy {
 
   onDesignationChange(value: any) { this.employee.e_designation = +value || 0; }
   onShopChange(value: any) { this.employee.e_shop = +value || 0; }
+
+  /** Other shops (besides the home shop) the staff member may start their day at — comma separated ids. */
+  private otherShopIds(): number[] {
+    return (this.employee.e_other_shops || '').split(',').map(x => +x).filter(x => x > 0 && x !== this.employee.e_shop);
+  }
+  hasOtherShop(id: number): boolean { return this.otherShopIds().includes(id); }
+  toggleOtherShop(id: number) {
+    const ids = this.otherShopIds();
+    const next = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
+    this.employee.e_other_shops = next.join(',');
+  }
   onUserChange(value: any) { this.employee.e_user = +value || 0; }
   onCountryCodeChange(value: string) { this.employee.e_country_code = value === '0' ? '' : value; }
   onHomeCountryCodeChange(value: string) { this.employee.e_home_country_code = value === '0' ? '' : value; }

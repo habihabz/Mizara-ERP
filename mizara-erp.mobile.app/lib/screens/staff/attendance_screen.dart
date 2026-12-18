@@ -21,6 +21,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
   bool _loading = true;
   String? _error;
   final Set<int> _busy = {};
+  List<Map<String, dynamic>> _openDays = [];
 
   bool get _isToday => DateUtils.isSameDay(_day, DateTime.now());
 
@@ -40,6 +41,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       await prov.loadStaff();
       final list = await prov.attendances(_day, _day);
       _byStaff = {for (final a in list) a.employee: a};
+      try {
+        _openDays = await prov.openAttendanceDays();
+      } catch (_) {
+        _openDays = [];
+      }
     } catch (e) {
       _error = e.toString();
     }
@@ -96,8 +102,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final existing = _byStaff[s.id];
     final a = existing == null
         ? AttendanceEntry(employee: s.id, date: _day, start: const TimeOfDay(hour: 10, minute: 0))
-        : AttendanceEntry(
-            id: existing.id, employee: s.id, date: _day, start: existing.start, end: existing.end, remarks: existing.remarks);
+        : existing.copy();
     final result = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -187,6 +192,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                   if (working > 0) _chip(Icons.timelapse_rounded, '$working working now', AppTheme.warning),
                   _chip(Icons.schedule_rounded, '${hours.toStringAsFixed(1)} h', AppTheme.info),
                   if (pay > 0) _chip(Icons.payments_outlined, '${Fmt.money(pay, compact: true)} daily/hourly pay', AppTheme.accent),
+                  if (_openDays.isNotEmpty)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _showOpenDays,
+                      child: _chip(Icons.warning_amber_rounded, '${_openDays.length} earlier day(s) without end time', AppTheme.danger),
+                    ),
                 ],
               ),
             ),
@@ -221,6 +232,33 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
         ],
       ),
     );
+  }
+
+  /// Earlier days without an end time: tap one to open that day and fix it.
+  Future<void> _showOpenDays() async {
+    final pick = await showModalBottomSheet<DateTime>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Days without end time', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          ),
+          ..._openDays.map((d) => ListTile(
+                leading: const Icon(Icons.warning_amber_rounded, color: AppTheme.danger),
+                title: Text(Fmt.str(d['e_name'])),
+                subtitle: Text('${Fmt.day(d['a_date'])} · in ${Fmt.str(d['a_start_time'])} · ${Fmt.str(d['shop_name'])}'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.pop(ctx, Fmt.date(d['a_date'])),
+              )),
+        ]),
+      ),
+    );
+    if (pick != null) {
+      _day = DateUtils.dateOnly(pick);
+      _load();
+    }
   }
 
   Widget _chip(IconData icon, String text, Color color) => Container(
@@ -292,6 +330,12 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                         style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                     const SizedBox(height: 4),
                     Text(status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+                    if (a != null && (a.methodLabel.isNotEmpty || a.shopName.isNotEmpty))
+                      Text([a.methodLabel, if (a.shopName.isNotEmpty && a.shopId != s.shopId) 'at ${a.shopName}'].where((x) => x.isNotEmpty).join(' · '),
+                          style: TextStyle(fontSize: 12, color: a.self ? AppTheme.accent : AppTheme.textSecondary)),
+                    if (a != null && a.corrected)
+                      Text('Corrected · was ${a.origStart}–${a.origEnd.isEmpty ? 'no end' : a.origEnd}${a.correctedBy.isNotEmpty ? ' · ${a.correctedBy}' : ''}',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.warning, fontWeight: FontWeight.w600)),
                     if (a != null && a.remarks.isNotEmpty)
                       Text(a.remarks, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                   ],
@@ -342,6 +386,20 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
           Text(s.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           Text('${Fmt.day(widget.day)} · ${s.payType} ${s.rateLabel}',
               style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+          if (a.id > 0 && (a.self || a.corrected))
+            Container(
+              margin: const EdgeInsets.only(top: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: AppTheme.info.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+              child: Text(
+                [
+                  if (a.self) 'Started by ${s.name} from the app (${a.methodLabel}).',
+                  if (a.corrected) 'First entered as ${a.origStart}–${a.origEnd.isEmpty ? 'no end' : a.origEnd}.',
+                  'Changing a time keeps the first-entered times — write the reason in Remarks.',
+                ].join(' '),
+                style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+              ),
+            ),
           const SizedBox(height: 16),
           Row(children: [
             Expanded(child: _timeBox('Start time *', a.start, () => _pick(true), null)),

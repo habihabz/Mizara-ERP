@@ -7,6 +7,15 @@ namespace Mizara_Erp.Server.Models
         public decimal? lng { get; set; }
         /// <summary>GPS accuracy in metres.</summary>
         public int? accuracy { get; set; }
+        /// <summary>Shop chosen when starting (0 / null = home shop).</summary>
+        public int? shop { get; set; }
+    }
+
+    public class AttendanceBoardFilter
+    {
+        /// <summary>Day to show; null = today (Gulf).</summary>
+        public DateTime? date { get; set; }
+        public int shop { get; set; }
     }
 
     public class MyStaffHomeFilter

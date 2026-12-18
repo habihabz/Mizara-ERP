@@ -57,7 +57,15 @@ class AuthProvider extends ChangeNotifier {
   /// Admin or StaffSupervisor option: may see / enter every staff member's attendance and salary (null = not known yet).
   bool? _supervisor;
   bool get isStaffSupervisor => _supervisor ?? false;
-  bool _supervisorOk(String key) => _supervisor != false || !MobileScreen.supervisorKeys.contains(key);
+
+  /// Admin, StaffSupervisor or AttendanceManager option: may see / fix every staff member's attendance.
+  bool? _attendanceManager;
+  bool get canManageAttendance => _attendanceManager ?? isStaffSupervisor;
+
+  bool _supervisorOk(String key) {
+    if (key == 'attendance') return (_attendanceManager ?? _supervisor) != false;
+    return _supervisor != false || !MobileScreen.supervisorKeys.contains(key);
+  }
   bool canAny(List<String> keys) => keys.any(can);
   String get serverUrl => _serverUrl;
   bool get isProduction => _serverUrl == ApiConstants.defaultProductionUrl;
@@ -229,6 +237,7 @@ class AuthProvider extends ChangeNotifier {
       if (res.statusCode == 200) {
         final d = jsonDecode(res.body);
         _supervisor = d is Map && d['supervisor'] == true;
+        _attendanceManager = d is Map && (d['attendance'] == true || d['supervisor'] == true);
         notifyListeners();
       }
     } catch (_) {
@@ -243,6 +252,7 @@ class AuthProvider extends ChangeNotifier {
     _currentUser = null;
     _screens = null;
     _supervisor = null;
+    _attendanceManager = null;
     _menus = [];
     await StorageService.clearAuth();
     notifyListeners();

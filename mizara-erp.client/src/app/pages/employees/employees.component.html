@@ -97,6 +97,20 @@
                             </div>
                         </div>
                     </div>
+                    <div class="row" *ngIf="shops.length > 1">
+                        <div class="col-md-12">
+                            <div class="form-group mb-2">
+                                <label>Can also work at <small class="text-muted">(staff can start their day only at the home shop above or these shops; the app asks which shop)</small></label>
+                                <div>
+                                    <label class="mr-3 mb-0 font-weight-normal" *ngFor="let s of shops" [class.text-muted]="s.s_id === employee.e_shop">
+                                        <input type="checkbox" [disabled]="s.s_id === employee.e_shop"
+                                            [checked]="s.s_id === employee.e_shop || hasOtherShop(s.s_id)" (change)="toggleOtherShop(s.s_id)">
+                                        {{ s.s_name }}<span *ngIf="s.s_id === employee.e_shop"> (home)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="row">
                         <div class="col-md-3">
                             <div class="form-group">

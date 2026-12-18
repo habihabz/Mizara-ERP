@@ -74,6 +74,10 @@ namespace Mizara_Erp.Server.Models
         [Display(Name = "Login User")]
         public string? e_user_name { get; set; } = string.Empty;
 
+        /// <summary>Other shops the staff member may work at, comma separated Shops.s_id (home shop = e_shop). Null on save = unchanged.</summary>
+        public string? e_other_shops { get; set; }
+        public string? e_other_shop_names { get; set; }
+
         [Display(Name = "Remarks")]
         public string? e_remarks { get; set; }
 

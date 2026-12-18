@@ -27,6 +27,12 @@ namespace Mizara_Erp.Server.Models
         public string? a_start_method { get; set; }
         public int? a_start_distance_m { get; set; }
         public string? a_end_method { get; set; }
+        /// <summary>Y = a time was changed after it was entered; a_orig_* = the times first entered.</summary>
+        public string? a_corrected_yn { get; set; }
+        public string? a_orig_start { get; set; }
+        public string? a_orig_end { get; set; }
+        public string? a_upd_by_name { get; set; }
+        public DateTime? a_upd_date { get; set; }
     }
 
     public class AttendanceFilter

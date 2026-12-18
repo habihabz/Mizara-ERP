@@ -38,6 +38,32 @@
     </div>
   </div>
 
+  <!-- Today's attendance -->
+  <div class="x_panel hd-today" *ngIf="today">
+    <div class="d-flex flex-wrap align-items-center mb-2">
+      <h5 class="mb-0 mr-3"><i class="fa fa-calendar-check-o"></i> Today's attendance</h5>
+      <span class="hd-pill working">{{ todayCount('Working') }} working</span>
+      <span class="hd-pill done">{{ todayCount('Finished') }} finished</span>
+      <span class="hd-pill none">{{ todayCount('Not started') }} not started</span>
+      <span class="hd-pill fix" *ngIf="today.openDays.length">{{ today.openDays.length }} earlier day(s) without end time</span>
+      <span class="hd-pill corr" *ngIf="todayCorrected">{{ todayCorrected }} corrected today</span>
+      <a class="btn btn-info btn-sm ml-auto" routerLink="/attendance"><i class="fa fa-edit"></i> Open Attendance to fix</a>
+    </div>
+    <div class="table-responsive" *ngIf="todayWorking.length; else noneToday">
+      <table class="table table-sm mb-0">
+        <thead><tr><th>Staff</th><th>Shop</th><th>Start</th><th>End</th><th class="text-right">Hours</th><th>Check-in</th><th></th></tr></thead>
+        <tbody>
+          <tr *ngFor="let s of todayWorking">
+            <td><b>{{ s.e_name }}</b></td><td>{{ s.shop_name }}</td><td>{{ s.a_start_time }}</td><td>{{ s.a_end_time || '—' }}</td>
+            <td class="text-right">{{ s.a_hours != null ? (+s.a_hours).toFixed(2) : '' }}</td><td>{{ checkIn(s) }}</td>
+            <td class="small text-warning">{{ s.a_corrected_yn === 'Y' ? 'corrected (was ' + s.a_orig_start + '–' + (s.a_orig_end || 'no end') + ')' : '' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <ng-template #noneToday><div class="text-muted">Nobody has started today yet.</div></ng-template>
+  </div>
+
   <!-- KPI cards -->
   <div class="row kpi-row">
     <div class="col-lg-3 col-sm-6">

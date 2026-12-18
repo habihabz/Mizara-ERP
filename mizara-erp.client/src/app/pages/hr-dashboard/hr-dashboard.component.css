@@ -26,3 +26,10 @@
 
 .x_title h2 small { margin-left: 6px; }
 
+.hd-today h5 { font-size: 15px; font-weight: 700; color: #07533D; }
+.hd-pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; margin-right: 6px; }
+.hd-pill.working { background: #fff4d6; color: #8a6100; }
+.hd-pill.done { background: #e3f4e8; color: #1e7e34; }
+.hd-pill.none { background: #f1f1f1; color: #888; }
+.hd-pill.fix { background: #fde2e2; color: #c82333; }
+.hd-pill.corr { background: #fdf3dc; color: #b8860b; }

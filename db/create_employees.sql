@@ -58,6 +58,19 @@ IF COL_LENGTH('dbo.Employees', 'e_home_country_code') IS NULL      ALTER TABLE d
 IF COL_LENGTH('dbo.Employees', 'e_home_phone') IS NULL             ALTER TABLE dbo.Employees ADD e_home_phone NVARCHAR(50) NULL;
 GO
 
+-- Other shops the staff member may work at (besides the home shop e_shop). Staff start their day only at one of these
+-- (create_staff_self_service.sql); on the app they pick the shop when they have more than one.
+IF OBJECT_ID('dbo.EmployeeShops', 'U') IS NULL
+    CREATE TABLE dbo.EmployeeShops (
+        es_id        INT IDENTITY(1,1) PRIMARY KEY,
+        es_employee  INT NOT NULL CONSTRAINT FK_EmployeeShops_Employee REFERENCES dbo.Employees(e_id) ON DELETE CASCADE,
+        es_shop      INT NOT NULL CONSTRAINT FK_EmployeeShops_Shop REFERENCES dbo.Shops(s_id),
+        es_cre_by    INT NOT NULL CONSTRAINT DF_EmployeeShops_CreBy DEFAULT (1),
+        es_cre_date  DATETIME NOT NULL CONSTRAINT DF_EmployeeShops_CreDate DEFAULT (dbo.GetGulfTime()),
+        CONSTRAINT UQ_EmployeeShops UNIQUE (es_employee, es_shop)
+    );
+GO
+
 /* ---------------- Procedures ---------------- */
 CREATE OR ALTER PROCEDURE dbo.getEmployees
 AS
@@ -67,6 +80,8 @@ BEGIN
            d.md_name                               AS e_designation_name,
            s.s_name                                AS e_shop_name,
            lu.u_username                           AS e_user_name,
+           (SELECT STRING_AGG(CAST(es.es_shop AS VARCHAR(10)), ',') FROM dbo.EmployeeShops es WHERE es.es_employee = e.e_id AND es.es_shop <> ISNULL(e.e_shop, 0)) AS e_other_shops,
+           (SELECT STRING_AGG(os.s_name, ', ') FROM dbo.EmployeeShops es JOIN dbo.Shops os ON os.s_id = es.es_shop WHERE es.es_employee = e.e_id AND es.es_shop <> ISNULL(e.e_shop, 0)) AS e_other_shop_names,
            CONCAT(cu.u_username, ' ', cu.u_name)   AS e_cre_by_name
     FROM Employees e
     LEFT JOIN MasterData d ON d.md_id = e.e_designation AND d.md_type = 'Designation'
@@ -85,6 +100,8 @@ BEGIN
            d.md_name                               AS e_designation_name,
            s.s_name                                AS e_shop_name,
            lu.u_username                           AS e_user_name,
+           (SELECT STRING_AGG(CAST(es.es_shop AS VARCHAR(10)), ',') FROM dbo.EmployeeShops es WHERE es.es_employee = e.e_id AND es.es_shop <> ISNULL(e.e_shop, 0)) AS e_other_shops,
+           (SELECT STRING_AGG(os.s_name, ', ') FROM dbo.EmployeeShops es JOIN dbo.Shops os ON os.s_id = es.es_shop WHERE es.es_employee = e.e_id AND es.es_shop <> ISNULL(e.e_shop, 0)) AS e_other_shop_names,
            CONCAT(cu.u_username, ' ', cu.u_name)   AS e_cre_by_name
     FROM Employees e
     LEFT JOIN MasterData d ON d.md_id = e.e_designation AND d.md_type = 'Designation'
@@ -263,4 +280,27 @@ END;
 
 IF NOT EXISTS (SELECT 1 FROM dbo.RoleMenu WHERE rm_role = 1 AND rm_menu = @empMenuId)
     INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date) VALUES (1, @empMenuId, 1, dbo.GetGulfTime());
+GO
+
+/* Other shops the staff member may work at: @shops = comma separated Shops.s_id (the home shop is ignored). */
+CREATE OR ALTER PROCEDURE dbo.saveEmployeeShops
+    @employee INT,
+    @shops    NVARCHAR(500) = '',
+    @user     INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Employees WHERE e_id = @employee) BEGIN SELECT 0 AS id, 'Employee not found' AS message; RETURN; END
+    DECLARE @ids TABLE (id INT PRIMARY KEY);
+    INSERT INTO @ids (id)
+    SELECT DISTINCT s.s_id
+    FROM dbo.SplitString(REPLACE(REPLACE(REPLACE(ISNULL(@shops, ''), CHAR(13), ','), CHAR(10), ','), CHAR(9), ',')) x
+    JOIN dbo.Shops s ON s.s_id = TRY_CAST(LTRIM(RTRIM(x.Item)) AS INT)
+    WHERE s.s_id <> ISNULL((SELECT e_shop FROM dbo.Employees WHERE e_id = @employee), 0);
+
+    DELETE FROM dbo.EmployeeShops WHERE es_employee = @employee AND es_shop NOT IN (SELECT id FROM @ids);
+    INSERT INTO dbo.EmployeeShops (es_employee, es_shop, es_cre_by)
+    SELECT @employee, id, @user FROM @ids WHERE id NOT IN (SELECT es_shop FROM dbo.EmployeeShops WHERE es_employee = @employee);
+    SELECT @employee AS id, 'Shops saved' AS message;
+END;
 GO

@@ -72,6 +72,26 @@ namespace Mizara_Erp.Server.Repository
             return row?["yn"]?.ToString() == "Y";
         }
 
+        public bool canManageAttendance(string username)
+        {
+            var row = sets("dbo.sp_executesql",
+                p("stmt", SqlDbType.NVarChar, "SELECT dbo.fn_canManageAttendance(@u) AS yn"),
+                p("params", SqlDbType.NVarChar, "@u NVARCHAR(100)"),
+                p("u", SqlDbType.NVarChar, username)).FirstOrDefault()?.FirstOrDefault();
+            return row?["yn"]?.ToString() == "Y";
+        }
+
+        public Dictionary<string, object?> getAttendanceBoard(DateTime? date, int shop)
+        {
+            var s = sets("dbo.getAttendanceBoard", p("date", SqlDbType.Date, date?.Date), p("shop", SqlDbType.Int, shop));
+            return new Dictionary<string, object?>
+            {
+                ["staff"] = s.ElementAtOrDefault(0) ?? new(),
+                ["openDays"] = s.ElementAtOrDefault(1) ?? new(),
+                ["corrections"] = s.ElementAtOrDefault(2) ?? new(),
+            };
+        }
+
         public Dictionary<string, object?> getMyStaffHome(string username, string? m)
         {
             var s = sets("dbo.getMyStaffHome", p("username", SqlDbType.NVarChar, username), p("month", SqlDbType.VarChar, month(m) ?? ""));
@@ -85,6 +105,7 @@ namespace Mizara_Erp.Server.Repository
                 ["advances"] = at(4),
                 ["purchases"] = at(5),
                 ["payslips"] = at(6),
+                ["shops"] = at(7),
             };
         }
 
@@ -92,7 +113,9 @@ namespace Mizara_Erp.Server.Repository
             one(proc, p("username", SqlDbType.NVarChar, username), dec("lat", i.lat), dec("lng", i.lng),
                 p("accuracy", SqlDbType.Int, i.accuracy), p("ip", SqlDbType.VarChar, ip));
 
-        public DbResult startMyAttendance(string username, SelfAttendanceInput input, string ip) => self("dbo.startMyAttendance", username, input, ip);
+        public DbResult startMyAttendance(string username, SelfAttendanceInput i, string ip) =>
+            one("dbo.startMyAttendance", p("username", SqlDbType.NVarChar, username), dec("lat", i.lat), dec("lng", i.lng),
+                p("accuracy", SqlDbType.Int, i.accuracy), p("ip", SqlDbType.VarChar, ip), p("at_shop", SqlDbType.Int, i.shop ?? 0));
         public DbResult endMyAttendance(string username, SelfAttendanceInput input, string ip) => self("dbo.endMyAttendance", username, input, ip);
 
         public Dictionary<string, object?> getSalarySlip(int id, string username)

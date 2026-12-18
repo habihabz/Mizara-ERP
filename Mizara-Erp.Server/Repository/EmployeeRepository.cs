@@ -54,6 +54,15 @@ namespace Mizara_Erp.Server.Repository
                 parms
             ).ToList().FirstOrDefault() ?? new DbResult();
 
+            // other shops the staff member may work at (null = leave as they are)
+            if (dbresult.id > 0 && employee.e_other_shops != null)
+            {
+                db.Set<DbResult>().FromSqlRaw("EXEC dbo.saveEmployeeShops @employee, @shops, @user",
+                    param("employee", SqlDbType.Int, dbresult.id),
+                    param("shops", SqlDbType.NVarChar, employee.e_other_shops),
+                    param("user", SqlDbType.Int, employee.e_cre_by ?? 0)).ToList();
+            }
+
             return dbresult;
         }
 

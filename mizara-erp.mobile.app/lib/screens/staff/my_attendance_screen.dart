@@ -53,8 +53,38 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     _load();
   }
 
+  /// Staff who may work at more than one shop pick where they are today (home shop first).
+  Future<int?> _chooseShop(MyStaffHome h) async {
+    if (h.shops.length <= 1) return 0;
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Which shop are you at today?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+          ),
+          ...h.shops.map((s) => ListTile(
+                leading: Icon(s.home ? Icons.home_rounded : Icons.storefront_rounded, color: AppTheme.primary),
+                title: Text(s.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(s.home ? 'Home shop' : (s.locationSet ? 'Other shop' : 'Check-in area not set up')),
+                enabled: s.locationSet,
+                onTap: () => Navigator.pop(ctx, s.id),
+              )),
+        ]),
+      ),
+    );
+  }
+
   Future<void> _day(bool start) async {
     final staff = context.read<StaffProvider>();
+    var shop = 0;
+    if (start && _home != null) {
+      final picked = await _chooseShop(_home!);
+      if (picked == null || !mounted) return;
+      shop = picked;
+    }
     if (!start) {
       final ok = await showDialog<bool>(
         context: context,
@@ -70,7 +100,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
       if (ok != true || !mounted) return;
     }
     setState(() => _busy = true);
-    final (res, note) = await staff.myDay(start: start);
+    final (res, note) = await staff.myDay(start: start, shop: shop);
     if (!mounted) return;
     setState(() => _busy = false);
     final msg = res.ok || note == null ? res.message : '${res.message}\n($note)';
@@ -153,13 +183,15 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     final Color color;
     if (!h.startedToday) {
       title = 'Not started today';
-      sub = h.shopLocationSet
-          ? 'Start your day when you are inside the shop (location or shop Wi-Fi).'
+      sub = h.canStartSomewhere
+          ? (h.shops.length > 1
+              ? 'Start your day inside the shop you work at today (location or shop Wi-Fi).'
+              : 'Start your day when you are inside the shop (location or shop Wi-Fi).')
           : 'Your shop location is not set up yet — ask your supervisor.';
       color = AppTheme.warning;
     } else if (!h.finishedToday) {
       title = 'Started at ${h.todayStart}';
-      sub = 'Working${h.todayMethod.isNotEmpty ? ' · checked in by ${h.todayMethod}' : ''}';
+      sub = 'Working${h.todayShop.isNotEmpty ? ' at ${h.todayShop}' : ''}${h.todayMethod.isNotEmpty ? ' · checked in by ${h.todayMethod}' : ''}';
       color = AppTheme.accent;
     } else {
       title = '${h.todayStart} – ${h.todayEnd}';
@@ -189,7 +221,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             height: 50,
             child: FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: h.startedToday ? AppTheme.danger : AppTheme.accent),
-              onPressed: _busy || (!h.startedToday && !h.shopLocationSet) ? null : () => _day(!h.startedToday),
+              onPressed: _busy || (!h.startedToday && !h.canStartSomewhere) ? null : () => _day(!h.startedToday),
               icon: _busy
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                   : Icon(h.startedToday ? Icons.logout_rounded : Icons.login_rounded),
@@ -285,7 +317,12 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
   Widget _dayLine(MyDay d) {
     final open = d.end.isEmpty;
     final when = open ? 'In ${d.start} · no end time' : '${d.start} – ${d.end} · ${d.hours.toStringAsFixed(2)} h';
-    return _line(Fmt.day(d.date), '$when${d.method.isNotEmpty ? ' · ${d.method}' : ''}${d.remarks.isNotEmpty ? '\n${d.remarks}' : ''}',
+    final extra = [
+      if (d.method.isNotEmpty) d.method,
+      if (d.shop.isNotEmpty && (_home?.shops.length ?? 0) > 1) d.shop,
+    ].join(' · ');
+    final fixed = d.corrected ? '\nCorrected by supervisor (you entered ${d.origStart}–${d.origEnd.isEmpty ? 'no end' : d.origEnd})' : '';
+    return _line(Fmt.day(d.date), '$when${extra.isNotEmpty ? ' · $extra' : ''}$fixed${d.remarks.isNotEmpty ? '\n${d.remarks}' : ''}',
         warn: open);
   }
 

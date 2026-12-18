@@ -61,6 +61,7 @@ class ApiConstants {
   static const String releaseSalaryEndpoint = '/api/StaffSelf/releaseSalary';
   static const String unreleaseSalaryEndpoint = '/api/StaffSelf/unreleaseSalary';
   static const String amISupervisorEndpoint = '/api/StaffSelf/amISupervisor';
+  static const String attendanceBoardEndpoint = '/api/StaffSelf/getAttendanceBoard';
   static const String salarySheetEndpoint = '/api/StaffSalary/getSalarySheet';
   static const String salaryAdvancesEndpoint = '/api/StaffSalary/getSalaryAdvances';
   static const String salaryAdvanceSaveEndpoint = '/api/StaffSalary/createOrUpdateSalaryAdvance';

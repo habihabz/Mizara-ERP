@@ -11,20 +11,28 @@ namespace Mizara_Erp.Server.Middleware
     /// </summary>
     public class StaffSupervisorAttribute : TypeFilterAttribute
     {
-        public StaffSupervisorAttribute() : base(typeof(StaffSupervisorFilter)) { }
+        /// <param name="attendance">true = also allow the "AttendanceManager" option (see / fix everyone's attendance only).</param>
+        public StaffSupervisorAttribute(bool attendance = false) : base(typeof(StaffSupervisorFilter))
+        {
+            Arguments = new object[] { attendance };
+        }
     }
 
     public class StaffSupervisorFilter : IActionFilter
     {
         private readonly IStaffSelf iself;
-        public StaffSupervisorFilter(IStaffSelf iself) { this.iself = iself; }
+        private readonly bool attendance;
+        public StaffSupervisorFilter(bool attendance, IStaffSelf iself) { this.attendance = attendance; this.iself = iself; }
 
         public void OnActionExecuting(ActionExecutingContext context)
         {
             var http = context.HttpContext;
             if (http.User?.Identity?.IsAuthenticated != true) return; // [Authorize] answers
-            if (iself.isSupervisor(http.User.Identity?.Name ?? "")) return;
-            context.Result = new ObjectResult(new { ok = false, code = "NOT_SUPERVISOR", id = 0, message = "Only a supervisor or admin can do this (Menu Allocation > HR > Staff Supervisor)." })
+            var user = http.User.Identity?.Name ?? "";
+            if (attendance ? iself.canManageAttendance(user) : iself.isSupervisor(user)) return;
+            context.Result = new ObjectResult(new { ok = false, code = "NOT_SUPERVISOR", id = 0, message = attendance
+                ? "Only an attendance manager, supervisor or admin can do this (Menu Allocation > HR > Attendance Manager)."
+                : "Only a supervisor or admin can do this (Menu Allocation > HR > Staff Supervisor)." })
             { StatusCode = StatusCodes.Status403Forbidden };
         }
 

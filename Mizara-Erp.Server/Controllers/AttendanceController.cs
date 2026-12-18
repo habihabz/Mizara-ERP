@@ -9,7 +9,7 @@ namespace Mizara_Erp.Server.Controllers
     [Route("api/[controller]")]
     [ApiController]
     [MobileMenu("attendance", "staff_salary")]
-    [StaffSupervisor]
+    [StaffSupervisor(attendance: true)]
     public class AttendanceController : ControllerBase
     {
         private readonly ILogger<AttendanceController> logger;

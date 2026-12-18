@@ -23,6 +23,8 @@ class MyStaffHome {
   final List<MyMoney> advances;
   final List<MyMoney> purchases;
   final List<Payslip> payslips;
+  final List<MyShop> shops; // shops I may start at (home first)
+  final String todayShop;
 
   const MyStaffHome({
     this.linked = false,
@@ -46,7 +48,12 @@ class MyStaffHome {
     this.advances = const [],
     this.purchases = const [],
     this.payslips = const [],
+    this.shops = const [],
+    this.todayShop = '',
   });
+
+  /// Any of my shops has a check-in area (GPS pin or Wi-Fi IP).
+  bool get canStartSomewhere => shops.isEmpty ? shopLocationSet : shops.any((s) => s.locationSet);
 
   bool get startedToday => todayStart.isNotEmpty;
   bool get finishedToday => todayEnd.isNotEmpty;
@@ -81,6 +88,8 @@ class MyStaffHome {
       advances: _rows(j['advances']).map(MyMoney.advance).toList(),
       purchases: _rows(j['purchases']).map(MyMoney.purchase).toList(),
       payslips: _rows(j['payslips']).map(Payslip.fromJson).toList(),
+      shops: _rows(j['shops']).map(MyShop.fromJson).toList(),
+      todayShop: Fmt.str(p['today_shop_name']),
     );
   }
 }
@@ -124,7 +133,12 @@ class MyDay {
   final double hours;
   final String method; // Supervisor / GPS / Wi-Fi
   final String remarks;
-  const MyDay(this.date, this.start, this.end, this.hours, this.method, this.remarks);
+  final String shop;
+  final bool corrected;
+  final String origStart;
+  final String origEnd;
+  const MyDay(this.date, this.start, this.end, this.hours, this.method, this.remarks,
+      {this.shop = '', this.corrected = false, this.origStart = '', this.origEnd = ''});
 
   factory MyDay.fromJson(Map<String, dynamic> j) => MyDay(
         Fmt.str(j['a_date']),
@@ -133,6 +147,10 @@ class MyDay {
         Fmt.toDouble(j['a_hours']),
         Fmt.str(j['a_start_method']),
         Fmt.str(j['a_remarks']),
+        shop: Fmt.str(j['a_shop_name']),
+        corrected: j['a_corrected_yn'] == 'Y',
+        origStart: Fmt.str(j['a_orig_start']).trim(),
+        origEnd: Fmt.str(j['a_orig_end']).trim(),
       );
 }
 
@@ -257,4 +275,16 @@ class PayslipDetail {
           .toList(),
     );
   }
+}
+
+/// A shop I may start my day at.
+class MyShop {
+  final int id;
+  final String name;
+  final bool home;
+  final bool locationSet;
+  const MyShop(this.id, this.name, {this.home = false, this.locationSet = false});
+
+  factory MyShop.fromJson(Map<String, dynamic> j) =>
+      MyShop(Fmt.toInt(j['s_id']), Fmt.str(j['s_name']), home: j['home_yn'] == 'Y', locationSet: j['location_yn'] == 'Y');
 }

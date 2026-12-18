@@ -5,7 +5,9 @@ import { ColDef, DomLayoutType, GridReadyEvent, ModelUpdatedEvent } from 'ag-gri
 import { AgGridAngular } from 'ag-grid-angular';
 import { format } from 'date-fns';
 import Swal from 'sweetalert2';
-import { Attendance, AttendanceFilter } from '../../models/attendance.model';
+import { Attendance, AttendanceBoard, AttendanceFilter } from '../../models/attendance.model';
+import { Shop } from '../../models/shop.model';
+import { IShopService } from '../../services/ishop.service';
 import { Employee } from '../../models/employee.model';
 import { User } from '../../models/user.model';
 import { DbResult } from '../../models/dbresult.model';
@@ -41,6 +43,14 @@ export class AttendanceComponent implements OnInit, OnDestroy {
   totalAmount: number = 0;
   recordCount: number = 0;
 
+  // today board (attendance managers / supervisors / admin; hidden for others)
+  shops: Shop[] = [];
+  boardDate: string = format(new Date(), 'yyyy-MM-dd');
+  boardShop = 0;
+  board: AttendanceBoard | null = null;
+  boardLoading = false;
+  allEmployees: Employee[] = [];
+
   @ViewChild('attendanceGrid') attendanceGrid!: AgGridAngular;
 
   constructor(
@@ -49,7 +59,8 @@ export class AttendanceComponent implements OnInit, OnDestroy {
     private router: Router,
     private snackBarService: SnackBarService,
     private iattendanceService: IAttendanceService,
-    private iemployeeService: IEmployeeService
+    private iemployeeService: IEmployeeService,
+    private ishopService: IShopService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -68,6 +79,16 @@ export class AttendanceComponent implements OnInit, OnDestroy {
       headerName: "Hours", field: "a_hours",
       valueFormatter: (p) => p.value != null ? Number(p.value).toFixed(2) : '-',
       cellStyle: { fontWeight: 'bold' }
+    },
+    {
+      headerName: "Check-in", field: "a_start_method", valueGetter: (p) => this.methodText(p.data),
+      cellStyle: (p) => ({ color: p.data?.a_self_yn === 'Y' ? '#1e7e34' : '#555' })
+    },
+    {
+      headerName: "Corrected", field: "a_corrected_yn",
+      valueGetter: (p) => p.data?.a_corrected_yn === 'Y'
+        ? `was ${this.formatTime(p.data.a_orig_start)}–${p.data.a_orig_end ? this.formatTime(p.data.a_orig_end) : 'no end'} · ${p.data.a_upd_by_name || ''}` : '',
+      cellStyle: { color: '#b8860b' }
     },
     { headerName: "Pay Type", field: "a_pay_type" },
     {
@@ -106,13 +127,53 @@ export class AttendanceComponent implements OnInit, OnDestroy {
 
     this.loadAttendances();
     this.subscription.add(
-      this.iattendanceService.refresh$.subscribe(() => this.loadAttendances())
+      this.iattendanceService.refresh$.subscribe(() => { this.loadAttendances(); this.loadBoard(); })
     );
 
     this.iemployeeService.getEmployees().subscribe(
-      (data: Employee[]) => this.employees = data.filter(e => e.e_active_yn === 'Y'),
+      (data: Employee[]) => { this.allEmployees = data; this.employees = data.filter(e => e.e_active_yn === 'Y'); },
       (error: any) => this.log('getEmployees', error)
     );
+    this.ishopService.getShops().subscribe((d: Shop[]) => this.shops = d, (e: any) => this.log('getShops', e));
+    this.loadBoard();
+  }
+
+  // ───────── today board ─────────
+  loadBoard(): void {
+    this.boardLoading = true;
+    this.iattendanceService.getAttendanceBoard(this.boardDate || null, this.boardShop).subscribe(
+      (b: AttendanceBoard) => { this.board = b; this.boardLoading = false; },
+      (error: any) => { this.boardLoading = false; this.board = null; if (error?.status !== 403) this.log('getAttendanceBoard', error); }
+    );
+  }
+
+  boardCount(status: string): number { return this.board?.staff.filter(s => s.status === status).length || 0; }
+  get boardCorrectedToday(): number { return this.board?.staff.filter(s => s.a_corrected_yn === 'Y').length || 0; }
+
+  /** Fix: open the record (or a new one for a staff member who has not started). */
+  fixBoard(s: { a_id: number | null; e_id: number; e_shop?: number }): void {
+    if (s.a_id) { this.onEdit({ a_id: s.a_id }); return; }
+    this.createAttendance();
+    this.attendance.a_employee = s.e_id;
+    this.attendance.a_date = this.boardDate;
+    this.attendance.a_shop = s.e_shop || 0;
+    this.setSelect2Values();
+  }
+
+  methodText(d: any): string {
+    if (!d?.a_start_method) return '';
+    if (d.a_start_method === 'GPS') return d.a_start_distance_m != null ? `GPS ${d.a_start_distance_m} m` : 'GPS';
+    if (d.a_start_method === 'Wi-Fi') return 'Shop Wi-Fi';
+    return 'Entered by supervisor';
+  }
+
+  /** Shops the selected staff member may work at (home + other shops). */
+  get formShops(): Shop[] {
+    const e = this.allEmployees.find(x => x.e_id === this.attendance.a_employee);
+    if (!e) return this.shops;
+    const ids = [e.e_shop, ...(e.e_other_shops || '').split(',').map(x => +x)].filter(x => x > 0);
+    const list = this.shops.filter(s => ids.includes(s.s_id) || s.s_id === this.attendance.a_shop);
+    return list.length ? list : this.shops;
   }
 
   ngOnDestroy(): void { this.subscription.unsubscribe(); }

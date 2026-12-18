@@ -22,6 +22,9 @@ export class Employee {
   e_visa_expiry: string | null;
   e_user: number;
   e_user_name: string;
+  /** Other shops the staff member may work at (comma separated Shops.s_id); the home shop is e_shop. */
+  e_other_shops: string | null;
+  e_other_shop_names: string | null;
   e_remarks: string;
   e_active_yn: string;
   e_cre_by: number;
@@ -52,6 +55,8 @@ export class Employee {
     this.e_visa_expiry = null;
     this.e_user = 0;
     this.e_user_name = '';
+    this.e_other_shops = '';
+    this.e_other_shop_names = '';
     this.e_remarks = '';
     this.e_active_yn = 'Y';
     this.e_cre_by = 0;

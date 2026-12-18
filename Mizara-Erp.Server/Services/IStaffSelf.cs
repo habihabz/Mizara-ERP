@@ -6,6 +6,8 @@ namespace Mizara_Erp.Server.Services
     public interface IStaffSelf
     {
         bool isSupervisor(string username);
+        bool canManageAttendance(string username);
+        Dictionary<string, object?> getAttendanceBoard(DateTime? date, int shop);
         Dictionary<string, object?> getMyStaffHome(string username, string? month);
         DbResult startMyAttendance(string username, SelfAttendanceInput input, string ip);
         DbResult endMyAttendance(string username, SelfAttendanceInput input, string ip);

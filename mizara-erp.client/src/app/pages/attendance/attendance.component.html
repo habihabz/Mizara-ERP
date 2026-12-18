@@ -6,6 +6,70 @@
             <li class="breadcrumb-item active" aria-current="page">Attendance</li>
         </ol>
     </nav>
+    <!-- Today board (attendance managers / supervisors / admin) -->
+    <div class="x_panel att-board" *ngIf="board">
+        <div class="form-row align-items-end mb-2">
+            <div class="col-auto"><h5 class="mb-1"><i class="fa fa-calendar-check-o"></i> Staff on</h5></div>
+            <div class="col-auto"><input type="date" class="form-control form-control-sm" [(ngModel)]="boardDate" (change)="loadBoard()"></div>
+            <div class="col-auto">
+                <select class="form-control form-control-sm" [(ngModel)]="boardShop" (ngModelChange)="loadBoard()">
+                    <option [ngValue]="0">All shops</option>
+                    <option *ngFor="let s of shops" [ngValue]="s.s_id">{{ s.s_name }}</option>
+                </select>
+            </div>
+            <div class="col text-right">
+                <span class="att-pill working">{{ boardCount('Working') }} working</span>
+                <span class="att-pill done">{{ boardCount('Finished') }} finished</span>
+                <span class="att-pill none">{{ boardCount('Not started') }} not started</span>
+                <span class="att-pill fix" *ngIf="board.openDays.length">{{ board.openDays.length }} need end time</span>
+                <button class="btn btn-default btn-sm ml-2" (click)="loadBoard()" [disabled]="boardLoading"><i class="fa fa-refresh" [class.fa-spin]="boardLoading"></i></button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-2">
+                <thead><tr><th>Staff</th><th>Shop</th><th>Status</th><th>Start</th><th>End</th><th class="text-right">Hours</th><th>Check-in</th><th>Note</th><th></th></tr></thead>
+                <tbody>
+                    <tr *ngFor="let s of board.staff">
+                        <td><b>{{ s.e_name }}</b> <small class="text-muted">{{ s.e_code }}</small></td>
+                        <td>{{ s.shop_name }}<small class="text-muted" *ngIf="s.a_id && s.shop_name !== s.home_shop_name"> (home {{ s.home_shop_name }})</small></td>
+                        <td><span class="att-pill" [class.working]="s.status === 'Working'" [class.done]="s.status === 'Finished'" [class.none]="s.status === 'Not started'">{{ s.status }}</span></td>
+                        <td>{{ s.a_start_time || '' }}</td>
+                        <td>{{ s.a_end_time || '' }}</td>
+                        <td class="text-right">{{ s.a_hours != null ? (+s.a_hours).toFixed(2) : '' }}</td>
+                        <td>{{ methodText(s) }}</td>
+                        <td class="text-warning small">
+                            <span *ngIf="s.a_corrected_yn === 'Y'">corrected (was {{ s.a_orig_start }}–{{ s.a_orig_end || 'no end' }})</span>
+                            <span class="text-muted" *ngIf="s.a_remarks"> {{ s.a_remarks }}</span>
+                        </td>
+                        <td class="text-right"><button class="btn btn-info btn-xs" (click)="fixBoard(s)">
+                            <i class="fa" [class.fa-edit]="s.a_id" [class.fa-plus]="!s.a_id"></i> {{ s.a_id ? 'Fix' : 'Add' }}</button></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="row">
+            <div class="col-md-6" *ngIf="board.openDays.length">
+                <h6 class="text-danger"><i class="fa fa-exclamation-triangle"></i> Earlier days without end time</h6>
+                <table class="table table-sm mb-2">
+                    <tr *ngFor="let d of board.openDays">
+                        <td>{{ d.a_date }}</td><td>{{ d.e_name }}</td><td>{{ d.shop_name }}</td><td>in {{ d.a_start_time }}</td>
+                        <td class="text-right"><button class="btn btn-warning btn-xs" (click)="fixBoard({ a_id: d.a_id, e_id: d.a_employee })"><i class="fa fa-edit"></i> Fix</button></td>
+                    </tr>
+                </table>
+            </div>
+            <div class="col-md-6" *ngIf="board.corrections.length">
+                <h6><i class="fa fa-history"></i> Corrections in the last 7 days</h6>
+                <table class="table table-sm mb-2">
+                    <tr *ngFor="let c of board.corrections">
+                        <td>{{ c.a_date }}</td><td>{{ c.e_name }}</td>
+                        <td><s class="text-muted">{{ c.a_orig_start }}–{{ c.a_orig_end || '…' }}</s> → {{ c.a_start_time }}–{{ c.a_end_time || '…' }}</td>
+                        <td class="small text-muted">{{ c.corrected_by }} · {{ c.corrected_on }}</td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
     <div class="x_panel">
         <div class="x_title">
             <button class="btn btn-warning" (click)="createAttendance()"><i class="fa fa-plus"></i> Record
@@ -108,6 +172,23 @@
                                 <label for="a_date">Date <span class="req">*</span></label>
                                 <input type="date" id="a_date" class="form-control" [(ngModel)]="attendance.a_date"
                                     name="a_date" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="alert alert-info py-1 small" *ngIf="attendance.a_id && (attendance.a_self_yn === 'Y' || attendance.a_corrected_yn === 'Y')">
+                        <span *ngIf="attendance.a_self_yn === 'Y'"><i class="fa fa-mobile"></i> Started by the staff member from the app ({{ methodText(attendance) }}). </span>
+                        <span *ngIf="attendance.a_corrected_yn === 'Y'"><i class="fa fa-history"></i> First entered as {{ attendance.a_orig_start }}–{{ attendance.a_orig_end || 'no end' }};
+                            last changed by {{ attendance.a_upd_by_name }}. </span>
+                        Changing a time keeps the first-entered times on record — write the reason in Remarks.
+                    </div>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <div class="form-group">
+                                <label for="a_shop">Shop worked at</label>
+                                <select id="a_shop" class="form-control" [(ngModel)]="attendance.a_shop" name="a_shop">
+                                    <option [ngValue]="0">Home shop</option>
+                                    <option *ngFor="let s of formShops" [ngValue]="s.s_id">{{ s.s_name }}</option>
+                                </select>
                             </div>
                         </div>
                     </div>

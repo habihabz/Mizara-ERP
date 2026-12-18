@@ -13,6 +13,8 @@ import { IPayrollReportService } from '../../services/ipayroll-report.service';
 import { IShopService } from '../../services/ishop.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { ShopContextService } from '../../services/shop-context.service';
+import { IAttendanceService } from '../../services/iattendance.service';
+import { AttendanceBoard } from '../../models/attendance.model';
 
 /** One row per month from dbo.getHrDashboard (oldest first). */
 interface HrMonth {
@@ -88,7 +90,8 @@ export class HrDashboardComponent implements OnInit, OnDestroy {
     private ireportService: IReportService,
     private ipayrollReportService: IPayrollReportService,
     private ishopService: IShopService,
-    public shopContext: ShopContextService
+    public shopContext: ShopContextService,
+    private iattendanceService: IAttendanceService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -109,8 +112,28 @@ export class HrDashboardComponent implements OnInit, OnDestroy {
     this.chart?.destroy();
   }
 
+  // ───────── today's attendance (attendance managers / supervisors / admin; hidden for others) ─────────
+  today: AttendanceBoard | null = null;
+
+  loadToday(): void {
+    this.iattendanceService.getAttendanceBoard(null, this.shop).subscribe(
+      (b: AttendanceBoard) => this.today = b,
+      (error: any) => { this.today = null; if (error?.status !== 403 && error?.status !== 401) this.ierrorLog.createLog(this.pageLink, 'getAttendanceBoard', error.message, this.currentUser.u_id); }
+    );
+  }
+
+  todayCount(status: string): number { return this.today?.staff.filter(s => s.status === status).length || 0; }
+  get todayWorking() { return this.today?.staff.filter(s => s.status !== 'Not started') || []; }
+  get todayCorrected(): number { return this.today?.staff.filter(s => s.a_corrected_yn === 'Y').length || 0; }
+  checkIn(s: any): string {
+    if (s.a_start_method === 'GPS') return s.a_start_distance_m != null ? `GPS ${s.a_start_distance_m} m` : 'GPS';
+    if (s.a_start_method === 'Wi-Fi') return 'Shop Wi-Fi';
+    return s.a_start_method ? 'Supervisor' : '';
+  }
+
   load(): void {
     if (!this.month) { this.month = format(new Date(), 'yyyy-MM'); }
+    this.loadToday();
     this.loading = true;
 
     const p = new ReportParm();

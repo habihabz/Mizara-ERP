@@ -47,9 +47,15 @@ namespace Mizara_Erp.Server.Controllers
             }
         }
 
-        /// <summary>{ supervisor: true } for admins and the StaffSupervisor option — the app shows the staff-wide screens only then.</summary>
+        /// <summary>{ supervisor, attendance }: supervisor = admin or StaffSupervisor (salary too); attendance = also AttendanceManager — the app shows the staff-wide screens only then.</summary>
         [HttpPost("amISupervisor")]
-        public IActionResult amISupervisor() => run(() => new { supervisor = iself.isSupervisor(username) }, "check your rights");
+        public IActionResult amISupervisor() => run(() => new { supervisor = iself.isSupervisor(username), attendance = iself.canManageAttendance(username) }, "check your rights");
+
+        /// <summary>Today's attendance of every staff member, earlier days without an end time, recent corrections.</summary>
+        [HttpPost("getAttendanceBoard")]
+        [StaffSupervisor(attendance: true)]
+        [MobileMenu("attendance")]
+        public IActionResult getAttendanceBoard([FromBody] AttendanceBoardFilter filter) => run(() => iself.getAttendanceBoard(filter?.date, filter?.shop ?? 0), "load the attendance board");
 
         [HttpPost("getMyStaffHome")]
         [MobileMenu("my_attendance")]

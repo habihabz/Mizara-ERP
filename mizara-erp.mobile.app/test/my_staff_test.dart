@@ -50,6 +50,26 @@ void main() {
     expect(PayslipDetail.fromJson({'slip': null}), isNull);
   });
 
+  test('Allowed shops and corrected days are read', () {
+    final h = MyStaffHome.fromJson({
+      'profile': {'linked_yn': 'Y', 'shop_location_yn': 'N', 'today_shop_name': 'FAIQ'},
+      'attendance': [
+        {'a_date': '2026-12-17', 'a_start_time': '09:00', 'a_end_time': '18:00', 'a_shop_name': 'FAIQ',
+          'a_corrected_yn': 'Y', 'a_orig_start': '09:40', 'a_orig_end': null},
+      ],
+      'shops': [
+        {'s_id': 1, 's_name': 'A2C', 'home_yn': 'Y', 'location_yn': 'N'},
+        {'s_id': 3, 's_name': 'FAIQ', 'home_yn': 'N', 'location_yn': 'Y'},
+      ],
+    });
+    expect(h.shops.length, 2);
+    expect(h.shops.first.home, isTrue);
+    expect(h.canStartSomewhere, isTrue); // FAIQ has a check-in area even though the home shop does not
+    expect(h.todayShop, 'FAIQ');
+    expect(h.attendance.single.corrected, isTrue);
+    expect(h.attendance.single.origStart, '09:40');
+  });
+
   test('Supervisor-only screens are listed', () {
     expect(MobileScreen.supervisorKeys, containsAll(['attendance', 'staff_salary']));
     expect(MobileScreen.allKeys.first, 'my_attendance');

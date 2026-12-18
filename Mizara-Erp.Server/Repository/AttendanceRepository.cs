@@ -48,9 +48,10 @@ namespace Mizara_Erp.Server.Repository
                 param("a_end_time", SqlDbType.Time, endTime),
                 param("a_remarks", SqlDbType.NVarChar, a.a_remarks ?? ""),
                 param("a_cre_by", SqlDbType.Int, a.a_cre_by),
+                param("a_shop", SqlDbType.Int, a.a_shop ?? 0),
             };
             return db.Set<DbResult>().FromSqlRaw(
-                "EXEC dbo.createOrUpdateAttendance @a_id,@a_employee,@a_date,@a_start_time,@a_end_time,@a_remarks,@a_cre_by",
+                "EXEC dbo.createOrUpdateAttendance @a_id,@a_employee,@a_date,@a_start_time,@a_end_time,@a_remarks,@a_cre_by,@a_shop",
                 parms
             ).ToList().FirstOrDefault() ?? new DbResult();
         }

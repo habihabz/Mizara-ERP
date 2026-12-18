@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, Subject } from 'rxjs';
 import { DbResult } from '../models/dbresult.model';
 import { environment } from '../../environments/environment';
-import { Attendance, AttendanceFilter } from '../models/attendance.model';
+import { Attendance, AttendanceBoard, AttendanceFilter } from '../models/attendance.model';
 
 @Injectable({
   providedIn: 'root'
@@ -37,9 +37,15 @@ export class IAttendanceService {
       a_start_time: a.a_start_time || null,
       a_end_time: a.a_end_time || null,
       a_remarks: a.a_remarks,
-      a_cre_by: a.a_cre_by
+      a_cre_by: a.a_cre_by,
+      a_shop: a.a_shop || 0
     };
     return this.http.post<DbResult>(this.apiUrl + "/createOrUpdateAttendance", body);
+  }
+
+  /** Today board (attendance managers): staff status, days without end time, recent corrections. */
+  getAttendanceBoard(date: string | null, shop = 0): Observable<AttendanceBoard> {
+    return this.http.post<AttendanceBoard>(`${environment.serverHostAddress}/api/StaffSelf/getAttendanceBoard`, { date, shop });
   }
 
   get refresh$() { return this.refreshSubject.asObservable(); }

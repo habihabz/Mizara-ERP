@@ -35,6 +35,13 @@ IF COL_LENGTH('dbo.Attendance', 'a_start_lat') IS NULL
                                    a_start_distance_m INT NULL, a_start_ip VARCHAR(45) NULL;
 IF COL_LENGTH('dbo.Attendance', 'a_end_method') IS NULL
     ALTER TABLE dbo.Attendance ADD a_end_method VARCHAR(12) NULL, a_end_lat DECIMAL(9,6) NULL, a_end_lng DECIMAL(9,6) NULL;
+-- Shop worked at (staff may work at another shop than their home shop Employees.e_shop; NULL = home shop)
+IF COL_LENGTH('dbo.Attendance', 'a_shop') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_shop INT NULL CONSTRAINT FK_Attendance_Shop REFERENCES dbo.Shops(s_id);
+-- Corrections: the times first entered (kept once, on the first change) and who changed them last
+IF COL_LENGTH('dbo.Attendance', 'a_corrected_yn') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_corrected_yn CHAR(1) NOT NULL CONSTRAINT DF_Attendance_CorrectedYn DEFAULT ('N'),
+                                   a_orig_start TIME NULL, a_orig_end TIME NULL, a_upd_by INT NULL, a_upd_date DATETIME NULL;
 GO
 
 -- ─── getAttendances — list with employee name, code, shop ───
@@ -53,15 +60,17 @@ BEGIN
            a.a_hours, a.a_remarks, a.a_cre_by, a.a_cre_date,
            e.e_code     AS a_employee_code,
            e.e_name     AS a_employee_name,
-           e.e_shop     AS a_shop,
+           ISNULL(a.a_shop, e.e_shop) AS a_shop,
            s.s_name     AS a_shop_name,
            e.e_pay_type AS a_pay_type,
            e.e_salary   AS a_salary,
            u.u_name     AS a_cre_by_name,
-           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method
+           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method,
+           a.a_corrected_yn, CONVERT(VARCHAR(5), a.a_orig_start, 108) AS a_orig_start, CONVERT(VARCHAR(5), a.a_orig_end, 108) AS a_orig_end,
+           (SELECT uu.u_name FROM dbo.Users uu WHERE uu.u_id = a.a_upd_by) AS a_upd_by_name, a.a_upd_date
     FROM dbo.Attendance a
     INNER JOIN dbo.Employees e ON e.e_id = a.a_employee
-    LEFT  JOIN dbo.Shops     s ON s.s_id = e.e_shop
+    LEFT  JOIN dbo.Shops     s ON s.s_id = ISNULL(a.a_shop, e.e_shop)
     LEFT  JOIN dbo.Users     u ON u.u_id = a.a_cre_by
     WHERE (@employee = 0 OR a.a_employee = @employee)
       AND (@from_date IS NULL OR a.a_date >= @from_date)
@@ -84,15 +93,17 @@ BEGIN
            a.a_hours, a.a_remarks, a.a_cre_by, a.a_cre_date,
            e.e_code     AS a_employee_code,
            e.e_name     AS a_employee_name,
-           e.e_shop     AS a_shop,
+           ISNULL(a.a_shop, e.e_shop) AS a_shop,
            s.s_name     AS a_shop_name,
            e.e_pay_type AS a_pay_type,
            e.e_salary   AS a_salary,
            u.u_name     AS a_cre_by_name,
-           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method
+           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method,
+           a.a_corrected_yn, CONVERT(VARCHAR(5), a.a_orig_start, 108) AS a_orig_start, CONVERT(VARCHAR(5), a.a_orig_end, 108) AS a_orig_end,
+           (SELECT uu.u_name FROM dbo.Users uu WHERE uu.u_id = a.a_upd_by) AS a_upd_by_name, a.a_upd_date
     FROM dbo.Attendance a
     INNER JOIN dbo.Employees e ON e.e_id = a.a_employee
-    LEFT  JOIN dbo.Shops     s ON s.s_id = e.e_shop
+    LEFT  JOIN dbo.Shops     s ON s.s_id = ISNULL(a.a_shop, e.e_shop)
     LEFT  JOIN dbo.Users     u ON u.u_id = a.a_cre_by
     WHERE a.a_id = @id;
 END
@@ -108,7 +119,8 @@ CREATE PROCEDURE dbo.createOrUpdateAttendance
     @a_start_time   TIME,
     @a_end_time     TIME = NULL,
     @a_remarks      NVARCHAR(500) = '',
-    @a_cre_by       INT
+    @a_cre_by       INT,
+    @a_shop         INT = 0          -- shop worked at; 0 = keep / the staff member's home shop
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -162,8 +174,9 @@ BEGIN
 
     IF @a_id = 0
     BEGIN
-        INSERT INTO dbo.Attendance (a_employee, a_date, a_start_time, a_end_time, a_remarks, a_cre_by, a_start_method)
-        VALUES (@a_employee, @a_date, @a_start_time, @a_end_time, @a_remarks, @a_cre_by, 'Supervisor');
+        INSERT INTO dbo.Attendance (a_employee, a_date, a_start_time, a_end_time, a_remarks, a_cre_by, a_start_method, a_shop)
+        VALUES (@a_employee, @a_date, @a_start_time, @a_end_time, @a_remarks, @a_cre_by, 'Supervisor',
+                ISNULL(NULLIF(@a_shop, 0), (SELECT e_shop FROM dbo.Employees WHERE e_id = @a_employee)));
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Success' AS message;
     END
     ELSE
@@ -174,7 +187,16 @@ BEGIN
             a_start_time = @a_start_time,
             a_end_time   = @a_end_time,
             a_remarks    = @a_remarks,
-            a_start_method = CASE WHEN a_start_time = @a_start_time THEN a_start_method ELSE 'Supervisor' END
+            a_shop       = CASE WHEN ISNULL(@a_shop, 0) = 0 THEN a_shop ELSE @a_shop END,
+            -- a time changed: keep the first-entered times once (check-in method stays as recorded)
+            a_orig_start   = CASE WHEN a_corrected_yn = 'Y' THEN a_orig_start
+                                  WHEN a_start_time <> @a_start_time OR ISNULL(a_end_time, '00:00') <> ISNULL(@a_end_time, '00:00') THEN a_start_time END,
+            a_orig_end     = CASE WHEN a_corrected_yn = 'Y' THEN a_orig_end
+                                  WHEN a_start_time <> @a_start_time OR ISNULL(a_end_time, '00:00') <> ISNULL(@a_end_time, '00:00') THEN a_end_time END,
+            a_corrected_yn = CASE WHEN a_corrected_yn = 'Y' OR a_start_time <> @a_start_time
+                                       OR ISNULL(a_end_time, '00:00') <> ISNULL(@a_end_time, '00:00') THEN 'Y' ELSE 'N' END,
+            a_upd_by       = @a_cre_by,
+            a_upd_date     = dbo.GetGulfTime()
         WHERE a_id = @a_id;
         SELECT @a_id AS id, 'Success' AS message;
     END

@@ -44,6 +44,16 @@ class AttendanceEntry {
   TimeOfDay? end;
   double hours;
   String remarks;
+  // shop worked at (0 = home shop), self check-in and corrections
+  int shopId;
+  String shopName;
+  String method; // Supervisor / GPS / Wi-Fi
+  int? distance;
+  bool self;
+  bool corrected;
+  String origStart; // times first entered (when corrected)
+  String origEnd;
+  String correctedBy;
 
   AttendanceEntry({
     this.id = 0,
@@ -56,7 +66,30 @@ class AttendanceEntry {
     this.end,
     this.hours = 0,
     this.remarks = '',
+    this.shopId = 0,
+    this.shopName = '',
+    this.method = '',
+    this.distance,
+    this.self = false,
+    this.corrected = false,
+    this.origStart = '',
+    this.origEnd = '',
+    this.correctedBy = '',
   }) : date = date ?? DateUtils.dateOnly(DateTime.now());
+
+  /// Editable copy (the sheet changes times without touching the loaded row).
+  AttendanceEntry copy() => AttendanceEntry(
+        id: id, employee: employee, employeeName: employeeName, payType: payType, rate: rate, date: date, start: start, end: end,
+        hours: hours, remarks: remarks, shopId: shopId, shopName: shopName, method: method, distance: distance, self: self,
+        corrected: corrected, origStart: origStart, origEnd: origEnd, correctedBy: correctedBy);
+
+  /// How the day was started: "GPS 40 m", "Shop Wi-Fi" or "Supervisor".
+  String get methodLabel => switch (method) {
+        'GPS' => distance == null ? 'GPS' : 'GPS $distance m',
+        'Wi-Fi' => 'Shop Wi-Fi',
+        '' => '',
+        _ => 'Supervisor',
+      };
 
   static TimeOfDay? parseTime(dynamic v) {
     final s = Fmt.str(v);
@@ -90,6 +123,15 @@ class AttendanceEntry {
         end: parseTime(j['a_end_time']),
         hours: Fmt.toDouble(j['a_hours']),
         remarks: Fmt.str(j['a_remarks']),
+        shopId: Fmt.toInt(j['a_shop']),
+        shopName: Fmt.str(j['a_shop_name']),
+        method: Fmt.str(j['a_start_method']),
+        distance: j['a_start_distance_m'] == null ? null : Fmt.toInt(j['a_start_distance_m']),
+        self: j['a_self_yn'] == 'Y',
+        corrected: j['a_corrected_yn'] == 'Y',
+        origStart: Fmt.str(j['a_orig_start']).trim(),
+        origEnd: Fmt.str(j['a_orig_end']).trim(),
+        correctedBy: Fmt.str(j['a_upd_by_name']),
       );
 
   Map<String, dynamic> toJson(int userId) => {
@@ -100,6 +142,7 @@ class AttendanceEntry {
         'a_end_time': end == null ? null : fmtTime(end),
         'a_remarks': remarks.trim(),
         'a_cre_by': userId,
+        'a_shop': shopId,
       };
 }
 
@@ -335,6 +378,13 @@ class StaffProvider extends ChangeNotifier {
 
   Future<SaveResult> deleteAttendance(int id) => _write(ApiConstants.attendanceDeleteEndpoint, id);
 
+  /// Earlier days (last 62) that have no end time — attendance managers fix them.
+  Future<List<Map<String, dynamic>>> openAttendanceDays() async {
+    final j = await _map(ApiConstants.attendanceBoardEndpoint, {'date': null, 'shop': 0});
+    final d = j['openDays'];
+    return d is List ? d.map((e) => Map<String, dynamic>.from(e as Map)).toList() : const [];
+  }
+
   Future<List<SalaryRow>> salarySheet(DateTime month, {int employee = 0}) async =>
       (await _list(ApiConstants.salarySheetEndpoint, {'employee': employee, 'shop': 0, 'month': monthKey(month)}))
           .map(SalaryRow.fromJson)
@@ -364,10 +414,11 @@ class StaffProvider extends ChangeNotifier {
 
   /// Start / end my day. Sends the phone location when it can be read; the server also accepts the shop Wi-Fi
   /// (shop internet IP) without a location. [locationNote] explains why the location was missing.
-  Future<(SaveResult, String?)> myDay({required bool start}) async {
+  /// [shop] = shop chosen when starting (0 = home shop).
+  Future<(SaveResult, String?)> myDay({required bool start, int shop = 0}) async {
     final (loc, note) = await LocationService.current();
     final res = await _write(start ? ApiConstants.startMyAttendanceEndpoint : ApiConstants.endMyAttendanceEndpoint,
-        loc?.toJson() ?? <String, dynamic>{});
+        {...?loc?.toJson(), if (start && shop > 0) 'shop': shop});
     return (res, note);
   }
 
