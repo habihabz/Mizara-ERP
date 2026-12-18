@@ -73,6 +73,7 @@ export class AttendanceComponent implements OnInit, OnDestroy {
     {
       headerName: "Amount", valueGetter: (p) => {
         const d = p.data;
+        if (d.a_salary != null && d.a_pay_type === 'Daily') return Number(d.a_salary).toFixed(2);
         if (d.a_hours != null && d.a_salary != null && d.a_pay_type === 'Hourly')
           return (d.a_hours * d.a_salary).toFixed(2);
         return '';
@@ -123,6 +124,7 @@ export class AttendanceComponent implements OnInit, OnDestroy {
         this.recordCount = data.length;
         this.totalHours = data.reduce((sum, a) => sum + (a.a_hours || 0), 0);
         this.totalAmount = data.reduce((sum, a) => {
+          if (a.a_salary && a.a_pay_type === 'Daily') return sum + Number(a.a_salary);
           if (a.a_hours && a.a_salary && a.a_pay_type === 'Hourly')
             return sum + a.a_hours * a.a_salary;
           return sum;

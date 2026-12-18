@@ -47,6 +47,19 @@ class ApiConstants {
   static const String expenseSaveEndpoint = '/api/Expense/createOrUpdateExpense';
   static const String expenseDeleteEndpoint = '/api/Expense/deleteExpense';
 
+  // Staff: employees, attendance, salary sheet, advances, staff purchases (same API as the web HR pages)
+  static const String employeesEndpoint = '/api/Employee/getEmployees';
+  static const String attendanceListEndpoint = '/api/Attendance/getAttendances';
+  static const String attendanceSaveEndpoint = '/api/Attendance/createOrUpdateAttendance';
+  static const String attendanceDeleteEndpoint = '/api/Attendance/deleteAttendance';
+  static const String salarySheetEndpoint = '/api/StaffSalary/getSalarySheet';
+  static const String salaryAdvancesEndpoint = '/api/StaffSalary/getSalaryAdvances';
+  static const String salaryAdvanceSaveEndpoint = '/api/StaffSalary/createOrUpdateSalaryAdvance';
+  static const String salaryAdvanceDeleteEndpoint = '/api/StaffSalary/deleteSalaryAdvance';
+  static const String staffPurchasesEndpoint = '/api/StaffSalary/getStaffPurchases';
+  static const String staffPurchaseSaveEndpoint = '/api/StaffSalary/createOrUpdateStaffPurchase';
+  static const String staffPurchaseDeleteEndpoint = '/api/StaffSalary/deleteStaffPurchase';
+
   // Lookups
   static const String shopsEndpoint = '/api/Shop/getShops';
   static const String suppliersEndpoint = '/api/Supplier/getSuppliers';

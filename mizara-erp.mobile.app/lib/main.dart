@@ -12,6 +12,7 @@ import 'providers/purchase_provider.dart';
 import 'providers/sales_provider.dart';
 import 'providers/items_provider.dart';
 import 'providers/expense_provider.dart';
+import 'providers/staff_provider.dart';
 import 'screens/splash/splash_screen.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/dashboard/dashboard_screen.dart';
@@ -52,6 +53,7 @@ class MizaraErpApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => SalesProvider()),
         ChangeNotifierProvider(create: (_) => ItemsProvider()),
         ChangeNotifierProvider(create: (_) => ExpenseProvider()),
+        ChangeNotifierProvider(create: (_) => StaffProvider()),
       ],
       child: MaterialApp(
         title: 'Mizara ERP',

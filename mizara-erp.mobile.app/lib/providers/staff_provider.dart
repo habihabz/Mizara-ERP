@@ -1,0 +1,382 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../core/constants/api_constants.dart';
+import '../core/services/api_service.dart';
+import '../core/utils/format.dart';
+import 'purchase_provider.dart' show SaveResult;
+
+/// A staff member (dbo.Employees). Pay type: Fixed (rate = month), Daily (rate = per day present), Hourly (rate = per hour).
+class Staff {
+  final int id;
+  final String code;
+  final String name;
+  final String payType;
+  final double rate;
+  final int shopId;
+  final bool active;
+  const Staff({required this.id, this.code = '', this.name = '', this.payType = 'Fixed', this.rate = 0, this.shopId = 0, this.active = true});
+
+  factory Staff.fromJson(Map<String, dynamic> j) => Staff(
+        id: Fmt.toInt(j['e_id']),
+        code: Fmt.str(j['e_code']),
+        name: Fmt.str(j['e_name']),
+        payType: Fmt.str(j['e_pay_type']).isEmpty ? 'Fixed' : Fmt.str(j['e_pay_type']),
+        rate: Fmt.toDouble(j['e_salary']),
+        shopId: Fmt.toInt(j['e_shop']),
+        active: Fmt.str(j['e_active_yn']) != 'N',
+      );
+
+  String get rateLabel => '${Fmt.money(rate, compact: true)} ${StaffProvider.payUnit(payType)}';
+}
+
+/// One attendance day: start and end time (end empty = still working; hours counted once it is set).
+class AttendanceEntry {
+  int id;
+  int employee;
+  String employeeName;
+  String payType;
+  double rate;
+  DateTime date;
+  TimeOfDay? start;
+  TimeOfDay? end;
+  double hours;
+  String remarks;
+
+  AttendanceEntry({
+    this.id = 0,
+    this.employee = 0,
+    this.employeeName = '',
+    this.payType = '',
+    this.rate = 0,
+    DateTime? date,
+    this.start,
+    this.end,
+    this.hours = 0,
+    this.remarks = '',
+  }) : date = date ?? DateUtils.dateOnly(DateTime.now());
+
+  static TimeOfDay? parseTime(dynamic v) {
+    final s = Fmt.str(v);
+    if (s.length < 4 || !s.contains(':')) return null;
+    final p = s.split(':');
+    final h = int.tryParse(p[0]), m = int.tryParse(p[1]);
+    return h == null || m == null ? null : TimeOfDay(hour: h, minute: m);
+  }
+
+  static String fmtTime(TimeOfDay? t) =>
+      t == null ? '' : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  /// Hours between start and end (0 when the end is missing or not after the start).
+  static double hoursBetween(TimeOfDay? s, TimeOfDay? e) {
+    if (s == null || e == null) return 0;
+    final mins = (e.hour * 60 + e.minute) - (s.hour * 60 + s.minute);
+    return mins > 0 ? (mins / 60.0) : 0;
+  }
+
+  /// Pay for this day: Daily = rate, Hourly = hours x rate, Fixed = 0 (paid monthly).
+  double get pay => payType == 'Daily' ? rate : payType == 'Hourly' ? hoursBetween(start, end) * rate : 0;
+
+  factory AttendanceEntry.fromJson(Map<String, dynamic> j) => AttendanceEntry(
+        id: Fmt.toInt(j['a_id']),
+        employee: Fmt.toInt(j['a_employee']),
+        employeeName: Fmt.str(j['a_employee_name']),
+        payType: Fmt.str(j['a_pay_type']),
+        rate: Fmt.toDouble(j['a_salary']),
+        date: Fmt.date(j['a_date']) ?? DateTime.now(),
+        start: parseTime(j['a_start_time']),
+        end: parseTime(j['a_end_time']),
+        hours: Fmt.toDouble(j['a_hours']),
+        remarks: Fmt.str(j['a_remarks']),
+      );
+
+  Map<String, dynamic> toJson(int userId) => {
+        'a_id': id,
+        'a_employee': employee,
+        'a_date': Fmt.apiDate(date),
+        'a_start_time': fmtTime(start),
+        'a_end_time': end == null ? null : fmtTime(end),
+        'a_remarks': remarks.trim(),
+        'a_cre_by': userId,
+      };
+}
+
+/// One row of the monthly salary sheet (dbo.getSalarySheet).
+class SalaryRow {
+  final int employee;
+  final String code;
+  final String name;
+  final String designation;
+  final String payType;
+  final double rate;
+  final String month; // yyyy-MM
+  final int days;
+  final double hours;
+  final int openDays;
+  final double gross;
+  final double advances;
+  final int advanceCount;
+  final double purchases;
+  final int purchaseCount;
+  final double net;
+
+  const SalaryRow({
+    required this.employee,
+    this.code = '',
+    this.name = '',
+    this.designation = '',
+    this.payType = 'Fixed',
+    this.rate = 0,
+    this.month = '',
+    this.days = 0,
+    this.hours = 0,
+    this.openDays = 0,
+    this.gross = 0,
+    this.advances = 0,
+    this.advanceCount = 0,
+    this.purchases = 0,
+    this.purchaseCount = 0,
+    this.net = 0,
+  });
+
+  factory SalaryRow.fromJson(Map<String, dynamic> j) => SalaryRow(
+        employee: Fmt.toInt(j['ss_employee']),
+        code: Fmt.str(j['ss_employee_code']),
+        name: Fmt.str(j['ss_employee_name']),
+        designation: Fmt.str(j['ss_designation']),
+        payType: Fmt.str(j['ss_pay_type']),
+        rate: Fmt.toDouble(j['ss_rate']),
+        month: Fmt.str(j['ss_month']),
+        days: Fmt.toInt(j['ss_days']),
+        hours: Fmt.toDouble(j['ss_hours']),
+        openDays: Fmt.toInt(j['ss_open_days']),
+        gross: Fmt.toDouble(j['ss_gross']),
+        advances: Fmt.toDouble(j['ss_advances']),
+        advanceCount: Fmt.toInt(j['ss_advance_count']),
+        purchases: Fmt.toDouble(j['ss_purchases']),
+        purchaseCount: Fmt.toInt(j['ss_purchase_count']),
+        net: Fmt.toDouble(j['ss_net']),
+      );
+
+  double get deductions => advances + purchases;
+}
+
+/// Salary advance (dbo.SalaryAdvances) — deducted from the salary of [month].
+class AdvanceEntry {
+  int id;
+  int employee;
+  String employeeName;
+  DateTime date;
+  DateTime month;
+  double amount;
+  String mode; // Cash / Bank
+  int? account;
+  String accountName;
+  String remarks;
+  String createdBy;
+
+  AdvanceEntry({
+    this.id = 0,
+    this.employee = 0,
+    this.employeeName = '',
+    DateTime? date,
+    DateTime? month,
+    this.amount = 0,
+    this.mode = 'Cash',
+    this.account,
+    this.accountName = '',
+    this.remarks = '',
+    this.createdBy = '',
+  })  : date = date ?? DateUtils.dateOnly(DateTime.now()),
+        month = StaffProvider.monthStart(month ?? date ?? DateTime.now());
+
+  factory AdvanceEntry.fromJson(Map<String, dynamic> j) => AdvanceEntry(
+        id: Fmt.toInt(j['sa_id']),
+        employee: Fmt.toInt(j['sa_employee']),
+        employeeName: Fmt.str(j['sa_employee_name']),
+        date: Fmt.date(j['sa_date']),
+        month: Fmt.date(j['sa_month']),
+        amount: Fmt.toDouble(j['sa_amount']),
+        mode: Fmt.str(j['sa_payment_mode']).isEmpty ? 'Cash' : Fmt.str(j['sa_payment_mode']),
+        account: Fmt.toInt(j['sa_account']) > 0 ? Fmt.toInt(j['sa_account']) : null,
+        accountName: Fmt.str(j['sa_account_name']),
+        remarks: Fmt.str(j['sa_remarks']),
+        createdBy: Fmt.str(j['sa_cre_by_name']),
+      );
+
+  Map<String, dynamic> toJson(int userId) => {
+        'sa_id': id,
+        'sa_employee': employee,
+        'sa_date': Fmt.apiDate(date),
+        'sa_month': Fmt.apiDate(month),
+        'sa_amount': amount,
+        'sa_payment_mode': mode,
+        'sa_account': mode == 'Bank' ? account : null,
+        'sa_remarks': remarks.trim(),
+        'sa_cre_by': userId,
+      };
+}
+
+/// Goods a staff member bought in the shop (dbo.StaffPurchases), linked to the till bill; deducted from [month].
+class StaffPurchaseEntry {
+  int id;
+  int employee;
+  String employeeName;
+  DateTime date;
+  DateTime month;
+  String billNo;
+  int? billId;
+  double amount;
+  String remarks;
+  String createdBy;
+
+  StaffPurchaseEntry({
+    this.id = 0,
+    this.employee = 0,
+    this.employeeName = '',
+    DateTime? date,
+    DateTime? month,
+    this.billNo = '',
+    this.billId,
+    this.amount = 0,
+    this.remarks = '',
+    this.createdBy = '',
+  })  : date = date ?? DateUtils.dateOnly(DateTime.now()),
+        month = StaffProvider.monthStart(month ?? date ?? DateTime.now());
+
+  factory StaffPurchaseEntry.fromJson(Map<String, dynamic> j) => StaffPurchaseEntry(
+        id: Fmt.toInt(j['stp_id']),
+        employee: Fmt.toInt(j['stp_employee']),
+        employeeName: Fmt.str(j['stp_employee_name']),
+        date: Fmt.date(j['stp_date']),
+        month: Fmt.date(j['stp_month']),
+        billNo: Fmt.str(j['stp_bill_no']),
+        billId: Fmt.toInt(j['stp_bill_id']) > 0 ? Fmt.toInt(j['stp_bill_id']) : null,
+        amount: Fmt.toDouble(j['stp_amount']),
+        remarks: Fmt.str(j['stp_remarks']),
+        createdBy: Fmt.str(j['stp_cre_by_name']),
+      );
+
+  Map<String, dynamic> toJson(int userId) => {
+        'stp_id': id,
+        'stp_employee': employee,
+        'stp_date': Fmt.apiDate(date),
+        'stp_month': Fmt.apiDate(month),
+        'stp_bill_no': billNo.trim().isEmpty ? null : billNo.trim(),
+        'stp_bill_id': billNo.trim().isEmpty ? null : billId,
+        'stp_amount': amount,
+        'stp_remarks': remarks.trim(),
+        'stp_cre_by': userId,
+      };
+}
+
+/// Staff attendance and salary: same API as the web HR pages (Attendance, Salary Sheet, Advances, Staff Purchases).
+class StaffProvider extends ChangeNotifier {
+  List<Staff> _staff = [];
+  bool _staffLoaded = false;
+
+  List<Staff> get staff => _staff;
+  List<Staff> get activeStaff => _staff.where((s) => s.active).toList();
+
+  static DateTime monthStart(DateTime d) => DateTime(d.year, d.month, 1);
+  static String monthKey(DateTime d) => DateFormat('yyyy-MM').format(d);
+  static String monthLabel(DateTime d) => DateFormat('MMMM yyyy').format(d);
+  static String payUnit(String payType) => payType == 'Daily' ? '/ day' : payType == 'Hourly' ? '/ hour' : '/ month';
+
+  /// Gross pay by pay type — same rule as dbo.getSalarySheet.
+  static double grossPay(String payType, double rate, int days, double hours) => switch (payType) {
+        'Daily' => days * rate,
+        'Hourly' => hours * rate,
+        _ => rate,
+      };
+
+  Staff? byId(int id) {
+    for (final s in _staff) {
+      if (s.id == id) return s;
+    }
+    return null;
+  }
+
+  void clear() {
+    _staff = [];
+    _staffLoaded = false;
+  }
+
+  Future<void> loadStaff({bool force = false}) async {
+    if (_staffLoaded && !force) return;
+    try {
+      final list = await _list(ApiConstants.employeesEndpoint, {});
+      _staff = list.map(Staff.fromJson).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _staffLoaded = true;
+      notifyListeners();
+    } catch (_) {/* screens show their own error */}
+  }
+
+  Future<List<AttendanceEntry>> attendances(DateTime from, DateTime to, {int employee = 0}) async =>
+      (await _list(ApiConstants.attendanceListEndpoint,
+              {'employee': employee, 'from_date': Fmt.apiDate(from), 'to_date': Fmt.apiDate(to)}))
+          .map(AttendanceEntry.fromJson)
+          .toList();
+
+  Future<SaveResult> saveAttendance(AttendanceEntry a, int userId) => _write(ApiConstants.attendanceSaveEndpoint, a.toJson(userId));
+
+  Future<SaveResult> deleteAttendance(int id) => _write(ApiConstants.attendanceDeleteEndpoint, id);
+
+  Future<List<SalaryRow>> salarySheet(DateTime month, {int employee = 0}) async =>
+      (await _list(ApiConstants.salarySheetEndpoint, {'employee': employee, 'shop': 0, 'month': monthKey(month)}))
+          .map(SalaryRow.fromJson)
+          .toList();
+
+  Future<List<AdvanceEntry>> advances(DateTime? month, {int employee = 0}) async =>
+      (await _list(ApiConstants.salaryAdvancesEndpoint,
+              {'employee': employee, 'shop': 0, 'month': month == null ? '' : monthKey(month)}))
+          .map(AdvanceEntry.fromJson)
+          .toList();
+
+  Future<SaveResult> saveAdvance(AdvanceEntry a, int userId) => _write(ApiConstants.salaryAdvanceSaveEndpoint, a.toJson(userId));
+  Future<SaveResult> deleteAdvance(int id) => _write(ApiConstants.salaryAdvanceDeleteEndpoint, id);
+
+  Future<List<StaffPurchaseEntry>> purchases(DateTime? month, {int employee = 0}) async =>
+      (await _list(ApiConstants.staffPurchasesEndpoint,
+              {'employee': employee, 'shop': 0, 'month': month == null ? '' : monthKey(month)}))
+          .map(StaffPurchaseEntry.fromJson)
+          .toList();
+
+  Future<SaveResult> savePurchase(StaffPurchaseEntry p, int userId) => _write(ApiConstants.staffPurchaseSaveEndpoint, p.toJson(userId));
+  Future<SaveResult> deletePurchase(int id) => _write(ApiConstants.staffPurchaseDeleteEndpoint, id);
+
+  // ───────── http ─────────
+  /// Throws a readable message on failure.
+  Future<List<Map<String, dynamic>>> _list(String endpoint, Object body) async {
+    final res = await ApiService.post(endpoint, body: body);
+    if (res.statusCode == 401) throw 'Your session ended. Please sign in again.';
+    if (res.statusCode != 200) {
+      String msg = 'Server error (${res.statusCode})';
+      try {
+        final j = jsonDecode(res.body);
+        if (j is Map && j['message'] != null) msg = j['message'].toString();
+      } catch (_) {}
+      throw msg;
+    }
+    final d = jsonDecode(res.body);
+    return d is List ? d.map((e) => Map<String, dynamic>.from(e as Map)).toList() : const [];
+  }
+
+  Future<SaveResult> _write(String endpoint, Object body) async {
+    try {
+      final res = await ApiService.post(endpoint, body: body);
+      Map<String, dynamic> row = {};
+      try {
+        final d = jsonDecode(res.body);
+        final r = d is List ? (d.isEmpty ? {} : d.first) : d;
+        if (r is Map) row = Map<String, dynamic>.from(r);
+      } catch (_) {}
+      if (res.statusCode != 200) {
+        return SaveResult(0, Fmt.str(row['message']).isEmpty ? 'Server error (${res.statusCode})' : Fmt.str(row['message']));
+      }
+      return SaveResult(Fmt.toInt(row['id']), Fmt.str(row['message']));
+    } catch (_) {
+      return const SaveResult(0, 'Could not reach the server. Check your connection and try again.');
+    }
+  }
+}

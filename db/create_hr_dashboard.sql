@@ -5,7 +5,8 @@
 --   @month   'yyyy-MM' (blank = current Gulf month)
 --   @months  how many months of trend (1..36, default 12)
 -- Salary expense per month = Fixed monthly salaries (active employees who had joined
--- by month end) + Hourly pay (attendance hours x rate). Same rule as getPayrollReport.
+-- by month end) + attendance pay (Hourly: hours x rate, Daily: days x rate; reported
+-- in hd_hourly_salary). Same rule as getPayrollReport and getSalarySheet.
 -- Re-runnable.
 -- =============================================================
 CREATE OR ALTER PROCEDURE dbo.getHrDashboard
@@ -43,7 +44,7 @@ BEGIN
     OUTER APPLY (
         SELECT COUNT(*)                                                          AS headcount,
                SUM(CASE WHEN e.e_pay_type = 'Fixed'  THEN 1 ELSE 0 END)          AS fixed_count,
-               SUM(CASE WHEN e.e_pay_type = 'Hourly' THEN 1 ELSE 0 END)          AS hourly_count,
+               SUM(CASE WHEN e.e_pay_type <> 'Fixed' THEN 1 ELSE 0 END)          AS hourly_count,
                SUM(CASE WHEN e.e_pay_type = 'Fixed'  THEN ISNULL(e.e_salary, 0) ELSE 0 END) AS fixed_salary
         FROM dbo.Employees e
         WHERE e.e_active_yn = 'Y'
@@ -54,7 +55,8 @@ BEGIN
         SELECT COUNT(DISTINCT a.a_employee)                                      AS worked_employees,
                COUNT(*)                                                          AS days,
                SUM(a.a_hours)                                                    AS hours,
-               SUM(CASE WHEN e.e_pay_type = 'Hourly' THEN a.a_hours * ISNULL(e.e_salary, 0) ELSE 0 END) AS hourly_salary
+               SUM(CASE WHEN e.e_pay_type = 'Hourly' THEN ISNULL(a.a_hours, 0) * ISNULL(e.e_salary, 0)
+                        WHEN e.e_pay_type = 'Daily'  THEN ISNULL(e.e_salary, 0) ELSE 0 END)         AS hourly_salary
         FROM dbo.Attendance a
         JOIN dbo.Employees e ON e.e_id = a.a_employee
         WHERE a.a_date BETWEEN mon.m_start AND mon.m_end

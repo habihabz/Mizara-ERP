@@ -236,7 +236,7 @@ export class EmployeesComponent implements OnInit, OnDestroy {
       return;
     }
     if (e.e_salary != null && (e.e_salary as any) !== '' && e.e_salary < 0) {
-      this.snackBarService.showError(e.e_pay_type === 'Hourly' ? "Hourly rate cannot be negative" : "Salary cannot be negative");
+      this.snackBarService.showError(e.e_pay_type === 'Fixed' ? "Salary cannot be negative" : "Rate cannot be negative");
       return;
     }
     if (e.e_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.e_email)) {

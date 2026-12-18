@@ -36,6 +36,9 @@ namespace Mizara_Erp.Server.Models
         public DbSet<Employee> Employees { get; set; }
         public DbSet<Attendance> Attendance { get; set; }
         public DbSet<PayrollReport> PayrollReport { get; set; }
+        public DbSet<SalaryAdvance> SalaryAdvances { get; set; }
+        public DbSet<StaffPurchase> StaffPurchases { get; set; }
+        public DbSet<SalarySheetRow> SalarySheet { get; set; }
 
         // Shop website
         public DbSet<WebSetting> WebSettings { get; set; }

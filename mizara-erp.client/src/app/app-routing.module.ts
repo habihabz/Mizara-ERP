@@ -21,6 +21,7 @@ import { CustomersComponent } from './pages/customers/customers.component';
 import { EmployeesComponent } from './pages/employees/employees.component';
 import { AttendanceComponent } from './pages/attendance/attendance.component';
 import { PayrollReportComponent } from './pages/payroll-report/payroll-report.component';
+import { StaffSalaryComponent } from './pages/staff-salary/staff-salary.component';
 import { HrDashboardComponent } from './pages/hr-dashboard/hr-dashboard.component';
 import { WebsiteContentComponent } from './pages/website-content/website-content.component';
 import { WebsiteProductsComponent } from './pages/website-products/website-products.component';
@@ -79,6 +80,9 @@ const routes: Routes = [
       { path: 'employees', component: EmployeesComponent },
       { path: 'attendance', component: AttendanceComponent },
       { path: 'payroll-report', component: PayrollReportComponent },
+      { path: 'salary-sheet', component: StaffSalaryComponent, data: { tab: 'sheet' } },
+      { path: 'salary-advances', component: StaffSalaryComponent, data: { tab: 'advances' } },
+      { path: 'staff-purchases', component: StaffSalaryComponent, data: { tab: 'purchases' } },
       { path: 'hr-dashboard', component: HrDashboardComponent },
       { path: 'website-content', component: WebsiteContentComponent },
       { path: 'website-products', component: WebsiteProductsComponent },

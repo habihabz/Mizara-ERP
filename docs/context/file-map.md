@@ -12,6 +12,7 @@ Naming is predictable: `XController.cs` → `IX.cs` → `XRepository.cs` → `Mo
 | HR – Attendance | `AttendanceController` | `IAttendance` / `AttendanceRepository` | `attendance/` | `create_attendance.sql` |
 | HR – Payroll Report | `PayrollReportController` | `IPayrollReport` / `PayrollReportRepository` | `payroll-report/` | `create_payroll_report.sql` |
 | HR – Dashboard | `ReportController.getHrDashboard` | `IReport` / `ReportRepository` | `hr-dashboard/` | `create_hr_dashboard.sql` |
+| HR – Staff salary (salary sheet, advances, staff purchases) — mobile `screens/staff/` (attendance, salary, forms, bill) | `StaffSalaryController` (+ `QbizoController` report `bill`) | `IStaffSalary` / `StaffSalaryRepository` | `staff-salary/` (routes `salary-sheet`, `salary-advances`, `staff-purchases`) | `create_staff_salary.sql` |
 | Website (content, products, enquiries) | `WebsiteController`, `PublicController` (anonymous `/api/Public/`) | `IWebsite` / `WebsiteRepository` | `website-content/` (+ `web-image-picker`), `website-products/`, `website-enquiries/` | `create_website.sql` |
 | Catalog (products, categories, brands, attributes, stock) | `CatalogController` | `ICatalog` / `CatalogRepository` (reads → `List<Dictionary>`, writes pass raw JSON) | `products/`, `categories/`, `brands/`, `attributes/` (photos reuse `web-image-picker` / `uploadWebImage`) | `create_products.sql` |
 | Online shop (storefront) | `StoreController` (anonymous `/api/Store/`) | `IStore` / `StoreRepository` | `mizara-shop/` (static site, see shop.md) | `create_shop.sql` |

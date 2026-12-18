@@ -1,0 +1,257 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>HR</a></li>
+      <li class="breadcrumb-item active">{{ tabLabel }}</li>
+    </ol>
+  </nav>
+
+  <ul class="nav nav-tabs ss-tabs">
+    <li class="nav-item" *ngFor="let t of tabs">
+      <a class="nav-link" href="javascript:void(0)" [class.active]="tab === t.key" (click)="setTab(t.key)">
+        <i class="fa {{ t.icon }}"></i> {{ t.label }}</a>
+    </li>
+  </ul>
+
+  <!-- Filter bar -->
+  <div class="x_panel ss-filter">
+    <div class="form-row align-items-end">
+      <div class="col-sm-3 col-md-2 form-group mb-2">
+        <label>Salary month</label>
+        <input type="month" class="form-control form-control-sm" [(ngModel)]="filter.month" (change)="load()">
+      </div>
+      <div class="col-sm-3 col-md-2 form-group mb-2">
+        <label>Shop</label>
+        <select class="form-control form-control-sm" [(ngModel)]="filter.shop" (change)="load()">
+          <option [ngValue]="0">All shops</option>
+          <option *ngFor="let s of shops" [ngValue]="s.s_id">{{ s.s_name }}</option>
+        </select>
+      </div>
+      <div class="col-sm-4 col-md-3 form-group mb-2">
+        <label>Staff</label>
+        <select class="form-control form-control-sm" [(ngModel)]="filter.employee" (change)="load()">
+          <option [ngValue]="0">All staff</option>
+          <option *ngFor="let e of employees" [ngValue]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+        </select>
+      </div>
+      <div class="col form-group mb-2 text-right">
+        <button class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+        <ng-container *ngIf="tab === 'sheet'">
+          <button class="btn btn-default btn-sm" (click)="exportCsv()"><i class="fa fa-download"></i> CSV</button>
+        </ng-container>
+        <button class="btn btn-primary btn-sm" *ngIf="tab !== 'purchases'" (click)="newAdvance()"><i class="fa fa-plus"></i> Advance</button>
+        <button class="btn btn-primary btn-sm" *ngIf="tab !== 'advances'" (click)="newPurchase()"><i class="fa fa-plus"></i> Staff purchase</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Salary sheet -->
+  <div class="x_panel" *ngIf="tab === 'sheet'">
+    <div class="ss-kpis" *ngIf="sheetTotals.length">
+      <div class="kpi"><small>Gross salary</small><b>{{ fmt(sheetTotals[0].ss_gross) }}</b></div>
+      <div class="kpi"><small>Advances</small><b class="text-danger">−{{ fmt(sheetTotals[0].ss_advances) }}</b></div>
+      <div class="kpi"><small>Staff purchases</small><b class="text-danger">−{{ fmt(sheetTotals[0].ss_purchases) }}</b></div>
+      <div class="kpi main"><small>Net to pay</small><b>{{ fmt(sheetTotals[0].ss_net) }}</b></div>
+    </div>
+    <p class="ss-hint"><i class="fa fa-info-circle"></i> Fixed = monthly salary · Daily = days present × rate · Hourly = hours × rate
+      (from Attendance). Net = gross − advances − staff purchases of the salary month. Click a row for the details.</p>
+    <div *ngIf="!sheet.length && !loading">No staff found for this month.</div>
+    <ag-grid-angular #sheetGrid class="ag-theme-quartz ag-theme-acmecorp ss-click" style="width: 100%;" [domLayout]="domLayout"
+      [rowData]="sheet" [columnDefs]="sheetCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="sheetTotals"
+      [getRowStyle]="getRowStyle" [enableCellTextSelection]="true" (rowClicked)="onSheetRowClicked($event)">
+    </ag-grid-angular>
+  </div>
+
+  <!-- Advances -->
+  <div class="x_panel" *ngIf="tab === 'advances'">
+    <div *ngIf="!advances.length && !loading">No advances for this month.</div>
+    <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
+      [rowData]="advances" [columnDefs]="advanceCols" [defaultColDef]="defaultColDef" [components]="components"
+      [pinnedBottomRowData]="advanceTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="20"
+      [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true">
+    </ag-grid-angular>
+  </div>
+
+  <!-- Staff purchases -->
+  <div class="x_panel" *ngIf="tab === 'purchases'">
+    <p class="ss-hint"><i class="fa fa-info-circle"></i> Click a bill number to see the bill from the till.</p>
+    <div *ngIf="!purchases.length && !loading">No staff purchases for this month.</div>
+    <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
+      [rowData]="purchases" [columnDefs]="purchaseCols" [defaultColDef]="defaultColDef" [components]="components"
+      [pinnedBottomRowData]="purchaseTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="20"
+      [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true">
+    </ag-grid-angular>
+  </div>
+</div>
+
+<!-- Staff member detail -->
+<div class="modal fade" id="ssDetailModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content" *ngIf="detail">
+      <div class="modal-header">
+        <h5 class="modal-title">{{ detail.ss_employee_name }} · {{ monthName(detail.ss_month) }}</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <table class="table table-sm ss-calc">
+          <tr><td>{{ detail.ss_pay_type }} ({{ fmt(detail.ss_rate) }} {{ payLabel(detail.ss_pay_type) }})</td>
+            <td class="text-muted">
+              <ng-container *ngIf="detail.ss_pay_type === 'Daily'">{{ detail.ss_days }} day(s) × {{ fmt(detail.ss_rate) }}</ng-container>
+              <ng-container *ngIf="detail.ss_pay_type === 'Hourly'">{{ detail.ss_hours }} h × {{ fmt(detail.ss_rate) }}</ng-container>
+              <ng-container *ngIf="detail.ss_pay_type === 'Fixed'">{{ detail.ss_days }} day(s) attended</ng-container>
+            </td>
+            <td class="text-right font-weight-bold">{{ fmt(detail.ss_gross) }}</td></tr>
+          <tr><td>Salary advances</td><td class="text-muted">{{ detail.ss_advance_count }} entry(ies)</td>
+            <td class="text-right text-danger">−{{ fmt(detail.ss_advances) }}</td></tr>
+          <tr><td>Staff purchases</td><td class="text-muted">{{ detail.ss_purchase_count }} bill(s)</td>
+            <td class="text-right text-danger">−{{ fmt(detail.ss_purchases) }}</td></tr>
+          <tr class="ss-net"><td colspan="2">Net to pay</td><td class="text-right">{{ fmt(detail.ss_net) }}</td></tr>
+        </table>
+        <div class="alert alert-warning py-1" *ngIf="detail.ss_open_days">
+          <i class="fa fa-clock-o"></i> {{ detail.ss_open_days }} attendance day(s) have no end time, so their hours are not counted.</div>
+
+        <h6 class="ss-sec">Advances <button class="btn btn-link btn-sm p-0 ml-2" (click)="newAdvance(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
+        <table class="table table-sm table-hover" *ngIf="detailAdvances.length; else noAdv">
+          <thead><tr><th>Date</th><th>Paid by</th><th>Remarks</th><th class="text-right">Amount</th><th></th></tr></thead>
+          <tbody><tr *ngFor="let a of detailAdvances">
+            <td>{{ date(a.sa_date) }}</td><td>{{ a.sa_payment_mode }}{{ a.sa_account_name ? ' · ' + a.sa_account_name : '' }}</td>
+            <td>{{ a.sa_remarks }}</td><td class="text-right">{{ fmt(a.sa_amount) }}</td>
+            <td class="text-right"><a href="javascript:void(0)" (click)="editAdvance(a)"><i class="fa fa-edit"></i></a></td></tr></tbody>
+        </table>
+        <ng-template #noAdv><p class="text-muted">None</p></ng-template>
+
+        <h6 class="ss-sec">Staff purchases <button class="btn btn-link btn-sm p-0 ml-2" (click)="newPurchase(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
+        <table class="table table-sm table-hover" *ngIf="detailPurchases.length; else noPur">
+          <thead><tr><th>Date</th><th>Bill</th><th>Remarks</th><th class="text-right">Amount</th><th></th></tr></thead>
+          <tbody><tr *ngFor="let p of detailPurchases">
+            <td>{{ date(p.stp_date) }}</td>
+            <td><a *ngIf="p.stp_bill_no" href="javascript:void(0)" (click)="openBill(p.stp_bill_id, p.stp_bill_no)"><i class="fa fa-file-text-o"></i> {{ p.stp_bill_no }}</a></td>
+            <td>{{ p.stp_remarks }}</td><td class="text-right">{{ fmt(p.stp_amount) }}</td>
+            <td class="text-right"><a href="javascript:void(0)" (click)="editPurchase(p)"><i class="fa fa-edit"></i></a></td></tr></tbody>
+        </table>
+        <ng-template #noPur><p class="text-muted">None</p></ng-template>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Advance form -->
+<div class="modal fade" id="ssAdvanceModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">{{ advance.sa_id ? 'Edit' : 'New' }} Salary Advance</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button></div>
+      <div class="modal-body">
+        <div class="form-group"><label>Staff <span class="req">*</span></label>
+          <select class="form-control" [(ngModel)]="advance.sa_employee">
+            <option [ngValue]="0">Select staff</option>
+            <option *ngFor="let e of activeEmployees" [ngValue]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+          </select></div>
+        <div class="form-row">
+          <div class="col form-group"><label>Date <span class="req">*</span></label>
+            <input type="date" class="form-control" [(ngModel)]="advance.sa_date"></div>
+          <div class="col form-group"><label>Deduct from salary of</label>
+            <input type="month" class="form-control" [(ngModel)]="advance.sa_month"></div>
+        </div>
+        <div class="form-row">
+          <div class="col form-group"><label>Amount <span class="req">*</span></label>
+            <input type="number" class="form-control" min="0" step="0.01" [(ngModel)]="advance.sa_amount"></div>
+          <div class="col form-group"><label>Paid by</label>
+            <select class="form-control" [(ngModel)]="advance.sa_payment_mode">
+              <option value="Cash">Cash</option><option value="Bank">Bank</option></select></div>
+        </div>
+        <div class="form-group" *ngIf="advance.sa_payment_mode === 'Bank'"><label>Bank account <span class="req">*</span></label>
+          <select class="form-control" [(ngModel)]="advance.sa_account">
+            <option [ngValue]="null">Select account</option>
+            <option *ngFor="let b of banks" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
+          </select></div>
+        <div class="form-group"><label>Remarks</label>
+          <input type="text" class="form-control" maxlength="500" [(ngModel)]="advance.sa_remarks"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+        <button class="btn btn-success" (click)="saveAdvance()"><i class="fa fa-save"></i> Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Staff purchase form -->
+<div class="modal fade" id="ssPurchaseModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">{{ purchase.stp_id ? 'Edit' : 'New' }} Staff Purchase</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button></div>
+      <div class="modal-body">
+        <div class="form-group"><label>Staff <span class="req">*</span></label>
+          <select class="form-control" [(ngModel)]="purchase.stp_employee">
+            <option [ngValue]="0">Select staff</option>
+            <option *ngFor="let e of activeEmployees" [ngValue]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+          </select></div>
+        <div class="form-group"><label>Till bill number</label>
+          <div class="input-group">
+            <input type="text" class="form-control" maxlength="30" [(ngModel)]="purchase.stp_bill_no" (ngModelChange)="onBillNoChange()"
+              (keydown.enter)="findBill()" placeholder="Bill number printed on the receipt">
+            <div class="input-group-append">
+              <button class="btn btn-info" (click)="findBill()" [disabled]="billCheck.loading">
+                <i class="fa" [class.fa-search]="!billCheck.loading" [class.fa-spinner]="billCheck.loading" [class.fa-spin]="billCheck.loading"></i> Find</button>
+              <button class="btn btn-default" *ngIf="purchase.stp_bill_no" (click)="openBill(purchase.stp_bill_id, purchase.stp_bill_no)" title="View bill">
+                <i class="fa fa-file-text-o"></i></button>
+            </div>
+          </div>
+          <small class="text-success" *ngIf="billCheck.bill"><i class="fa fa-check"></i> Bill {{ billCheck.bill.bill_no }} · {{ billCheck.bill.date }} {{ billCheck.bill.time }}
+            · {{ billCheck.bill.lines }} item(s) · {{ fmt(billCheck.bill.total) }}</small>
+          <small class="text-danger" *ngIf="billCheck.error"><i class="fa fa-exclamation-triangle"></i> {{ billCheck.error }}</small>
+        </div>
+        <div class="form-row">
+          <div class="col form-group"><label>Date <span class="req">*</span></label>
+            <input type="date" class="form-control" [(ngModel)]="purchase.stp_date"></div>
+          <div class="col form-group"><label>Deduct from salary of</label>
+            <input type="month" class="form-control" [(ngModel)]="purchase.stp_month"></div>
+        </div>
+        <div class="form-group"><label>Amount to deduct <span class="req">*</span></label>
+          <input type="number" class="form-control" min="0" step="0.01" [(ngModel)]="purchase.stp_amount"></div>
+        <div class="form-group"><label>Remarks</label>
+          <input type="text" class="form-control" maxlength="500" [(ngModel)]="purchase.stp_remarks"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+        <button class="btn btn-success" (click)="savePurchase()"><i class="fa fa-save"></i> Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bill viewer -->
+<div class="modal fade" id="ssBillModal" role="dialog" aria-hidden="true" style="z-index: 1080;">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="fa fa-file-text-o"></i> Bill {{ bill?.bill_no }}</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button></div>
+      <div class="modal-body">
+        <div *ngIf="billLoading"><i class="fa fa-spinner fa-spin"></i> Reading the till…</div>
+        <div class="alert alert-danger" *ngIf="billError">{{ billError }}</div>
+        <ng-container *ngIf="bill">
+          <div class="ss-bill-head">
+            <span>{{ bill.date }} {{ bill.time }}</span>
+            <span *ngIf="bill.customer || bill.mobile">{{ bill.customer }} {{ bill.mobile }}</span>
+            <span *ngIf="bill.paid_by">Paid: {{ bill.paid_by }}</span>
+          </div>
+          <table class="table table-sm">
+            <thead><tr><th>Item</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Total</th></tr></thead>
+            <tbody><tr *ngFor="let l of billLines">
+              <td>{{ l.item }}<div class="text-muted small" *ngIf="l.code">{{ l.code }}<span *ngIf="+l.discount"> · disc {{ fmt(l.discount) }}</span></div></td>
+              <td class="text-right">{{ +l.qty }}</td><td class="text-right">{{ fmt(l.price) }}</td><td class="text-right">{{ fmt(l.total) }}</td></tr></tbody>
+            <tfoot>
+              <tr *ngIf="+bill.discount"><td colspan="3">Discount</td><td class="text-right">−{{ fmt(bill.discount) }}</td></tr>
+              <tr *ngIf="+bill.tax"><td colspan="3">Tax</td><td class="text-right">{{ fmt(bill.tax) }}</td></tr>
+              <tr class="ss-net"><td colspan="3">Bill total</td><td class="text-right">{{ fmt(bill.total) }}</td></tr>
+            </tfoot>
+          </table>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>

@@ -124,6 +124,16 @@ namespace Mizara_Erp.Server.Repository
             return new Args { words = words.ToArray(), exact = q, prefix = LikeEscape(q) + "%", limit = Clamp(Num(p, "limit"), 5, 200, 50) };
         }
 
+
+        /// <summary>Bill lookup: "id" (Qbizo TransactionID) or "no" (printed bill number). Same as billParams in qbizo.js.</summary>
+        private static Args Bill(Dictionary<string, JsonElement> p)
+        {
+            var id = Math.Max(0, Math.Min(long.MaxValue, Num(p, "id") ?? 0));
+            var no = (Str(p, "no") ?? "").Trim();
+            if (no.Length > 30) no = no[..30];
+            if (id == 0 && no.Length == 0) throw new BadParams("Enter the bill number");
+            return new Args { id = id, exact = id > 0 ? "" : no };
+        }
         // ───────────────────────── reports ─────────────────────────
         private const string RU = "SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;";
         // active bills / returns in [@from, @to]
@@ -418,6 +428,31 @@ namespace Mizara_Erp.Server.Repository
                 LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
                 LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
                 WHERE x.TransactionID = @id ORDER BY x.SlNo, x.TransactionDetailID
+                """),
+
+            // One bill with its lines, by Qbizo id ("id") or printed bill number ("no") — staff purchases link to it.
+            // 1. header  2. lines
+            ["bill"] = (Bill, $"""
+                {RU}
+                DECLARE @tid BIGINT;
+                SELECT TOP 1 @tid = h.TransactionID FROM dbo.SalesHeader h
+                WHERE h.IsActive = 1 AND h.IsDeleted = 0
+                  AND ((@id > 0 AND h.TransactionID = @id) OR (@id = 0 AND CAST(h.VoucherNumber AS NVARCHAR(30)) = @exact))
+                ORDER BY h.TransactionDate DESC;
+                SELECT s.TransactionID AS id, s.VoucherNumber AS bill_no, CONVERT(CHAR(10), s.TransactionDate, 120) AS date,
+                       CONVERT(CHAR(5), s.TransactionDate, 108) AS time,
+                       (SELECT SUM(x.Quantity) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS qty,
+                       (SELECT COUNT(*) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS lines,
+                       s.TotalDiscount AS discount, s.TotalTax AS tax, s.GrandTotal AS total,
+                       STUFF((SELECT DISTINCT ', ' + ISNULL(pm.Name, 'Other') FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
+                              WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
+                       NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
+                FROM dbo.SalesHeader s WHERE s.TransactionID = @tid;
+                SELECT x.SlNo AS sl, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
+                       x.Discount AS discount, x.NetTotal AS total
+                FROM dbo.SalesDetails x
+                LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
+                WHERE x.TransactionID = @tid ORDER BY x.SlNo, x.TransactionDetailID;
                 """),
 
             // Item lookup: every word of "q" must appear in the code, name, descriptions, alias, part no, HSN, group,
@@ -756,6 +791,7 @@ namespace Mizara_Erp.Server.Repository
                 if (args.days != null) cmd.Parameters.Add("@days", SqlDbType.Int).Value = args.days.Value;
                 if (args.within != null) cmd.Parameters.Add("@within", SqlDbType.Int).Value = args.within.Value;
                 if (args.cover != null) cmd.Parameters.Add("@cover", SqlDbType.Int).Value = args.cover.Value;
+                if (args.words == null && args.exact != null) cmd.Parameters.Add("@exact", SqlDbType.NVarChar, 100).Value = args.exact;
                 if (args.words != null)
                 {
                     for (int i = 0; i < 4; i++) cmd.Parameters.Add($"@w{i + 1}", SqlDbType.NVarChar, 210).Value = args.words[i];

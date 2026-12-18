@@ -63,6 +63,7 @@ import { CustomersComponent } from './pages/customers/customers.component';
 import { EmployeesComponent } from './pages/employees/employees.component';
 import { AttendanceComponent } from './pages/attendance/attendance.component';
 import { PayrollReportComponent } from './pages/payroll-report/payroll-report.component';
+import { StaffSalaryComponent } from './pages/staff-salary/staff-salary.component';
 import { HrDashboardComponent } from './pages/hr-dashboard/hr-dashboard.component';
 import { WebsiteContentComponent } from './pages/website-content/website-content.component';
 import { WebImagePickerComponent } from './pages/website-content/web-image-picker.component';
@@ -145,6 +146,7 @@ const jwtConfig: JwtModuleOptions = {
     EmployeesComponent,
     AttendanceComponent,
     PayrollReportComponent,
+    StaffSalaryComponent,
     HrDashboardComponent,
     WebsiteContentComponent,
     WebImagePickerComponent,

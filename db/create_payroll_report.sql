@@ -27,6 +27,8 @@ BEGIN
            CASE
                WHEN e.e_pay_type = 'Hourly'
                    THEN CAST(ISNULL(SUM(a.a_hours), 0) * ISNULL(e.e_salary, 0) AS DECIMAL(12,2))
+               WHEN e.e_pay_type = 'Daily'
+                   THEN CAST(COUNT(a.a_id) * ISNULL(e.e_salary, 0) AS DECIMAL(12,2))
                WHEN e.e_pay_type = 'Fixed'
                    THEN ISNULL(e.e_salary, 0)
                ELSE 0

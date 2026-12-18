@@ -1,0 +1,58 @@
+export class SalaryAdvance {
+  sa_id: number = 0;
+  sa_employee: number = 0;
+  sa_employee_code: string = '';
+  sa_employee_name: string = '';
+  sa_date: string | null = null;
+  sa_month: string | null = null;
+  sa_amount: number | null = null;
+  sa_payment_mode: string = 'Cash';
+  sa_account: number | null = null;
+  sa_account_name: string = '';
+  sa_remarks: string = '';
+  sa_cre_by: number = 0;
+  sa_cre_by_name: string = '';
+}
+
+export class StaffPurchase {
+  stp_id: number = 0;
+  stp_employee: number = 0;
+  stp_employee_code: string = '';
+  stp_employee_name: string = '';
+  stp_date: string | null = null;
+  stp_month: string | null = null;
+  stp_bill_no: string = '';
+  stp_bill_id: number | null = null;
+  stp_amount: number | null = null;
+  stp_remarks: string = '';
+  stp_cre_by: number = 0;
+  stp_cre_by_name: string = '';
+}
+
+export interface SalarySheetRow {
+  ss_employee: number;
+  ss_employee_code: string;
+  ss_employee_name: string;
+  ss_designation: string;
+  ss_shop: number;
+  ss_shop_name: string;
+  ss_pay_type: string;
+  ss_rate: number;
+  ss_month: string;
+  ss_days: number;
+  ss_hours: number;
+  ss_open_days: number;
+  ss_gross: number;
+  ss_advances: number;
+  ss_advance_count: number;
+  ss_purchases: number;
+  ss_purchase_count: number;
+  ss_net: number;
+}
+
+export class StaffSalaryFilter {
+  employee: number = 0;
+  shop: number = 0;
+  /** yyyy-MM ('' = all months for lists, current month for the salary sheet) */
+  month: string = '';
+}

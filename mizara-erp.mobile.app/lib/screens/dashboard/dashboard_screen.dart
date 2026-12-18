@@ -20,6 +20,9 @@ import '../purchase/purchase_list_screen.dart';
 import '../expenses/expense_list_screen.dart';
 import '../money/cash_bank_screen.dart';
 import '../reorder/supplier_reorder_screen.dart';
+import '../staff/attendance_screen.dart';
+import '../staff/salary_screen.dart';
+import '../../providers/staff_provider.dart';
 import '../../providers/expense_provider.dart';
 import '../chat/chat_screen.dart';
 import '../menu/menu_screen.dart';
@@ -47,6 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       context.read<SalesProvider>().clear();
       context.read<ItemsProvider>().clear();
       context.read<ExpenseProvider>().clear();
+      context.read<StaffProvider>().clear();
       context.read<DashboardProvider>()
         ..clear()
         ..load();
@@ -419,6 +423,12 @@ class _DashboardScreenState extends State<DashboardScreen>
           title: 'Reorder', subtitle: 'By supplier', icon: Icons.local_shipping_rounded,
           color: AppTheme.warning, onTap: () => _push(const SupplierReorderScreen())),
       _buildShortcutButton(
+          title: 'Attendance', subtitle: 'Staff in / out', icon: Icons.how_to_reg_rounded,
+          color: const Color(0xFF0E7490), onTap: () => _push(const AttendanceScreen())),
+      _buildShortcutButton(
+          title: 'Staff Salary', subtitle: 'Advance, purchases', icon: Icons.calculate_rounded,
+          color: const Color(0xFF9333EA), onTap: () => _push(const SalaryScreen())),
+      _buildShortcutButton(
           title: 'Shop Sales', subtitle: 'Reports', icon: Icons.point_of_sale_rounded,
           color: AppTheme.info, onTap: () => setState(() => _currentIndex = 1)),
       _buildShortcutButton(
@@ -641,6 +651,22 @@ class _DashboardScreenState extends State<DashboardScreen>
                   onTap: () {
                     Navigator.pop(context);
                     _push(const SupplierReorderScreen());
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.how_to_reg_rounded, color: Color(0xFF0E7490)),
+                  title: const Text('Staff Attendance'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _push(const AttendanceScreen());
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.calculate_rounded, color: Color(0xFF9333EA)),
+                  title: const Text('Staff Salary'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _push(const SalaryScreen());
                   },
                 ),
                 ListTile(

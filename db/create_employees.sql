@@ -23,7 +23,7 @@ BEGIN
         e_nationality        NVARCHAR(100) NULL,
         e_join_date          DATE          NULL,
         e_pay_type           VARCHAR(10)   NOT NULL CONSTRAINT DF_Employees_PayType DEFAULT ('Fixed')
-                                           CONSTRAINT CK_Employees_PayType CHECK (e_pay_type IN ('Fixed', 'Hourly')),
+                                           CONSTRAINT CK_Employees_PayType CHECK (e_pay_type IN ('Fixed', 'Daily', 'Hourly')),
         e_salary             DECIMAL(18,2) NULL,      -- Fixed: monthly salary, Hourly: rate per hour
         e_aadhaar_no         VARCHAR(12)   NULL,      -- 12 digits, stored without spaces
         e_aadhaar_details    NVARCHAR(500) NULL,      -- name / address as per Aadhaar
@@ -40,12 +40,12 @@ BEGIN
 END;
 GO
 
--- Upgrade: pay type (Fixed monthly / Hourly) for databases created before it existed
+-- Upgrade: pay type (Fixed monthly / Daily / Hourly) for databases created before it existed
 IF COL_LENGTH('dbo.Employees', 'e_pay_type') IS NULL
 BEGIN
     ALTER TABLE dbo.Employees ADD e_pay_type VARCHAR(10) NOT NULL
         CONSTRAINT DF_Employees_PayType DEFAULT ('Fixed') WITH VALUES;
-    EXEC (N'ALTER TABLE dbo.Employees ADD CONSTRAINT CK_Employees_PayType CHECK (e_pay_type IN (''Fixed'', ''Hourly''));');
+    EXEC (N'ALTER TABLE dbo.Employees ADD CONSTRAINT CK_Employees_PayType CHECK (e_pay_type IN (''Fixed'', ''Daily'', ''Hourly''));');
 END;
 GO
 
@@ -147,15 +147,15 @@ BEGIN
         RETURN;
     END;
 
-    IF @e_pay_type NOT IN ('Fixed', 'Hourly')
+    IF @e_pay_type NOT IN ('Fixed', 'Daily', 'Hourly')
     BEGIN
-        SELECT 0 AS id, 'Pay type must be Fixed or Hourly' AS message;
+        SELECT 0 AS id, 'Pay type must be Fixed, Daily or Hourly' AS message;
         RETURN;
     END;
 
     IF @e_salary < 0
     BEGIN
-        SELECT 0 AS id, 'Salary / hourly rate cannot be negative' AS message;
+        SELECT 0 AS id, 'Salary / daily / hourly rate cannot be negative' AS message;
         RETURN;
     END;
 

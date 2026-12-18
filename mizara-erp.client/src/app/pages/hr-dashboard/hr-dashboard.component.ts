@@ -66,7 +66,7 @@ export class HrDashboardComponent implements OnInit, OnDestroy {
     { headerName: 'Days', field: 'hd_attendance_days', width: 90, cellStyle: { textAlign: 'center' } },
     { headerName: 'Hours', field: 'hd_total_hours', width: 110, valueFormatter: p => this.num(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: 'Fixed Salary', field: 'hd_fixed_salary', width: 130, valueFormatter: p => this.num(p.value), cellStyle: { textAlign: 'right' } },
-    { headerName: 'Hourly Pay', field: 'hd_hourly_salary', width: 130, valueFormatter: p => this.num(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: 'Daily / Hourly Pay', field: 'hd_hourly_salary', width: 130, valueFormatter: p => this.num(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: 'Total Salary', field: 'hd_total_salary', flex: 1, minWidth: 130, valueFormatter: p => this.num(p.value), cellStyle: { textAlign: 'right', fontWeight: 'bold' } },
   ];
 
@@ -178,7 +178,7 @@ export class HrDashboardComponent implements OnInit, OnDestroy {
         labels: this.trend.map(r => r.hd_month_name),
         datasets: [
           { type: 'bar', label: 'Fixed salary', data: this.trend.map(r => +r.hd_fixed_salary), backgroundColor: this.GREEN, stack: 'salary', yAxisID: 'y', order: 2 },
-          { type: 'bar', label: 'Hourly pay', data: this.trend.map(r => +r.hd_hourly_salary), backgroundColor: this.GOLD, stack: 'salary', yAxisID: 'y', order: 2 },
+          { type: 'bar', label: 'Daily / hourly pay', data: this.trend.map(r => +r.hd_hourly_salary), backgroundColor: this.GOLD, stack: 'salary', yAxisID: 'y', order: 2 },
           {
             type: 'line', label: 'Worked hours', data: this.trend.map(r => +r.hd_total_hours), borderColor: this.TEAL,
             backgroundColor: this.TEAL, tension: 0.3, pointRadius: 3, yAxisID: 'y1', order: 1

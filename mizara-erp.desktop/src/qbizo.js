@@ -105,6 +105,14 @@ function itemSearchParams(p) {
   return { words, exact: q, prefix: likeEscape(q) + "%", limit: int(p.limit, 5, 200, 50) };
 }
 
+// Bill lookup: "id" (Qbizo TransactionID) or "no" (printed bill number); same as Bill in QbizoRepository.cs.
+function billParams(p) {
+  const id = Math.max(0, parseInt(p.id, 10) || 0);
+  const no = String(p.no ?? "").trim().slice(0, 30);
+  if (!id && !no) throw new Error("Enter the bill number");
+  return { id, exact: id ? "" : no };
+}
+
 const RU = 'SET NOCOUNT ON; SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;';
 // active bills in [@from, @to]
 const S = `s AS (SELECT * FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= @from AND TransactionDate < DATEADD(DAY, 1, @to))`;
@@ -404,6 +412,31 @@ const REPORTS = {
       LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
       LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
       WHERE x.TransactionID = @id ORDER BY x.SlNo, x.TransactionDetailID`,
+  },
+
+  /** One bill with its lines, by Qbizo id or printed bill number (same as QbizoRepository.cs "bill"). 1. header 2. lines */
+  bill: {
+    params: billParams,
+    sql: `${RU}
+      DECLARE @tid BIGINT;
+      SELECT TOP 1 @tid = h.TransactionID FROM dbo.SalesHeader h
+      WHERE h.IsActive = 1 AND h.IsDeleted = 0
+        AND ((@id > 0 AND h.TransactionID = @id) OR (@id = 0 AND CAST(h.VoucherNumber AS NVARCHAR(30)) = @exact))
+      ORDER BY h.TransactionDate DESC;
+      SELECT s.TransactionID AS id, s.VoucherNumber AS bill_no, CONVERT(CHAR(10), s.TransactionDate, 120) AS date,
+             CONVERT(CHAR(5), s.TransactionDate, 108) AS time,
+             (SELECT SUM(x.Quantity) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS qty,
+             (SELECT COUNT(*) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS lines,
+             s.TotalDiscount AS discount, s.TotalTax AS tax, s.GrandTotal AS total,
+             STUFF((SELECT DISTINCT ', ' + ISNULL(pm.Name, 'Other') FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
+                    WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
+             NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
+      FROM dbo.SalesHeader s WHERE s.TransactionID = @tid;
+      SELECT x.SlNo AS sl, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
+             x.Discount AS discount, x.NetTotal AS total
+      FROM dbo.SalesDetails x
+      LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
+      WHERE x.TransactionID = @tid ORDER BY x.SlNo, x.TransactionDetailID`,
   },
 
   /** Item lookup (same rules as QbizoRepository.cs "itemSearch"): every word of q in code, name, descriptions, alias, part no, HSN, group, category or a barcode. */
@@ -725,6 +758,7 @@ async function runReport(name, params) {
     if (args.days != null) req.input('days', sql.Int, args.days);
     if (args.within != null) req.input('within', sql.Int, args.within);
     if (args.cover != null) req.input('cover', sql.Int, args.cover);
+    if (!args.words && args.exact != null) req.input('exact', sql.NVarChar(100), args.exact);
     if (args.words) {
       args.words.forEach((w, i) => req.input(`w${i + 1}`, sql.NVarChar(210), w));
       req.input('exact', sql.NVarChar(100), args.exact);

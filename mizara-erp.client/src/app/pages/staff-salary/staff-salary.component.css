@@ -1,0 +1,19 @@
+.ss-tabs { margin-bottom: 8px; }
+.ss-tabs .nav-link { color: #5a738e; }
+.ss-tabs .nav-link.active { color: #2a3f54; font-weight: 600; border-top: 2px solid #669999; }
+.ss-filter { padding: 8px 12px 0; }
+.ss-filter label { font-size: 12px; margin-bottom: 2px; color: #73879c; }
+.ss-filter .btn { margin-left: 4px; }
+.ss-hint { font-size: 12px; color: #73879c; margin: 4px 0 8px; }
+.ss-kpis { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.ss-kpis .kpi { flex: 1 1 160px; border: 1px solid #e6e9ed; border-left: 3px solid #669999; border-radius: 4px; padding: 8px 12px; background: #fff; }
+.ss-kpis .kpi small { display: block; color: #73879c; }
+.ss-kpis .kpi b { font-size: 20px; color: #2a3f54; }
+.ss-kpis .kpi.main { background: #669999; border-color: #669999; }
+.ss-kpis .kpi.main small, .ss-kpis .kpi.main b { color: #fff; }
+.ss-click ::ng-deep .ag-row:not(.ag-row-pinned) { cursor: pointer; }
+.ss-calc td { vertical-align: middle; }
+.ss-net td { font-weight: bold; font-size: 15px; border-top: 2px solid #669999 !important; }
+.ss-sec { margin-top: 14px; border-bottom: 1px solid #e6e9ed; padding-bottom: 4px; color: #2a3f54; }
+.ss-bill-head { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: #5a738e; margin-bottom: 8px; }
+:host ::ng-deep .ss-bill-link { color: #337ab7; cursor: pointer; }

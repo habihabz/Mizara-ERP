@@ -1,0 +1,355 @@
+import { Component, OnInit, ViewChild } from '@angular/core';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Location } from '@angular/common';
+import { firstValueFrom } from 'rxjs';
+import { ColDef, DomLayoutType, RowClassParams, RowClickedEvent } from 'ag-grid-community';
+import { AgGridAngular } from 'ag-grid-angular';
+import { format } from 'date-fns';
+import Swal from 'sweetalert2';
+import { User } from '../../models/user.model';
+import { Employee } from '../../models/employee.model';
+import { Shop } from '../../models/shop.model';
+import { BankAccount } from '../../models/bank-account.model';
+import { DbResult } from '../../models/dbresult.model';
+import { SalaryAdvance, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
+import { IuserService } from '../../services/iuser.service';
+import { IEmployeeService } from '../../services/iemployee.service';
+import { IShopService } from '../../services/ishop.service';
+import { IBankAccountService } from '../../services/ibank-account.service';
+import { IStaffSalaryService } from '../../services/istaff-salary.service';
+import { QbizoService } from '../../services/qbizo.service';
+import { SnackBarService } from '../../services/isnackbar.service';
+import { IErrorLogService } from '../../services/ierror.log.service';
+import { ActionRendererComponent } from '../../directives/action.renderer';
+declare var $: any;
+
+type Tab = 'sheet' | 'advances' | 'purchases';
+
+/** Gross pay by pay type — same rule as dbo.getSalarySheet (and the mobile Salary screen). */
+export function grossPay(payType: string, rate: number, days: number, hours: number): number {
+  if (payType === 'Daily') return +(days * rate).toFixed(2);
+  if (payType === 'Hourly') return +(hours * rate).toFixed(2);
+  return +(+rate || 0).toFixed(2);
+}
+
+/**
+ * HR > Salary Sheet / Salary Advances / Staff Purchases (one page, three tabs; route data `tab`).
+ *  * Salary sheet: per staff member for a month — gross (Fixed salary, Daily days x rate, Hourly hours x rate)
+ *    minus advances minus staff purchases = net to pay.
+ *  * Staff purchases link to the till (Qbizo) bill by its number; "View bill" opens the bill with its lines.
+ */
+@Component({
+  selector: 'app-staff-salary',
+  templateUrl: './staff-salary.component.html',
+  styleUrls: ['./staff-salary.component.css']
+})
+export class StaffSalaryComponent implements OnInit {
+  pageLink = 'salary-sheet';
+  tab: Tab = 'sheet';
+  readonly tabs: { key: Tab; label: string; link: string; icon: string }[] = [
+    { key: 'sheet', label: 'Salary Sheet', link: 'salary-sheet', icon: 'fa-calculator' },
+    { key: 'advances', label: 'Salary Advances', link: 'salary-advances', icon: 'fa-hand-o-right' },
+    { key: 'purchases', label: 'Staff Purchases', link: 'staff-purchases', icon: 'fa-shopping-bag' },
+  ];
+
+  currentUser: User = new User();
+  filter: StaffSalaryFilter = new StaffSalaryFilter();
+  employees: Employee[] = [];
+  shops: Shop[] = [];
+  banks: BankAccount[] = [];
+  loading = false;
+
+  sheet: SalarySheetRow[] = [];
+  advances: SalaryAdvance[] = [];
+  purchases: StaffPurchase[] = [];
+  sheetTotals: any[] = [];
+  advanceTotals: any[] = [];
+  purchaseTotals: any[] = [];
+
+  advance: SalaryAdvance = new SalaryAdvance();
+  purchase: StaffPurchase = new StaffPurchase();
+  billCheck: { loading: boolean; error: string; bill: any | null } = { loading: false, error: '', bill: null };
+
+  // staff member detail (salary sheet row)
+  detail: SalarySheetRow | null = null;
+  detailAdvances: SalaryAdvance[] = [];
+  detailPurchases: StaffPurchase[] = [];
+
+  // bill viewer
+  bill: any = null;
+  billLines: any[] = [];
+  billLoading = false;
+  billError = '';
+
+  domLayout: DomLayoutType = 'autoHeight';
+  defaultColDef = { sortable: true, filter: true, resizable: true };
+  components = { actionRenderer: ActionRendererComponent };
+
+  @ViewChild('sheetGrid') sheetGrid?: AgGridAngular;
+
+  constructor(
+    iuserService: IuserService,
+    private route: ActivatedRoute,
+    private router: Router,
+    private location: Location,
+    private api: IStaffSalaryService,
+    private employeeService: IEmployeeService,
+    private shopService: IShopService,
+    private bankService: IBankAccountService,
+    public qbizo: QbizoService,
+    private snack: SnackBarService,
+    private errorLog: IErrorLogService
+  ) {
+    this.currentUser = iuserService.getCurrentUser();
+    if (this.currentUser.u_id == 0) this.router.navigate(['login']);
+  }
+
+  ngOnInit(): void {
+    this.tab = (this.route.snapshot.data['tab'] as Tab) || 'sheet';
+    this.filter.month = format(new Date(), 'yyyy-MM');
+    this.employeeService.getEmployees().subscribe(d => this.employees = d, e => this.log('getEmployees', e));
+    this.shopService.getShops().subscribe(d => this.shops = d, e => this.log('getShops', e));
+    this.bankService.getBankAccounts(0).subscribe(d => this.banks = d.filter(b => b.ba_active_yn === 'Y'), e => this.log('getBankAccounts', e));
+    this.load();
+  }
+
+  get tabLabel(): string { return this.tabs.find(t => t.key === this.tab)?.label || ''; }
+  get activeEmployees(): Employee[] { return this.employees.filter(e => e.e_active_yn === 'Y'); }
+
+  setTab(t: Tab) {
+    if (this.tab === t) return;
+    this.tab = t;
+    this.location.replaceState('/' + this.tabs.find(x => x.key === t)!.link);
+    this.load();
+  }
+
+  async load() {
+    this.loading = true;
+    try {
+      if (this.tab === 'sheet') {
+        this.sheet = await firstValueFrom(this.api.getSalarySheet(this.filter));
+        const s = (k: keyof SalarySheetRow) => this.sheet.reduce((a, r) => a + (+r[k] || 0), 0);
+        this.sheetTotals = this.sheet.length ? [{ ss_employee_name: 'Total', ss_days: s('ss_days'), ss_hours: s('ss_hours'), ss_gross: s('ss_gross'),
+          ss_advances: s('ss_advances'), ss_purchases: s('ss_purchases'), ss_net: s('ss_net') }] : [];
+      } else if (this.tab === 'advances') {
+        this.advances = await firstValueFrom(this.api.getSalaryAdvances(this.filter));
+        this.advanceTotals = this.advances.length ? [{ sa_employee_name: 'Total', sa_amount: this.advances.reduce((a, r) => a + (+r.sa_amount! || 0), 0) }] : [];
+      } else {
+        this.purchases = await firstValueFrom(this.api.getStaffPurchases(this.filter));
+        this.purchaseTotals = this.purchases.length ? [{ stp_employee_name: 'Total', stp_amount: this.purchases.reduce((a, r) => a + (+r.stp_amount! || 0), 0) }] : [];
+      }
+    } catch (e: any) {
+      this.log('load ' + this.tab, e);
+      this.snack.showError(e?.error?.message || 'Could not load the data');
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  // ───────────── grids ─────────────
+  getRowStyle = (p: RowClassParams): any => p.node.rowPinned ? { background: '#669999', color: '#fff', fontWeight: 'bold' } : undefined;
+
+  private money = (v: any) => v == null || v === '' ? '' : (+v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  private num = (v: any, d = 2) => v == null || v === '' ? '' : (+v).toLocaleString('en-IN', { maximumFractionDigits: d });
+  private right = { textAlign: 'right' };
+
+  private actions(edit: (d: any) => void, del: (d: any) => void): ColDef[] {
+    return [
+      { headerName: 'Edit', width: 90, sortable: false, filter: false, cellRenderer: 'actionRenderer',
+        cellRendererParams: { name: 'Edit', action: 'onEdit', cssClass: 'btn btn-info btn-sm', icon: 'fa fa-edit', onEdit: edit } },
+      { headerName: 'Delete', width: 100, sortable: false, filter: false, cellRenderer: 'actionRenderer',
+        cellRendererParams: { name: 'Delete', action: 'onDelete', cssClass: 'btn btn-danger btn-sm', icon: 'fa fa-trash', onDelete: del } },
+    ];
+  }
+
+  sheetCols: ColDef[] = [
+    { headerName: 'Code', field: 'ss_employee_code', width: 90 },
+    { headerName: 'Staff', field: 'ss_employee_name', minWidth: 160, flex: 1 },
+    { headerName: 'Shop', field: 'ss_shop_name', width: 110 },
+    { headerName: 'Pay type', field: 'ss_pay_type', width: 95 },
+    { headerName: 'Rate', field: 'ss_rate', width: 100, cellStyle: this.right, valueFormatter: p => p.node?.rowPinned ? '' : this.money(p.value) + (p.data?.ss_pay_type === 'Daily' ? ' /d' : p.data?.ss_pay_type === 'Hourly' ? ' /h' : '') },
+    { headerName: 'Days', field: 'ss_days', width: 75, cellStyle: this.right },
+    { headerName: 'Hours', field: 'ss_hours', width: 85, cellStyle: this.right, valueFormatter: p => this.num(p.value) },
+    { headerName: 'Gross', field: 'ss_gross', width: 115, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
+    { headerName: 'Advances', field: 'ss_advances', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
+    { headerName: 'Purchases', field: 'ss_purchases', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
+    { headerName: 'Net to pay', field: 'ss_net', width: 125, cellStyle: p => ({ textAlign: 'right', fontWeight: 'bold', color: p.node.rowPinned ? '#fff' : (+p.value < 0 ? '#c82333' : '#1e7e34') }), valueFormatter: p => this.money(p.value) },
+    { headerName: 'Note', width: 170, sortable: false, filter: false, valueGetter: p => p.node?.rowPinned ? '' :
+        p.data.ss_open_days ? `${p.data.ss_open_days} day(s) without end time` : (+p.data.ss_net < 0 ? 'Staff owes the shop' : '') },
+  ];
+
+  advanceCols: ColDef[] = [
+    { headerName: 'Date', field: 'sa_date', width: 110, valueFormatter: p => this.date(p.value) },
+    { headerName: 'Salary month', field: 'sa_month', width: 120, valueFormatter: p => this.monthName(p.value) },
+    { headerName: 'Staff', field: 'sa_employee_name', minWidth: 160, flex: 1 },
+    { headerName: 'Amount', field: 'sa_amount', width: 120, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
+    { headerName: 'Paid by', field: 'sa_payment_mode', width: 95 },
+    { headerName: 'Bank account', field: 'sa_account_name', width: 140 },
+    { headerName: 'Remarks', field: 'sa_remarks', minWidth: 150, flex: 1 },
+    { headerName: 'Entered by', field: 'sa_cre_by_name', width: 110 },
+    ...this.actions(d => this.editAdvance(d), d => this.deleteAdvance(d)),
+  ];
+
+  purchaseCols: ColDef[] = [
+    { headerName: 'Date', field: 'stp_date', width: 110, valueFormatter: p => this.date(p.value) },
+    { headerName: 'Salary month', field: 'stp_month', width: 120, valueFormatter: p => this.monthName(p.value) },
+    { headerName: 'Staff', field: 'stp_employee_name', minWidth: 160, flex: 1 },
+    { headerName: 'Bill no', field: 'stp_bill_no', width: 130,
+      cellRenderer: (p: any) => p.node.rowPinned || !p.value ? (p.value || '') : `<a href="javascript:void(0)" class="ss-bill-link"><i class="fa fa-file-text-o"></i> ${this.esc(p.value)}</a>`,
+      onCellClicked: p => { if (!p.node.rowPinned && p.data?.stp_bill_no) this.openBill(p.data.stp_bill_id, p.data.stp_bill_no); } },
+    { headerName: 'Amount', field: 'stp_amount', width: 120, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
+    { headerName: 'Remarks', field: 'stp_remarks', minWidth: 150, flex: 1 },
+    { headerName: 'Entered by', field: 'stp_cre_by_name', width: 110 },
+    ...this.actions(d => this.editPurchase(d), d => this.deletePurchase(d)),
+  ];
+
+  onSheetRowClicked(e: RowClickedEvent) {
+    if (e.node.rowPinned || !e.data) return;
+    this.openDetail(e.data as SalarySheetRow);
+  }
+
+  async openDetail(r: SalarySheetRow) {
+    this.detail = r;
+    this.detailAdvances = [];
+    this.detailPurchases = [];
+    $('#ssDetailModal').modal('show');
+    const f = { employee: r.ss_employee, shop: 0, month: r.ss_month };
+    try {
+      [this.detailAdvances, this.detailPurchases] = await Promise.all([
+        firstValueFrom(this.api.getSalaryAdvances(f)), firstValueFrom(this.api.getStaffPurchases(f))]);
+    } catch (e: any) { this.log('openDetail', e); }
+  }
+
+  // ───────────── advances ─────────────
+  newAdvance(employee = 0) {
+    this.advance = new SalaryAdvance();
+    this.advance.sa_employee = employee || this.filter.employee || 0;
+    this.advance.sa_date = format(new Date(), 'yyyy-MM-dd');
+    this.advance.sa_month = this.filter.month || format(new Date(), 'yyyy-MM');
+    $('#ssAdvanceModal').modal('show');
+  }
+
+  editAdvance(d: SalaryAdvance) {
+    this.advance = { ...d, sa_date: this.date(d.sa_date), sa_month: (d.sa_month || '').substring(0, 7) };
+    $('#ssAdvanceModal').modal('show');
+  }
+
+  saveAdvance() {
+    const a = this.advance;
+    if (!a.sa_employee) return this.snack.showError('Please select a staff member');
+    if (!a.sa_date) return this.snack.showError('Please enter the date');
+    if (!(+(a.sa_amount || 0) > 0)) return this.snack.showError('Amount must be more than zero');
+    if (a.sa_payment_mode === 'Bank' && !a.sa_account) return this.snack.showError('Please select the bank account');
+    a.sa_cre_by = this.currentUser.u_id;
+    const body = { ...a, sa_month: a.sa_month ? a.sa_month + '-01' : null };
+    this.api.createOrUpdateSalaryAdvance(body).subscribe((r: DbResult) => this.afterSave(r, '#ssAdvanceModal'), e => this.saveError('saveAdvance', e));
+  }
+
+  deleteAdvance(d: SalaryAdvance) {
+    this.confirmDelete('Delete this advance?', `${d.sa_employee_name} — ${this.money(d.sa_amount)} on ${this.date(d.sa_date)}`, () =>
+      this.api.deleteSalaryAdvance(d.sa_id).subscribe(r => this.afterSave(r), e => this.saveError('deleteAdvance', e)));
+  }
+
+  // ───────────── staff purchases ─────────────
+  newPurchase(employee = 0) {
+    this.purchase = new StaffPurchase();
+    this.purchase.stp_employee = employee || this.filter.employee || 0;
+    this.purchase.stp_date = format(new Date(), 'yyyy-MM-dd');
+    this.purchase.stp_month = this.filter.month || format(new Date(), 'yyyy-MM');
+    this.billCheck = { loading: false, error: '', bill: null };
+    $('#ssPurchaseModal').modal('show');
+  }
+
+  editPurchase(d: StaffPurchase) {
+    this.purchase = { ...d, stp_date: this.date(d.stp_date), stp_month: (d.stp_month || '').substring(0, 7), stp_bill_no: d.stp_bill_no || '' };
+    this.billCheck = { loading: false, error: '', bill: null };
+    $('#ssPurchaseModal').modal('show');
+  }
+
+  onBillNoChange() {
+    this.purchase.stp_bill_id = null;
+    this.billCheck = { loading: false, error: '', bill: null };
+  }
+
+  /** Looks the bill up in the till; fills the amount and date from it. */
+  async findBill() {
+    const no = (this.purchase.stp_bill_no || '').trim();
+    if (!no) return this.snack.showError('Enter the bill number');
+    this.billCheck = { loading: true, error: '', bill: null };
+    const r = await this.qbizo.report('bill', { no });
+    const h = r.ok ? r.sets?.[0]?.[0] : null;
+    if (!r.ok) this.billCheck = { loading: false, error: r.message || 'Could not read the till', bill: null };
+    else if (!h) this.billCheck = { loading: false, error: `Bill ${no} was not found in the till`, bill: null };
+    else {
+      this.billCheck = { loading: false, error: '', bill: h };
+      this.purchase.stp_bill_id = +h.id;
+      this.purchase.stp_amount = +(+h.total).toFixed(2);
+      if (h.date) {
+        this.purchase.stp_date = h.date;
+        if (!this.purchase.stp_id) this.purchase.stp_month = String(h.date).substring(0, 7);
+      }
+    }
+  }
+
+  savePurchase() {
+    const p = this.purchase;
+    if (!p.stp_employee) return this.snack.showError('Please select a staff member');
+    if (!p.stp_date) return this.snack.showError('Please enter the date');
+    if (!(+(p.stp_amount || 0) > 0)) return this.snack.showError('Amount must be more than zero');
+    p.stp_cre_by = this.currentUser.u_id;
+    const body = { ...p, stp_month: p.stp_month ? p.stp_month + '-01' : null };
+    this.api.createOrUpdateStaffPurchase(body).subscribe((r: DbResult) => this.afterSave(r, '#ssPurchaseModal'), e => this.saveError('savePurchase', e));
+  }
+
+  deletePurchase(d: StaffPurchase) {
+    this.confirmDelete('Delete this staff purchase?', `${d.stp_employee_name} — ${this.money(d.stp_amount)}${d.stp_bill_no ? ' (bill ' + d.stp_bill_no + ')' : ''}`, () =>
+      this.api.deleteStaffPurchase(d.stp_id).subscribe(r => this.afterSave(r), e => this.saveError('deletePurchase', e)));
+  }
+
+  // ───────────── bill viewer ─────────────
+  async openBill(id: number | null, no: string) {
+    this.bill = null;
+    this.billLines = [];
+    this.billError = '';
+    this.billLoading = true;
+    $('#ssBillModal').modal('show');
+    const r = await this.qbizo.report('bill', id ? { id } : { no });
+    this.billLoading = false;
+    if (!r.ok) { this.billError = r.message || 'Could not read the till'; return; }
+    this.bill = r.sets?.[0]?.[0] || null;
+    this.billLines = r.sets?.[1] || [];
+    if (!this.bill) this.billError = `Bill ${no} was not found in the till`;
+  }
+
+  // ───────────── helpers ─────────────
+  private afterSave(r: DbResult, modal?: string) {
+    if (r.id > 0) {
+      this.snack.showSuccess(r.message);
+      if (modal) $(modal).modal('hide');
+      this.load();
+      if (this.detail && $('#ssDetailModal').hasClass('show')) this.openDetail(this.detail);
+    } else this.snack.showError(r.message);
+  }
+
+  private saveError(action: string, e: any) {
+    this.log(action, e);
+    this.snack.showError(e?.error?.message || 'Could not save');
+  }
+
+  private confirmDelete(title: string, text: string, go: () => void) {
+    Swal.fire({ title, text, icon: 'warning', showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#d33' })
+      .then(res => { if (res.isConfirmed) go(); });
+  }
+
+  payLabel(t: string) { return t === 'Daily' ? 'per day' : t === 'Hourly' ? 'per hour' : 'per month'; }
+  fmt(v: any) { return this.money(v); }
+  date(v: any): string { return v ? String(v).substring(0, 10) : ''; }
+  monthName(v: any): string { return v ? format(new Date(String(v).substring(0, 7) + '-01T00:00:00'), 'MMM yyyy') : ''; }
+  private esc(s: string) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]); }
+
+  exportCsv() { this.sheetGrid?.api?.exportDataAsCsv({ fileName: `salary-${this.filter.month || 'month'}.csv` }); }
+
+  private log(action: string, error: any) {
+    if (error?.status !== 401) this.errorLog.createLog(this.pageLink, action, error?.message, this.currentUser.u_id);
+  }
+}
