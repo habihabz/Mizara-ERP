@@ -459,12 +459,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               label: const Text('Open full ERP (desktop view)', style: TextStyle(fontSize: 12)),
                             ),
                           ),
-                          if (defaultTargetPlatform == TargetPlatform.android)
+                          if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)
                             Center(
                               child: TextButton.icon(
-                                onPressed: FullSite.androidApp,
-                                icon: const Icon(Icons.android_rounded, size: 16),
-                                label: const Text('Install the Android app', style: TextStyle(fontSize: 12)),
+                                onPressed: FullSite.androidApp, // /app/ shows the Android APK or the iPhone Home Screen steps
+                                icon: Icon(defaultTargetPlatform == TargetPlatform.iOS ? Icons.add_to_home_screen_rounded : Icons.android_rounded, size: 16),
+                                label: Text(
+                                    defaultTargetPlatform == TargetPlatform.iOS ? 'Add to Home Screen (how to)' : 'Install the Android app',
+                                    style: const TextStyle(fontSize: 12)),
                               ),
                             ),
                         ],
