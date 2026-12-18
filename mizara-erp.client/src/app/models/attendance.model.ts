@@ -46,3 +46,27 @@ export interface AttendanceBoard {
   corrections: { a_id: number; a_date: string; e_name: string; a_orig_start: string | null; a_orig_end: string | null;
     a_start_time: string; a_end_time: string | null; a_start_method: string; corrected_by: string; corrected_on: string; a_remarks: string | null }[];
 }
+
+/** One row read from the attendance Excel file (sent to Attendance/importAttendance). */
+export interface AttendanceImportLine {
+  row: number;
+  code: string;
+  date: string;
+  start: string;
+  end: string;
+  shop: string;
+  remarks: string;
+}
+
+/** Checked import row. ai_status: New / Update / Skip / Error. */
+export interface AttendanceImportResult {
+  ai_row: number;
+  ai_employee: number | null;
+  ai_employee_name: string | null;
+  ai_date: string | null;
+  ai_start: string | null;
+  ai_end: string | null;
+  ai_shop_name: string | null;
+  ai_status: string;
+  ai_message: string | null;
+}

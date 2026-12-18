@@ -5,7 +5,8 @@ import { ColDef, DomLayoutType, GridReadyEvent, ModelUpdatedEvent } from 'ag-gri
 import { AgGridAngular } from 'ag-grid-angular';
 import { format } from 'date-fns';
 import Swal from 'sweetalert2';
-import { Attendance, AttendanceBoard, AttendanceFilter } from '../../models/attendance.model';
+import * as XLSX from 'xlsx';
+import { Attendance, AttendanceBoard, AttendanceFilter, AttendanceImportLine, AttendanceImportResult } from '../../models/attendance.model';
 import { Shop } from '../../models/shop.model';
 import { IShopService } from '../../services/ishop.service';
 import { Employee } from '../../models/employee.model';
@@ -50,6 +51,14 @@ export class AttendanceComponent implements OnInit, OnDestroy {
   board: AttendanceBoard | null = null;
   boardLoading = false;
   allEmployees: Employee[] = [];
+
+  // bulk import from Excel
+  importFile = '';
+  importLines: AttendanceImportLine[] = [];
+  importResult: AttendanceImportResult[] = [];
+  importOverwrite = false;
+  importBusy = false;
+  importSaved = false;
 
   @ViewChild('attendanceGrid') attendanceGrid!: AgGridAngular;
 
@@ -164,6 +173,7 @@ export class AttendanceComponent implements OnInit, OnDestroy {
     if (!d?.a_start_method) return '';
     if (d.a_start_method === 'GPS') return d.a_start_distance_m != null ? `GPS ${d.a_start_distance_m} m` : 'GPS';
     if (d.a_start_method === 'Wi-Fi') return 'Shop Wi-Fi';
+    if (d.a_start_method === 'Import') return 'Imported from Excel';
     return 'Entered by supervisor';
   }
 
@@ -317,6 +327,198 @@ export class AttendanceComponent implements OnInit, OnDestroy {
     if (this.attendanceGrid.api) {
       this.attendanceGrid.api.exportDataAsCsv({ fileName: 'attendance.csv' });
     }
+  }
+
+
+  // ---------- Bulk import from Excel ----------
+  openImport(): void {
+    this.importFile = '';
+    this.importLines = [];
+    this.importResult = [];
+    this.importOverwrite = false;
+    this.importSaved = false;
+    $('#attendanceImportModal').modal('show');
+  }
+
+  importCount(status: string): number { return this.importResult.filter(r => r.ai_status === status).length; }
+  get importHasErrors(): boolean { return this.importCount('Error') > 0; }
+  get importToSave(): number { return this.importCount('New') + this.importCount('Update'); }
+
+  /** Template: an Attendance sheet to fill in, a Staff sheet with the codes and shops, and a How-to sheet. */
+  downloadImportTemplate(): void {
+    const wb = XLSX.utils.book_new();
+    const att = XLSX.utils.aoa_to_sheet([['Employee Code', 'Date', 'Start', 'End', 'Shop', 'Remarks']]);
+    att['!cols'] = [{ wch: 16 }, { wch: 12 }, { wch: 8 }, { wch: 8 }, { wch: 20 }, { wch: 30 }];
+    XLSX.utils.book_append_sheet(wb, att, 'Attendance');
+    const staff = XLSX.utils.aoa_to_sheet([
+      ['Employee Code', 'Name', 'Home shop', 'Also works at', 'Active'],
+      ...this.allEmployees.map(e => [e.e_code, e.e_name, e.e_shop_name || '', e.e_other_shop_names || '', e.e_active_yn])
+    ]);
+    staff['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 20 }, { wch: 30 }, { wch: 8 }];
+    XLSX.utils.book_append_sheet(wb, staff, 'Staff');
+    const help = XLSX.utils.aoa_to_sheet([
+      ['How to fill the Attendance sheet'],
+      ['Employee Code', 'The code from the Staff sheet (the exact staff name also works).'],
+      ['Date', 'The working day, e.g. 2026-12-01 or 01/12/2026 (day/month/year). Future days are not allowed.'],
+      ['Start', 'Start time, e.g. 09:00 or 9:00 AM.'],
+      ['End', 'End time, e.g. 21:30 or 9:30 PM. Leave empty if the staff member is still working.'],
+      ['Shop', 'Optional. The shop worked at; empty = the staff member\'s home shop.'],
+      ['Remarks', 'Optional note.'],
+      [''],
+      ['One row per staff member per day. Days of a released salary month cannot be imported.'],
+      ['Days already entered are skipped unless you tick "Replace days already entered".'],
+    ]);
+    help['!cols'] = [{ wch: 18 }, { wch: 90 }];
+    XLSX.utils.book_append_sheet(wb, help, 'How to');
+    XLSX.writeFile(wb, 'attendance-import-template.xlsx');
+  }
+
+  onImportFile(event: any): void {
+    const file: File | undefined = event.target?.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    this.importFile = file.name;
+    this.importLines = [];
+    this.importResult = [];
+    this.importSaved = false;
+    const reader = new FileReader();
+    reader.onload = (e: any) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const name = wb.SheetNames.find(n => n.trim().toLowerCase() === 'attendance') || wb.SheetNames[0];
+        const rows: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '' });
+        this.importLines = this.readImportRows(rows);
+        if (!this.importLines.length) {
+          Swal.fire('No rows', 'The Attendance sheet has no rows to import. Fill in one row per staff member per day.', 'warning');
+          return;
+        }
+        if (this.importLines.length > 5000) {
+          Swal.fire('Too many rows', 'Import at most 5000 rows at a time — split the file.', 'warning');
+          this.importLines = [];
+          return;
+        }
+        this.checkImport();
+      } catch {
+        Swal.fire('Cannot read the file', 'Choose an Excel (.xlsx / .xls) or CSV file.', 'error');
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  /** Finds the header row (the one with a "code" column) and reads the rows under it. */
+  private readImportRows(rows: any[][]): AttendanceImportLine[] {
+    const norm = (v: any) => String(v ?? '').trim().toLowerCase();
+    let head = rows.findIndex(r => r.some(c => norm(c).includes('code')));
+    const h = head >= 0 ? rows[head].map(norm) : [];
+    const col = (test: (s: string) => boolean, fallback: number) => {
+      const i = h.findIndex(test);
+      return i >= 0 ? i : fallback;
+    };
+    const c = {
+      code: col(s => s.includes('code'), 0),
+      date: col(s => s.startsWith('date'), 1),
+      start: col(s => s.startsWith('start') || s === 'in', 2),
+      end: col(s => s.startsWith('end') || s === 'out', 3),
+      shop: col(s => s.startsWith('shop'), 4),
+      remarks: col(s => s.startsWith('remark') || s.startsWith('note'), 5),
+    };
+    const lines: AttendanceImportLine[] = [];
+    rows.forEach((r, i) => {
+      if (i <= head) return;
+      if (!r.some(v => String(v ?? '').trim() !== '')) return;
+      lines.push({
+        row: i + 1,
+        code: String(r[c.code] ?? '').trim(),
+        date: this.excelDate(r[c.date]),
+        start: this.excelTime(r[c.start]),
+        end: this.excelTime(r[c.end]),
+        shop: String(r[c.shop] ?? '').trim(),
+        remarks: String(r[c.remarks] ?? '').trim(),
+      });
+    });
+    return lines;
+  }
+
+  /** Excel serial number, yyyy-mm-dd or dd/mm/yyyy → yyyy-mm-dd (anything else is passed on and reported). */
+  private excelDate(v: any): string {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number') {
+      const d = XLSX.SSF.parse_date_code(v);
+      return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : String(v);
+    }
+    if (v instanceof Date) return format(v, 'yyyy-MM-dd');
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+    if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/);
+    if (m) {
+      const y = m[3].length === 2 ? '20' + m[3] : m[3];
+      return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    }
+    return s;
+  }
+
+  /** Excel time fraction, "09:30", "9.30" or "9:30 PM" → HH:mm (anything else is passed on and reported). */
+  private excelTime(v: any): string {
+    if (v === null || v === undefined || v === '') return '';
+    if (typeof v === 'number') {
+      const mins = Math.round((v - Math.floor(v)) * 1440) % 1440;
+      return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    }
+    if (v instanceof Date) return format(v, 'HH:mm');
+    const s = String(v).trim().toLowerCase();
+    const m = s.match(/^(\d{1,2})(?:[:.](\d{2}))?(?::\d{2})?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+    if (!m) return String(v).trim();
+    let hh = +m[1];
+    const mm = m[2] ? +m[2] : 0;
+    if (m[3]?.startsWith('p') && hh < 12) hh += 12;
+    if (m[3]?.startsWith('a') && hh === 12) hh = 0;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  checkImport(): void {
+    if (!this.importLines.length) return;
+    this.importBusy = true;
+    this.importSaved = false;
+    this.iattendanceService.importAttendance(this.importLines, false, this.importOverwrite).subscribe(
+      (res: AttendanceImportResult[]) => { this.importResult = res; this.importBusy = false; },
+      (error: any) => { this.importBusy = false; this.importError(error); this.log('importAttendance', error); }
+    );
+  }
+
+  saveImport(): void {
+    if (this.importHasErrors || !this.importToSave) return;
+    const n = this.importToSave;
+    Swal.fire({
+      title: `Save ${n} attendance day${n === 1 ? '' : 's'}?`,
+      text: this.importCount('Update') ? `${this.importCount('Update')} day(s) already entered will be replaced.` : '',
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Save',
+    }).then(r => {
+      if (!r.isConfirmed) return;
+      this.importBusy = true;
+      this.iattendanceService.importAttendance(this.importLines, true, this.importOverwrite).subscribe(
+        (res: AttendanceImportResult[]) => {
+          this.importBusy = false;
+          this.importResult = res;
+          if (res.some(x => x.ai_status === 'Error')) {
+            Swal.fire('Not saved', 'Some rows have errors — fix them in the file and upload it again.', 'error');
+            return;
+          }
+          this.importSaved = true;
+          this.snackBarService.showSuccess(`${n} attendance day${n === 1 ? '' : 's'} imported`);
+          this.loadAttendances();
+          this.loadBoard();
+        },
+        (error: any) => { this.importBusy = false; this.importError(error); this.log('importAttendance', error); }
+      );
+    });
+  }
+
+  private importError(error: any): void {
+    if (error?.status === 403) Swal.fire('Not allowed', 'Only attendance managers, supervisors and admins can import attendance.', 'error');
+    else Swal.fire('Import failed', error?.error?.message || error?.message || 'Please try again.', 'error');
   }
 
   private formatDate(value: any): string {

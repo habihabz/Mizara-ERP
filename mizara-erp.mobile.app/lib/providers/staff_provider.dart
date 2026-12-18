@@ -87,6 +87,7 @@ class AttendanceEntry {
   String get methodLabel => switch (method) {
         'GPS' => distance == null ? 'GPS' : 'GPS $distance m',
         'Wi-Fi' => 'Shop Wi-Fi',
+        'Import' => 'Imported',
         '' => '',
         _ => 'Supervisor',
       };

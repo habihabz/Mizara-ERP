@@ -128,6 +128,7 @@ export class HrDashboardComponent implements OnInit, OnDestroy {
   checkIn(s: any): string {
     if (s.a_start_method === 'GPS') return s.a_start_distance_m != null ? `GPS ${s.a_start_distance_m} m` : 'GPS';
     if (s.a_start_method === 'Wi-Fi') return 'Shop Wi-Fi';
+    if (s.a_start_method === 'Import') return 'Imported';
     return s.a_start_method ? 'Supervisor' : '';
   }
 

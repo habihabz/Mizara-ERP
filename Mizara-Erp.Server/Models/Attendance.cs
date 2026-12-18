@@ -42,3 +42,41 @@ namespace Mizara_Erp.Server.Models
         public DateTime? to_date { get; set; }
     }
 }
+
+namespace Mizara_Erp.Server.Models
+{
+    /// <summary>One row read from the attendance Excel file.</summary>
+    public class AttendanceImportLine
+    {
+        public int row { get; set; }
+        public string? code { get; set; }
+        public string? date { get; set; }
+        public string? start { get; set; }
+        public string? end { get; set; }
+        public string? shop { get; set; }
+        public string? remarks { get; set; }
+    }
+
+    public class AttendanceImportInput
+    {
+        public List<AttendanceImportLine> rows { get; set; } = new();
+        /// <summary>false = only check the rows; true = save them when no row has an error.</summary>
+        public bool save { get; set; }
+        /// <summary>true = replace days already entered; false = skip them.</summary>
+        public bool overwrite { get; set; }
+    }
+
+    /// <summary>dbo.importAttendance result row. ai_status: New / Update / Skip / Error.</summary>
+    public class AttendanceImportResult
+    {
+        public int ai_row { get; set; }
+        public int? ai_employee { get; set; }
+        public string? ai_employee_name { get; set; }
+        public string? ai_date { get; set; }
+        public string? ai_start { get; set; }
+        public string? ai_end { get; set; }
+        public string? ai_shop_name { get; set; }
+        public string? ai_status { get; set; }
+        public string? ai_message { get; set; }
+    }
+}

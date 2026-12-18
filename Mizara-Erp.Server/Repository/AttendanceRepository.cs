@@ -61,5 +61,43 @@ namespace Mizara_Erp.Server.Repository
             var _id = new SqlParameter("id", id);
             return db.Set<DbResult>().FromSqlRaw("EXEC dbo.deleteAttendance @id", _id).ToList().FirstOrDefault() ?? new DbResult();
         }
+
+        public List<AttendanceImportResult> importAttendance(AttendanceImportInput input, string username)
+        {
+            var userId = db.Users.Where(u => u.u_username == username).Select(u => u.u_id).FirstOrDefault();
+            var json = System.Text.Json.JsonSerializer.Serialize(input.rows ?? new List<AttendanceImportLine>());
+            var list = new List<AttendanceImportResult>();
+            var conn = db.Database.GetDbConnection();
+            var opened = conn.State != ConnectionState.Open;
+            if (opened) conn.Open();
+            try
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "dbo.importAttendance";
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.CommandTimeout = 120;
+                cmd.Parameters.Add(param("json", SqlDbType.NVarChar, json));
+                cmd.Parameters.Add(param("save", SqlDbType.Char, input.save ? "Y" : "N"));
+                cmd.Parameters.Add(param("overwrite", SqlDbType.Char, input.overwrite ? "Y" : "N"));
+                cmd.Parameters.Add(param("user", SqlDbType.Int, userId));
+                using var r = cmd.ExecuteReader();
+                string? s(string c) => r[c] == DBNull.Value ? null : r[c].ToString();
+                while (r.Read())
+                    list.Add(new AttendanceImportResult
+                    {
+                        ai_row = Convert.ToInt32(r["ai_row"]),
+                        ai_employee = r["ai_employee"] == DBNull.Value ? null : Convert.ToInt32(r["ai_employee"]),
+                        ai_employee_name = s("ai_employee_name"),
+                        ai_date = s("ai_date"),
+                        ai_start = s("ai_start"),
+                        ai_end = s("ai_end"),
+                        ai_shop_name = s("ai_shop_name"),
+                        ai_status = s("ai_status"),
+                        ai_message = s("ai_message"),
+                    });
+            }
+            finally { if (opened) conn.Close(); }
+            return list;
+        }
     }
 }

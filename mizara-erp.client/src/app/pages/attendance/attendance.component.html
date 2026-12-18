@@ -74,6 +74,7 @@
         <div class="x_title">
             <button class="btn btn-warning" (click)="createAttendance()"><i class="fa fa-plus"></i> Record
                 Attendance</button>
+            <button class="btn btn-success" (click)="openImport()"><i class="fa fa-file-excel-o"></i> Import from Excel</button>
             <div class="clearfix"></div>
         </div>
         <div class="x_content" style="display: block;">
@@ -226,6 +227,78 @@
             </div>
             <div class="modal-footer d-flex justify-content-end">
                 <button type="submit" class="btn btn-primary" (click)="createOrUpdateAttendance()">Save</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Bulk import from Excel -->
+<div class="modal fade" id="attendanceImportModal" role="dialog" aria-labelledby="attendanceImportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="attendanceImportModalLabel"><i class="fa fa-file-excel-o"></i> Import attendance from Excel</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <ol class="small text-muted pl-3 mb-3">
+                    <li>Download the template. Its <b>Staff</b> sheet lists every employee code and shop.</li>
+                    <li>Fill in the <b>Attendance</b> sheet: one row per staff member per day (Employee Code, Date, Start, End, optional Shop and Remarks).</li>
+                    <li>Upload it. Every row is checked first; nothing is saved until you press Save, and only when no row has an error.</li>
+                </ol>
+                <div class="form-row align-items-center mb-2">
+                    <div class="col-auto">
+                        <button type="button" class="btn btn-default btn-sm" (click)="downloadImportTemplate()"><i class="fa fa-download"></i> Download template</button>
+                    </div>
+                    <div class="col-auto">
+                        <label class="btn btn-primary btn-sm mb-0" [class.disabled]="importBusy">
+                            <i class="fa fa-upload"></i> Choose Excel file
+                            <input type="file" hidden accept=".xlsx,.xls,.csv" (change)="onImportFile($event)" [disabled]="importBusy">
+                        </label>
+                    </div>
+                    <div class="col-auto small" *ngIf="importFile"><i class="fa fa-file-o"></i> {{ importFile }} — {{ importLines.length }} row(s)</div>
+                    <div class="col text-right">
+                        <div class="custom-control custom-checkbox d-inline-block">
+                            <input type="checkbox" class="custom-control-input" id="importOverwrite" [(ngModel)]="importOverwrite" (change)="checkImport()" [disabled]="importBusy">
+                            <label class="custom-control-label" for="importOverwrite">Replace days already entered</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div *ngIf="importBusy" class="text-center text-muted py-3"><i class="fa fa-spinner fa-spin"></i> Checking…</div>
+
+                <div *ngIf="importResult.length && !importBusy">
+                    <div class="mb-2">
+                        <span class="att-pill done">{{ importCount('New') }} new</span>
+                        <span class="att-pill working" *ngIf="importCount('Update')">{{ importCount('Update') }} will be replaced</span>
+                        <span class="att-pill none" *ngIf="importCount('Skip')">{{ importCount('Skip') }} already entered (skipped)</span>
+                        <span class="att-pill fix" *ngIf="importHasErrors">{{ importCount('Error') }} with errors</span>
+                        <span class="text-success ml-2" *ngIf="importSaved"><i class="fa fa-check"></i> Saved</span>
+                        <span class="text-danger small ml-2" *ngIf="importHasErrors">Fix the rows marked in red in your file and upload it again.</span>
+                    </div>
+                    <div class="table-responsive import-table">
+                        <table class="table table-sm table-hover mb-0">
+                            <thead><tr><th>Row</th><th>Staff</th><th>Date</th><th>Start</th><th>End</th><th>Shop</th><th>Status</th><th>Message</th></tr></thead>
+                            <tbody>
+                                <tr *ngFor="let r of importResult" [class.table-danger]="r.ai_status === 'Error'" [class.table-warning]="r.ai_status === 'Update'" [class.text-muted]="r.ai_status === 'Skip'">
+                                    <td>{{ r.ai_row }}</td>
+                                    <td>{{ r.ai_employee_name || '' }}</td>
+                                    <td>{{ r.ai_date || '' }}</td>
+                                    <td>{{ r.ai_start || '' }}</td>
+                                    <td>{{ r.ai_end || '' }}</td>
+                                    <td>{{ r.ai_shop_name || '' }}</td>
+                                    <td><b>{{ r.ai_status }}</b></td>
+                                    <td class="small">{{ r.ai_message || '' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-end">
+                <button type="button" class="btn btn-primary" (click)="saveImport()" [disabled]="importBusy || importSaved || importHasErrors || !importToSave">
+                    <i class="fa fa-save"></i> Save {{ importToSave || '' }} day{{ importToSave === 1 ? '' : 's' }}</button>
                 <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
             </div>
         </div>

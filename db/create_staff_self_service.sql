@@ -331,3 +331,109 @@ BEGIN
     ORDER BY a.a_upd_date DESC;
 END
 GO
+
+-- ─── Bulk attendance import (web Attendance page > Import from Excel) ───
+-- @json = [{"row":2,"code":"EMP0001","date":"2026-12-01","start":"09:00","end":"18:00","shop":"FAIQ","remarks":""}, ...]
+-- @save = 'N' → check only; 'Y' → save when no row has an error (all or nothing).
+-- @overwrite = 'Y' → a day that already has attendance is updated (kept as a correction); 'N' → it is skipped.
+-- Returns one row per input row: ai_row, ai_employee, ai_employee_name, ai_date, ai_start, ai_end, ai_shop_name, ai_status
+-- (New / Update / Skip / Error), ai_message.
+CREATE OR ALTER PROCEDURE dbo.importAttendance
+    @json      NVARCHAR(MAX),
+    @save      CHAR(1) = 'N',
+    @overwrite CHAR(1) = 'N',
+    @user      INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @today DATE = CAST(dbo.GetGulfTime() AS DATE);
+
+    DECLARE @r TABLE (
+        ai_row INT PRIMARY KEY, ai_code NVARCHAR(50), ai_date_text NVARCHAR(30), ai_start_text NVARCHAR(20), ai_end_text NVARCHAR(20),
+        ai_shop_text NVARCHAR(100), ai_remarks NVARCHAR(500),
+        ai_employee INT NULL, ai_employee_name NVARCHAR(200) NULL, ai_date DATE NULL, ai_start TIME(0) NULL, ai_end TIME(0) NULL,
+        ai_shop INT NULL, ai_shop_name NVARCHAR(100) NULL, ai_existing INT NULL, ai_status VARCHAR(10) NULL, ai_message NVARCHAR(300) NULL
+    );
+
+    IF ISJSON(@json) <> 1
+    BEGIN
+        SELECT 0 AS ai_row, CAST(NULL AS INT) AS ai_employee, CAST(NULL AS NVARCHAR(200)) AS ai_employee_name, CAST(NULL AS VARCHAR(10)) AS ai_date,
+               CAST(NULL AS VARCHAR(5)) AS ai_start, CAST(NULL AS VARCHAR(5)) AS ai_end, CAST(NULL AS NVARCHAR(100)) AS ai_shop_name,
+               'Error' AS ai_status, N'The file could not be read' AS ai_message;
+        RETURN;
+    END
+
+    INSERT INTO @r (ai_row, ai_code, ai_date_text, ai_start_text, ai_end_text, ai_shop_text, ai_remarks)
+    SELECT TOP 5000 [row], LTRIM(RTRIM(code)), LTRIM(RTRIM([date])), LTRIM(RTRIM([start])), NULLIF(LTRIM(RTRIM([end])), ''),
+           NULLIF(LTRIM(RTRIM(shop)), ''), NULLIF(LTRIM(RTRIM(remarks)), '')
+    FROM OPENJSON(@json) WITH ([row] INT, code NVARCHAR(50), [date] NVARCHAR(30), [start] NVARCHAR(20), [end] NVARCHAR(20),
+                               shop NVARCHAR(100), remarks NVARCHAR(500));
+
+    -- resolve staff (code, or exact name), date, times, shop
+    UPDATE r SET ai_employee = e.e_id, ai_employee_name = e.e_name
+    FROM @r r CROSS APPLY (SELECT TOP 1 e_id, e_name FROM dbo.Employees
+                           WHERE e_code = r.ai_code OR e_name = r.ai_code ORDER BY CASE WHEN e_code = r.ai_code THEN 0 ELSE 1 END) e;
+    UPDATE @r SET ai_date = TRY_CONVERT(DATE, ai_date_text, 23), ai_start = TRY_CONVERT(TIME(0), ai_start_text),
+                  ai_end = TRY_CONVERT(TIME(0), ai_end_text);
+    UPDATE r SET ai_shop = s.s_id, ai_shop_name = s.s_name
+    FROM @r r JOIN dbo.Shops s ON s.s_name = r.ai_shop_text OR CAST(s.s_id AS NVARCHAR(10)) = r.ai_shop_text;
+    UPDATE r SET ai_shop = e.e_shop, ai_shop_name = s.s_name
+    FROM @r r JOIN dbo.Employees e ON e.e_id = r.ai_employee LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
+    WHERE r.ai_shop IS NULL AND r.ai_shop_text IS NULL;
+    UPDATE r SET ai_existing = a.a_id
+    FROM @r r JOIN dbo.Attendance a ON a.a_employee = r.ai_employee AND a.a_date = r.ai_date;
+
+    -- checks (first problem wins)
+    UPDATE @r SET ai_status = 'Error', ai_message =
+        CASE WHEN ISNULL(ai_code, '') = '' THEN N'Employee code is empty'
+             WHEN ai_employee IS NULL THEN N'No staff member with code / name "' + ai_code + N'"'
+             WHEN ai_date IS NULL THEN N'Date "' + ISNULL(ai_date_text, '') + N'" is not valid (use yyyy-mm-dd)'
+             WHEN ai_date > @today THEN N'Date is in the future'
+             WHEN ai_start IS NULL THEN N'Start time "' + ISNULL(ai_start_text, '') + N'" is not valid (use HH:mm)'
+             WHEN ai_end_text IS NOT NULL AND ai_end IS NULL THEN N'End time "' + ai_end_text + N'" is not valid (use HH:mm)'
+             WHEN ai_end IS NOT NULL AND ai_end <= ai_start THEN N'End time must be after the start time'
+             WHEN ai_shop_text IS NOT NULL AND ai_shop IS NULL THEN N'No shop named "' + ai_shop_text + N'"'
+        END
+    WHERE ISNULL(ai_code, '') = '' OR ai_employee IS NULL OR ai_date IS NULL OR ai_date > @today OR ai_start IS NULL
+       OR (ai_end_text IS NOT NULL AND ai_end IS NULL) OR (ai_end IS NOT NULL AND ai_end <= ai_start)
+       OR (ai_shop_text IS NOT NULL AND ai_shop IS NULL);
+
+    UPDATE r SET ai_status = 'Error', ai_message = N'Same staff member and date is also on row ' + CAST(d.first_row AS NVARCHAR(10))
+    FROM @r r JOIN (SELECT ai_employee, ai_date, MIN(ai_row) AS first_row FROM @r WHERE ai_status IS NULL GROUP BY ai_employee, ai_date HAVING COUNT(*) > 1) d
+      ON d.ai_employee = r.ai_employee AND d.ai_date = r.ai_date AND r.ai_row <> d.first_row
+    WHERE r.ai_status IS NULL;
+
+    UPDATE r SET ai_status = 'Error', ai_message = N'The salary of ' + FORMAT(r.ai_date, 'MMMM yyyy') + N' is already released for this staff member'
+    FROM @r r WHERE r.ai_status IS NULL AND dbo.fn_salaryReleased(r.ai_employee, r.ai_date) = 'Y';
+
+    UPDATE @r SET ai_status = CASE WHEN ai_existing IS NULL THEN 'New' WHEN @overwrite = 'Y' THEN 'Update' ELSE 'Skip' END,
+                  ai_message = CASE WHEN ai_existing IS NULL THEN N'' WHEN @overwrite = 'Y' THEN N'Replaces the times already entered'
+                                    ELSE N'Attendance already entered for this day — skipped' END
+    WHERE ai_status IS NULL;
+
+    IF @save = 'Y' AND NOT EXISTS (SELECT 1 FROM @r WHERE ai_status = 'Error') AND EXISTS (SELECT 1 FROM @r)
+    BEGIN
+        BEGIN TRAN;
+        INSERT INTO dbo.Attendance (a_employee, a_date, a_start_time, a_end_time, a_remarks, a_cre_by, a_start_method, a_shop)
+        SELECT ai_employee, ai_date, ai_start, ai_end, ai_remarks, @user, 'Import', ai_shop FROM @r WHERE ai_status = 'New';
+
+        UPDATE a SET
+            a_orig_start   = CASE WHEN a.a_corrected_yn = 'Y' THEN a.a_orig_start ELSE a.a_start_time END,
+            a_orig_end     = CASE WHEN a.a_corrected_yn = 'Y' THEN a.a_orig_end ELSE a.a_end_time END,
+            a_corrected_yn = CASE WHEN a.a_corrected_yn = 'Y' OR a.a_start_time <> r.ai_start
+                                       OR ISNULL(a.a_end_time, '00:00') <> ISNULL(r.ai_end, '00:00') THEN 'Y' ELSE 'N' END,
+            a_start_time = r.ai_start, a_end_time = r.ai_end, a_shop = CASE WHEN r.ai_shop_text IS NULL THEN a.a_shop ELSE r.ai_shop END,
+            a_remarks = ISNULL(r.ai_remarks, a.a_remarks), a_upd_by = @user, a_upd_date = dbo.GetGulfTime()
+        FROM dbo.Attendance a JOIN @r r ON r.ai_existing = a.a_id
+        WHERE r.ai_status = 'Update';
+        COMMIT;
+        UPDATE @r SET ai_message = CASE ai_status WHEN 'New' THEN N'Saved' WHEN 'Update' THEN N'Updated' ELSE ai_message END
+        WHERE ai_status IN ('New', 'Update');
+    END
+
+    SELECT ai_row, ai_employee, ai_employee_name, CONVERT(CHAR(10), ai_date, 120) AS ai_date,
+           CONVERT(CHAR(5), ai_start, 108) AS ai_start, CONVERT(CHAR(5), ai_end, 108) AS ai_end, ai_shop_name, ai_status, ai_message
+    FROM @r ORDER BY ai_row;
+END
+GO

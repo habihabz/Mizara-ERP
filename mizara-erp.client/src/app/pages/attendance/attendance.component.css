@@ -38,3 +38,6 @@
 .att-pill.none { background: #f1f1f1; color: #888; }
 .att-pill.fix { background: #fde2e2; color: #c82333; }
 .btn-xs { padding: 1px 6px; font-size: 12px; }
+.import-table { max-height: 50vh; overflow-y: auto; }
+.import-table thead th { position: sticky; top: 0; background: #f7f7f7; z-index: 1; }
+@media (min-width: 1200px) { .modal-xl { max-width: 1140px; } }

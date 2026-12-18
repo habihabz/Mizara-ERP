@@ -48,5 +48,23 @@ namespace Mizara_Erp.Server.Controllers
         {
             return Ok(ia.deleteAttendance(id));
         }
+
+        /// <summary>Bulk import from Excel: save=false checks the rows, save=true saves them (all or nothing).</summary>
+        [HttpPost("importAttendance")]
+        [Authorize]
+        public IActionResult importAttendance([FromBody] AttendanceImportInput input)
+        {
+            try
+            {
+                if (input?.rows == null || input.rows.Count == 0) return BadRequest(new { message = "The file has no rows" });
+                if (input.rows.Count > 5000) return BadRequest(new { message = "Import at most 5000 rows at a time" });
+                return Ok(ia.importAttendance(input, User.Identity?.Name ?? ""));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "importAttendance failed");
+                return BadRequest(new { message = ex.Message });
+            }
+        }
     }
 }
