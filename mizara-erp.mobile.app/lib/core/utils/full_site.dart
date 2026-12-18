@@ -10,4 +10,10 @@ class FullSite {
     final base = await StorageService.getServerUrl();
     await launchUrl(Uri.parse('$base/full-site'), webOnlyWindowName: '_self');
   }
+
+  /// Android app download page (/app/, deploy/publish-android.ps1).
+  static Future<void> androidApp() async {
+    final base = await StorageService.getServerUrl();
+    await launchUrl(Uri.parse('$base/app/'), webOnlyWindowName: '_self');
+  }
 }

@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:provider/provider.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/services/storage_service.dart';
@@ -459,6 +459,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               label: const Text('Open full ERP (desktop view)', style: TextStyle(fontSize: 12)),
                             ),
                           ),
+                          if (defaultTargetPlatform == TargetPlatform.android)
+                            Center(
+                              child: TextButton.icon(
+                                onPressed: FullSite.androidApp,
+                                icon: const Icon(Icons.android_rounded, size: 16),
+                                label: const Text('Install the Android app', style: TextStyle(fontSize: 12)),
+                              ),
+                            ),
                         ],
 
                         const Spacer(),

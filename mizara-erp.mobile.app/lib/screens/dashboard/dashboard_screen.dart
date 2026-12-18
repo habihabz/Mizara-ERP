@@ -20,6 +20,7 @@ import '../purchase/purchase_list_screen.dart';
 import '../expenses/expense_list_screen.dart';
 import '../money/cash_bank_screen.dart';
 import '../money/money_book_screen.dart';
+import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
@@ -49,6 +50,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkSessionValidity();
+      UpdateService.check(context); // Android: newer APK on the server -> ask to update
       // a fresh sign-in: never show the previous user's figures
       context.read<SalesProvider>().clear();
       context.read<ItemsProvider>().clear();

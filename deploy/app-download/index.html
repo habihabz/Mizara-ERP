@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mizara ERP — Android app</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  body { margin: 0; font-family: Roboto, "Segoe UI", Arial, sans-serif; background: #F8FAFC; color: #0F172A; }
+  .wrap { max-width: 560px; margin: 0 auto; padding: 32px 20px; }
+  .card { background: #fff; border: 1px solid #E2E8F0; border-radius: 16px; padding: 28px 24px; box-shadow: 0 6px 24px rgba(15, 23, 42, .06); }
+  .head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+  .head img { width: 56px; height: 56px; border-radius: 14px; background: #FBF8F1; }
+  h1 { font-size: 22px; margin: 0; }
+  .ver { color: #64748B; font-size: 14px; margin-top: 2px; }
+  .btn { display: block; text-align: center; background: #0F766E; color: #fff; text-decoration: none; font-weight: 700;
+         padding: 14px; border-radius: 12px; font-size: 17px; margin: 18px 0 8px; }
+  .btn:hover { background: #115E59; }
+  .muted { color: #64748B; font-size: 13px; }
+  ol { padding-left: 20px; line-height: 1.6; font-size: 14px; }
+  .notes { background: #F1F5F9; border-radius: 10px; padding: 10px 14px; font-size: 13px; white-space: pre-line; }
+  a.link { color: #0F766E; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="head">
+      <img src="/app/icon.png" alt="" onerror="this.style.display='none'">
+      <div>
+        <h1>Mizara ERP for Android</h1>
+        <div class="ver" id="ver">Staff app</div>
+      </div>
+    </div>
+    <a class="btn" id="dl" href="/app/mizara-erp.apk" download>Download the app (APK)</a>
+    <div class="muted" id="size"></div>
+    <div class="notes" id="notes" style="display:none"></div>
+    <h3>Install</h3>
+    <ol>
+      <li>Open this page on the Android phone and tap <b>Download</b>.</li>
+      <li>Open the downloaded file. If asked, allow <b>Install unknown apps</b> for your browser.</li>
+      <li>Tap <b>Install</b> (or <b>Update</b>), then open Mizara ERP and sign in.</li>
+    </ol>
+    <p class="muted">The app checks for a new version every time it opens and asks you to update.
+      iPhone: use the <a class="link" href="/m/">browser version</a> (Safari › Share › Add to Home Screen).</p>
+  </div>
+</div>
+<script>
+fetch('/app/mizara-erp.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+  document.getElementById('ver').textContent = 'Version ' + j.version + ' (build ' + j.build + ')' + (j.date ? ' · ' + j.date : '');
+  if (j.url) document.getElementById('dl').href = j.url;
+  if (j.size_mb) document.getElementById('size').textContent = j.size_mb + ' MB';
+  if (j.notes) { var n = document.getElementById('notes'); n.textContent = j.notes; n.style.display = 'block'; }
+}).catch(function () {});
+</script>
+</body>
+</html>

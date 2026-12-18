@@ -9,6 +9,7 @@ import '../core/utils/jwt_helper.dart';
 import '../models/user_model.dart';
 import '../models/menu_model.dart';
 import '../models/mobile_menu.dart';
+import '../core/services/update_service.dart';
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -246,6 +247,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    UpdateService.reset(); // check for a newer app again after the next sign-in
     await SessionService.revoke(); // end the remembered session on the server too
     _remembered = false;
     _token = null;
