@@ -9,6 +9,12 @@ Mizara is a fancy store (jewellery, cosmetics, perfume). Currency **AED**, VAT *
 4. **Configurable values** (cut-off dates, thresholds, loyalty rates) live in `dbo.Constants`, read by key.
 5. **Permissions** — sensitive actions (see cost, big discounts, delete old sales) are `Option` menus checked with `fn_hasOption`.
 
+## Mobile menu allocation (`db/create_mobile_menus.sql`, page `mobile-menu-allocation` under Masters)
+- Which staff mobile app screens each role sees (`MobileRoleMenu`), their order (home tiles and drawer) and whether each is a home tile. Admin users (`u_is_admin`) always get every active screen. First run gave every role every screen.
+- The app calls `getMyMobileMenus` after sign-in / on start and shows only those screens; bottom tabs Sales (`shop_sales`), Items (`items`), Purchase (`purchases` or `new_purchase`), Menus (`all_menus`) are hidden without them; an older server (no endpoint) = every screen.
+- Server: requests with `X-Mobile-Key` (the app, incl. `/m/`) are refused with 403 `NO_MOBILE_ACCESS` when the role lacks the screen — `[MobileMenu]` on StaffSalary (`staff_salary`), Attendance (`attendance`, `staff_salary`), Expense (`expenses`, `add_expense`), PurchaseAdvance (`purchases`, `new_purchase`), Chat (`ai_assistant`); Qbizo reports cashBank → `cash_bank`, supplierReorder → `reorder`, itemSearch → `items`, itemDetail → `items`/`reorder`, bill → `staff_salary`, payments / topItems / groups → `shop_sales` (summary stays open for the home card). Web requests are not affected. Answers are cached 1 minute per user; a save clears the cache.
+- A new app screen = add a row in the MERGE of `create_mobile_menus.sql`, a key in `MobileScreen.allKeys` and `_screenDefs()` (dashboard), then give it to roles.
+
 ## HR (`db/create_employees.sql`, `create_attendance.sql`, `create_payroll_report.sql`)
 - **Employees**: blank code → auto `EMP0001`. `e_pay_type` `Fixed` (e_salary = monthly), `Daily` (e_salary = rate per day present) or `Hourly` (e_salary = rate per hour). `e_aadhaar_no` 12 digits, unique, stored without spaces, masked in the grid. Mobile and home phone each have a country code. Designation = MasterData `Designation`.
 - **Attendance**: unique per employee + date; `a_hours` computed (minutes / 60) from `a_start_time`/`a_end_time`. Summary shows total hours and hourly payable. `getAttendances(@employee,@from_date,@to_date)`.

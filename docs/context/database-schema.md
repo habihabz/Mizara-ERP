@@ -12,6 +12,8 @@ Types: `nvarchar(n)`/`varchar(n)`, money `decimal(14,2)` (newer tables) or `deci
 | `roles` (r_) | r_id PK, r_name varchar(35), r_active_yn, [audit] |
 | `Menus` (m_) | m_id PK, m_name, m_link (Angular route or option key), m_fa_icon, m_parrent → Menus (0 = top), m_type `Menu`/`MenuItem`/`Option`, [audit] |
 | `RoleMenu` (rm_) | rm_id PK, rm_role → roles, rm_menu → Menus, [audit] |
+| `MobileMenus` (mm_) | mm_id PK, mm_key varchar(50) unique (staff-app screen key: cash_bank, reorder, attendance, staff_salary, shop_sales, items, new_purchase, purchases, add_expense, expenses, online_orders, ai_assistant, all_menus), mm_name, mm_description, mm_icon (FA4), mm_sort, mm_active_yn, [audit] |
+| `MobileRoleMenu` (mrm_) | mrm_id PK, mrm_role → Roles, mrm_menu → MobileMenus, mrm_sort, mrm_home_yn (tile on the app home page; N = drawer only), [audit]; unique (role, menu) |
 | `PasswordResetCodes` (prc_) | prc_id PK, prc_user_id → Users, prc_code varbinary (hash), prc_expiry, prc_attempts, prc_used_yn, prc_cre_date |
 
 ## Master data & partners
@@ -96,7 +98,7 @@ SPs: `getWhatsAppInvites`; `createOrUpdateWhatsAppInvite(@wi_phone, @wi_name, @w
 
 ## Stored procedures (by module)
 - **Auth/users**: getlogin, getUsers, getUser, getUserByUsername, createOrUpdateUser, deleteUser, updateUserPassword, sendPasswordResetCode, verifyPasswordResetCode, resetPassword, sendUsernameReminder
-- **Roles/menus**: getRoles, getRole, createOrUpdateRole, deleteRole, getMenus, getMenu, getMenuTypes, getMenusByType, getMenusByRoleAndType, getMenuItemByRoleAndParrent, createOrUpdateMenu, deleteMenu, createOrUpdateRoleMenu, checkOptionAllocatedByValue, checkQbizoAccess (`@username` → `allowed` Y/N: active admin or role has `qbizo-reports`, `qbizo-margins`, `qbizo-forecast`, `qbizo-customers` or `qbizo-items`; now any page with `m_link LIKE 'qbizo-%'`; latest definition in `create_qbizo_cash_reorder_menu.sql`)
+- **Roles/menus**: getRoles, getRole, createOrUpdateRole, deleteRole, getMenus, getMenu, getMenuTypes, getMenusByType, getMenusByRoleAndType, getMenuItemByRoleAndParrent, createOrUpdateMenu, deleteMenu, createOrUpdateRoleMenu, getMobileRoleMenus(@role), saveMobileRoleMenus(@role,@json,@user) (full list), getMyMobileMenus(@username) (admins: every active screen), checkMobileMenu(@username,@keys comma list → allowed Y/N) (`create_mobile_menus.sql`), checkOptionAllocatedByValue, checkQbizoAccess (`@username` → `allowed` Y/N: active admin or role has `qbizo-reports`, `qbizo-margins`, `qbizo-forecast`, `qbizo-customers` or `qbizo-items`; now any page with `m_link LIKE 'qbizo-%'`; latest definition in `create_qbizo_cash_reorder_menu.sql`)
 - **Master/partners**: get/getXs/createOrUpdate/delete for MasterData (+ getMasterDataTypes, getMasterDatasByType), Make (`getmake` lower-case), Supplier, Customer, Shop, CountryCode, Constant (+ getConstantByKey, updateConstantValue)
 - **HR**: getEmployees, getEmployee, createOrUpdateEmployee, deleteEmployee, getAttendances, getAttendance, createOrUpdateAttendance, deleteAttendance, getPayrollReport, getHrDashboard, getSalarySheet, getSalaryAdvances, createOrUpdateSalaryAdvance, deleteSalaryAdvance, getStaffPurchases, createOrUpdateStaffPurchase, deleteStaffPurchase
 - **Mobile dashboard** (`create_mobile_dashboard.sql`): getMobileDashboard(@shop) → one row `md_*` (online-shop orders today / month, new, to ship, in transit; Daily Cash today; expenses; purchase money open / balance / unposted / bills this month; low / out-of-stock variants)

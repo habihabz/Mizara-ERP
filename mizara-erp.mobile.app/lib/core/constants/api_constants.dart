@@ -15,6 +15,7 @@ class ApiConstants {
   static const String refreshTokenEndpoint = '/api/Login/refreshToken';
   static const String logoutEndpoint = '/api/Login/logout';
   static const String getMenusByRoleEndpoint = '/api/Menu/getMenusByRole';
+  static const String myMobileMenusEndpoint = '/api/MobileMenu/getMyMobileMenus';
   static const String getMasterDatasByTypeEndpoint =
       '/api/MasterData/getMasterDatasByType';
 

@@ -22,6 +22,7 @@ import { EmployeesComponent } from './pages/employees/employees.component';
 import { AttendanceComponent } from './pages/attendance/attendance.component';
 import { PayrollReportComponent } from './pages/payroll-report/payroll-report.component';
 import { StaffSalaryComponent } from './pages/staff-salary/staff-salary.component';
+import { MobileMenuAllocationComponent } from './pages/mobile-menu-allocation/mobile-menu-allocation.component';
 import { HrDashboardComponent } from './pages/hr-dashboard/hr-dashboard.component';
 import { WebsiteContentComponent } from './pages/website-content/website-content.component';
 import { WebsiteProductsComponent } from './pages/website-products/website-products.component';
@@ -68,6 +69,7 @@ const routes: Routes = [
       { path: 'roles', component: RoleComponent },
       { path: 'menus', component: MenuComponent },
       { path: 'menuallocation', component: MenuAllocationComponent },
+      { path: 'mobile-menu-allocation', component: MobileMenuAllocationComponent },
       { path: 'constants', component: ConstantsComponent },
       { path: 'error-logs', component: ErrorLogComponent },
 

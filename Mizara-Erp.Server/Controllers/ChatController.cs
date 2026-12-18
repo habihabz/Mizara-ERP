@@ -1,4 +1,5 @@
 ﻿using Mizara_Erp.Server.Models;
+using Mizara_Erp.Server.Middleware;
 using Mizara_Erp.Server.Repository;
 using Mizara_Erp.Server.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -19,6 +20,7 @@ namespace Mizara_Erp.Server.Controllers
 {
     [ApiController]
     [Route("api/[controller]")]
+    [MobileMenu("ai_assistant")]
     public class ChatController : ControllerBase
     {
         private readonly IHttpClientFactory _httpClientFactory;

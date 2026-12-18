@@ -1,0 +1,76 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Masters</a></li>
+      <li class="breadcrumb-item active">Mobile Menu Allocation</li>
+    </ol>
+  </nav>
+
+  <div class="x_panel mma-filter">
+    <div class="form-row align-items-end">
+      <div class="col-sm-5 col-md-3 form-group mb-2">
+        <label>Role</label>
+        <select class="form-control form-control-sm" [(ngModel)]="role" (ngModelChange)="onRoleChange()">
+          <option *ngFor="let r of roles" [ngValue]="r.r_id">{{ r.r_name }}</option>
+        </select>
+      </div>
+      <div class="col form-group mb-2">
+        <span class="mma-hint"><i class="fa fa-info-circle"></i> Screens of the staff mobile app this role can open. Admin users always see every screen.
+          The server also blocks the app from a screen's data when the role doesn't have it.</span>
+      </div>
+      <div class="col-auto form-group mb-2">
+        <button class="btn btn-success btn-sm" (click)="save()" [disabled]="saving || loading || !role">
+          <i class="fa" [class.fa-save]="!saving" [class.fa-spinner]="saving" [class.fa-spin]="saving"></i> Save{{ dirty ? ' *' : '' }}</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="col-lg-7">
+      <div class="x_panel">
+        <div class="mma-head">
+          <h2><i class="fa fa-mobile"></i> {{ roleName }} sees ({{ given.length }})</h2>
+          <button class="btn btn-link btn-sm" (click)="removeAll()" *ngIf="given.length">Remove all</button>
+        </div>
+        <p class="mma-hint">Order = order of the tiles on the app's home page and in the drawer. Untick "Home" to keep a screen only in the drawer
+          ({{ homeCount }} on the home page).</p>
+        <div *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Loading…</div>
+        <div *ngIf="!loading && !given.length" class="text-muted">No screens — this role sees only today's sales on the app home page.</div>
+        <table class="table table-sm table-hover mma-table" *ngIf="given.length">
+          <thead><tr><th style="width:70px">Order</th><th>Screen</th><th class="text-center" style="width:70px">Home</th><th style="width:40px"></th></tr></thead>
+          <tbody>
+            <tr *ngFor="let m of given; let i = index" [class.text-muted]="m.mm_active_yn !== 'Y'">
+              <td>
+                <button class="btn btn-default btn-xs" (click)="move(i, -1)" [disabled]="i === 0" title="Up"><i class="fa fa-arrow-up"></i></button>
+                <button class="btn btn-default btn-xs" (click)="move(i, 1)" [disabled]="i === given.length - 1" title="Down"><i class="fa fa-arrow-down"></i></button>
+              </td>
+              <td><i class="fa {{ m.mm_icon }} mma-ic"></i> <b>{{ m.mm_name }}</b>
+                <div class="small text-muted">{{ m.mm_description }}<span *ngIf="m.mm_active_yn !== 'Y'"> · inactive</span></div></td>
+              <td class="text-center"><input type="checkbox" [checked]="m.home_yn === 'Y'" (change)="toggleHome(m)"></td>
+              <td><button class="btn btn-danger btn-xs" (click)="remove(m)" title="Remove"><i class="fa fa-times"></i></button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="x_panel">
+        <div class="mma-head">
+          <h2>Not given ({{ others.length }})</h2>
+          <button class="btn btn-link btn-sm" (click)="addAll()" *ngIf="others.length">Add all</button>
+        </div>
+        <div *ngIf="!loading && !others.length" class="text-muted">This role has every screen.</div>
+        <table class="table table-sm table-hover mma-table" *ngIf="others.length">
+          <tbody>
+            <tr *ngFor="let m of others">
+              <td><i class="fa {{ m.mm_icon }} mma-ic"></i> <b>{{ m.mm_name }}</b>
+                <div class="small text-muted">{{ m.mm_description }}</div></td>
+              <td class="text-right" style="width:70px"><button class="btn btn-primary btn-xs" (click)="add(m)"><i class="fa fa-plus"></i> Add</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

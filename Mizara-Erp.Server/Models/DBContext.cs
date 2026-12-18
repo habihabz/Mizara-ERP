@@ -40,6 +40,11 @@ namespace Mizara_Erp.Server.Models
         public DbSet<StaffPurchase> StaffPurchases { get; set; }
         public DbSet<SalarySheetRow> SalarySheet { get; set; }
 
+        // Mobile menu allocation
+        public DbSet<MobileRoleMenu> MobileRoleMenus { get; set; }
+        public DbSet<MyMobileMenu> MyMobileMenus { get; set; }
+        public DbSet<MobileMenuAccess> MobileMenuAccess { get; set; }
+
         // Shop website
         public DbSet<WebSetting> WebSettings { get; set; }
         public DbSet<WebSlide> WebSlides { get; set; }

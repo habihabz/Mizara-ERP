@@ -6,6 +6,7 @@ Naming is predictable: `XController.cs` → `IX.cs` → `XRepository.cs` → `Mo
 | Domain | Controller | Service / Repository | Page folder (route) | SQL script |
 | :--- | :--- | :--- | :--- | :--- |
 | Users, Roles, Menus, Login | `UserController`, `RoleController`, `MenuController`, `LoginController` | `IUser`, `IRole`, `IMenu`, `IRoleMenu`, `ILogin`, `IJwtAuthManager`, `IMail` | `users/` (users), `role/` (roles), `menu/` (menus), `menu.allocation/` (menuallocation), `login/`, `forgot-password/`, `forgot-username/` | `FORGOT_PASSWORD_RESET.sql`, `create_refresh_tokens.sql` (others in DB only) |
+| Mobile Menu Allocation (staff-app screens per role) | `MobileMenuController`; filter `Middleware/MobileMenuAttribute.cs` (`[MobileMenu("key", ...)]`, `MobileMenuGuard`) on StaffSalary, Attendance, Expense, PurchaseAdvance, Chat; QbizoController maps reports → screens | `IMobileMenu` / `MobileMenuRepository` | `mobile-menu-allocation/` | `create_mobile_menus.sql` |
 | Master Data & Brands | `MasterDataController`, `MakeController` | `IMasterData`, `IMake` | `master-data/`, `make/` | DB only |
 | Partners & Locations | `SupplierController`, `CustomerController`, `ShopController`, `CountryCodeController` | `ISupplier`, `ICustomer`, `IShop`, `ICountryCode` | `suppliers/`, `customers/`, `shop/` (shops), `country.codes/` (country-codes) | DB only |
 | HR – Employees | `EmployeeController` | `IEmployee` / `EmployeeRepository` | `employees/` | `create_employees.sql` |

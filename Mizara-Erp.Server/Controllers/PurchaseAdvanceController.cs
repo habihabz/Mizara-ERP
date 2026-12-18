@@ -1,3 +1,4 @@
+using Mizara_Erp.Server.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
@@ -8,6 +9,7 @@ namespace Mizara_Erp.Server.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [MobileMenu("purchases", "new_purchase")]
     public class PurchaseAdvanceController : ControllerBase
     {
         private readonly IPurchaseAdvance ipa;

@@ -143,6 +143,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
       appBar: AppBar(
         title: const Text('Staff Attendance'),
         actions: [
+          if (context.watch<AuthProvider>().can('staff_salary'))
           IconButton(
             tooltip: 'Salary',
             icon: const Icon(Icons.calculate_rounded),

@@ -1,3 +1,4 @@
+using Mizara_Erp.Server.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Mizara_Erp.Server.Models;
@@ -7,6 +8,7 @@ namespace Mizara_Erp.Server.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
+    [MobileMenu("attendance", "staff_salary")]
     public class AttendanceController : ControllerBase
     {
         private readonly ILogger<AttendanceController> logger;

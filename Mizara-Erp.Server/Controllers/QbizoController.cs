@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Mizara_Erp.Server.Middleware;
 using Mizara_Erp.Server.Models;
 using Mizara_Erp.Server.Services;
 
@@ -15,11 +16,26 @@ namespace Mizara_Erp.Server.Controllers
     {
         private readonly ILogger<QbizoController> logger;
         private readonly IQbizo iqbizo;
+        private readonly IMobileMenu imm;
 
-        public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo)
+        /// <summary>Staff-app screen(s) that use each till report; reports not listed (e.g. "summary" on the home page) are open to every app user with Qbizo access.</summary>
+        private static readonly Dictionary<string, string[]> MobileScreens = new()
+        {
+            ["cashBank"] = new[] { "cash_bank" },
+            ["supplierReorder"] = new[] { "reorder" },
+            ["itemSearch"] = new[] { "items" },
+            ["itemDetail"] = new[] { "items", "reorder" },
+            ["bill"] = new[] { "staff_salary" },
+            ["payments"] = new[] { "shop_sales" },
+            ["topItems"] = new[] { "shop_sales" },
+            ["groups"] = new[] { "shop_sales" },
+        };
+
+        public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo, IMobileMenu _imm)
         {
             logger = _logger;
             iqbizo = _iqbizo;
+            imm = _imm;
         }
 
         [HttpPost("getStatus")]
@@ -46,6 +62,8 @@ namespace Mizara_Erp.Server.Controllers
             {
                 if (!iqbizo.hasAccess(User.Identity?.Name ?? ""))
                     return StatusCode(403, new QbizoResult { ok = false, code = "FORBIDDEN", message = "You do not have access to Qbizo reports" });
+                if (MobileScreens.TryGetValue(request?.name ?? "", out var screens) && MobileMenuGuard.Check(HttpContext, imm, screens) is IActionResult denied)
+                    return StatusCode(403, new QbizoResult { ok = false, code = "NO_MOBILE_ACCESS", message = "Your role does not have this screen in the mobile app." });
                 return Ok(await iqbizo.runReport(request, ct));
             }
             catch (Exception ex)

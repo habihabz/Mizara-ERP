@@ -8,6 +8,7 @@ import '../core/services/navigation_service.dart';
 import '../core/utils/jwt_helper.dart';
 import '../models/user_model.dart';
 import '../models/menu_model.dart';
+import '../models/mobile_menu.dart';
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -16,6 +17,8 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   bool _remembered = false; // a refresh token is stored ("remember me")
   List<MenuWrapper> _menus = [];
+  /// Allowed app screens in order; null = not known (older server or not loaded): every screen is shown.
+  List<MobileScreen>? _screens;
   String _serverUrl = ApiConstants.defaultProductionUrl;
 
   AuthProvider() {
@@ -45,6 +48,12 @@ class AuthProvider extends ChangeNotifier {
       _currentUser != null &&
       (_remembered || !JwtHelper.isTokenExpired(_token));
   List<MenuWrapper> get menus => _menus;
+
+  /// Screens the user may open, in order (all screens until the allocation is known).
+  List<MobileScreen> get screens =>
+      _screens ?? MobileScreen.allKeys.map((k) => MobileScreen(k, k)).toList();
+  bool can(String key) => _screens == null || _screens!.any((s) => s.key == key);
+  bool canAny(List<String> keys) => keys.any(can);
   String get serverUrl => _serverUrl;
   bool get isProduction => _serverUrl == ApiConstants.defaultProductionUrl;
 
@@ -78,6 +87,7 @@ class AuthProvider extends ChangeNotifier {
     if (isAuthenticated) {
       // Refresh menus in background
       loadMenus();
+      loadMobileMenus();
     }
     notifyListeners();
   }
@@ -131,6 +141,7 @@ class AuthProvider extends ChangeNotifier {
 
           // Fetch menus for the user's role
           await loadMenus();
+          await loadMobileMenus();
           return true;
         } else {
           _errorMessage = creds.message.isNotEmpty
@@ -187,11 +198,30 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Screens of the user's role (getMyMobileMenus). An older server without the endpoint keeps every screen.
+  Future<void> loadMobileMenus() async {
+    if (_currentUser == null) return;
+    try {
+      final res = await ApiService.post(ApiConstants.myMobileMenusEndpoint, body: {});
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data is List) {
+          _screens = data.map((e) => MobileScreen.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+            ..sort((a, b) => a.sort.compareTo(b.sort));
+          notifyListeners();
+        }
+      }
+    } catch (_) {
+      // offline: keep what we have
+    }
+  }
+
   Future<void> logout() async {
     await SessionService.revoke(); // end the remembered session on the server too
     _remembered = false;
     _token = null;
     _currentUser = null;
+    _screens = null;
     _menus = [];
     await StorageService.clearAuth();
     notifyListeners();
