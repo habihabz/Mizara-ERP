@@ -72,6 +72,8 @@ class ApiConstants {
 
   // Lookups
   static const String shopsEndpoint = '/api/Shop/getShops';
+  static const String shopDocumentsEndpoint = '/api/Shop/getShopDocuments';
+  static const String shopDocumentLinkEndpoint = '/api/Shop/getShopDocumentLink';
   static const String suppliersEndpoint = '/api/Supplier/getSuppliers';
   static const String bankAccountsEndpoint = '/api/BankAccount/getBankAccounts';
 }

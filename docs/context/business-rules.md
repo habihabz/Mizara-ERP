@@ -27,6 +27,13 @@ Mizara is a fancy store (jewellery, cosmetics, perfume). Currency **AED**, VAT *
 - **Shops per staff member**: home shop `Employees.e_shop` + `EmployeeShops` ("Can also work at" on the Employees form; saved by `saveEmployeeShops` from `createOrUpdateEmployee` when `e_other_shops` is sent). Staff can start only at one of these (`fn_employeeShops`); with more than one the app asks "Which shop are you at today?" and the check-in area of that shop is used. `Attendance.a_shop` = shop worked at (NULL = home shop); lists, board and salary use it.
 - **Salary release** (`SalaryReleases`): a supervisor releases a month per staff member (paid date, Cash/Bank + account, remarks) from the salary-sheet detail (web or app). It freezes the figures as a payslip (the sheet then shows the frozen values) and locks that month's attendance, advances and purchases (`fn_salaryReleased`); not allowed while a day has no end time. Undo release unlocks. The staff member sees the payslip (`getSalarySlip` — own or supervisor), last payout and this month's pay so far in the app.
 
+## Shops (`db/create_shop_settings.sql`, page `shops`)
+- The shops are in India: defaults are +91, Indian, INR (filled once for existing shops; Employees has no passport / visa fields on screen — the columns stay for old data).
+- Shop settings: code, legal name, owner, address, phone, email, GSTIN (15 chars, PAN = chars 3–12; PAN filled from it), PAN, trade licence no + expiry, Shops & Establishment no + expiry, defaults (phone country code, staff nationality, currency, default bank account), bill footer.
+- Defaults are used by: new employee (country codes and nationality when empty, on choosing the shop), salary release paid by Bank and expenses paid by Bank (the shop's default bank account is chosen first).
+- **Legal documents** (`ShopDocuments`): type (list + free text), number, issue / expiry, PDF or image ≤ 10 MB, remarks. Only admins or roles with Option `ShopDocuments` (Masters > Shop Documents) see and manage them (`fn_canSeeShopDocuments`, checked in every SP). Status Expired / Expiring (≤ 30 days) / Valid / No expiry; the Shops grid shows files and "N to renew" (documents + licence / S&E expiry) with a banner. Web opens files as a blob (`getShopDocumentFile`); the app gets a 5-minute HMAC-signed link (`getShopDocumentLink` → anonymous `GET /files/shop-document/{id}?u&exp&sig`, permission re-checked) and opens it in the phone browser. App screen key `shop_documents` (view only, given to role 1).
+- A shop used by any `*_shop` column cannot be deleted — make it inactive.
+
 ## Accounts (`db/create_cash_management.sql` — 100 KB, search by SP name)
 
 ### Bank accounts & ledger

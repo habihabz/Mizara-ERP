@@ -53,7 +53,6 @@
       <button type="button" [class.on]="tab === 'daily'" (click)="setTab('daily')"><i class="fa fa-calendar"></i> Daily sales</button>
       <button type="button" [class.on]="tab === 'monthly'" (click)="setTab('monthly')"><i class="fa fa-line-chart"></i> Monthly trend</button>
       <button type="button" [class.on]="tab === 'items'" (click)="setTab('items')"><i class="fa fa-diamond"></i> Items &amp; groups</button>
-      <button type="button" [class.on]="tab === 'ageing'" (click)="setTab('ageing')"><i class="fa fa-hourglass-half"></i> Stock ageing</button>
     </div>
 
     <!-- ═════════════ DASHBOARD ═════════════ -->
@@ -155,6 +154,34 @@
             <tr *ngIf="!items.length"><td colspan="7" class="text-muted text-center">No sales in this period</td></tr>
           </tbody>
         </table>
+      </div>
+      <div class="x_panel">
+        <div class="qb-ph">
+          <h2>Recent bills <small>today &amp; yesterday · {{ recentCount | number }} bills · {{ money(recentTotal) }}</small></h2>
+          <a href="javascript:;" (click)="loadRecent()" title="Refresh"><i class="fa fa-refresh" [class.fa-spin]="recentLoading"></i></a>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover qb-top qb-recent">
+            <thead><tr><th>Bill</th><th>When</th><th>Customer</th><th class="text-right">Items</th><th>Paid by</th><th class="text-right">Total</th><th class="text-right">Profit</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let b of recent" (click)="openRecentBill(b)" title="Click to see the items">
+                <td><b>{{ b.bill_no }}</b></td>
+                <td class="text-nowrap">{{ dayLabel(b.date) }} {{ timeLabel(b.time) }}</td>
+                <td>{{ b.customer || '' }} <small class="text-muted">{{ b.mobile || '' }}</small></td>
+                <td class="text-right">{{ num(b.qty) }} <small class="text-muted">({{ b.lines }})</small></td>
+                <td>{{ b.paid_by || '—' }}</td>
+                <td class="text-right"><b>{{ money(b.total) }}</b></td>
+                <td class="text-right">{{ money(b.profit) }}</td>
+              </tr>
+              <tr *ngIf="!recent.length && !recentLoading"><td colspan="7" class="text-muted text-center">No bills today or yesterday</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center" *ngIf="recent.length">
+          <small class="text-muted">Showing {{ recent.length }} of {{ recentCount }}</small>
+          <button type="button" class="btn btn-light btn-sm" *ngIf="recent.length < recentCount" (click)="loadRecent(true)" [disabled]="recentLoading">
+            <i class="fa" [class.fa-chevron-down]="!recentLoading" [class.fa-spinner]="recentLoading" [class.fa-spin]="recentLoading"></i> Show 10 more</button>
+        </div>
       </div>
     </ng-container>
 

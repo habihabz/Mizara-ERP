@@ -22,6 +22,7 @@ import '../money/cash_bank_screen.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
+import '../shops/shop_documents_screen.dart';
 import '../staff/salary_screen.dart';
 import '../../providers/staff_provider.dart';
 import '../../providers/expense_provider.dart';
@@ -460,6 +461,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         'expenses': _AppScreen('Expenses', 'List', Icons.receipt_long_rounded, AppTheme.danger, _openExpenses),
         'online_orders': _AppScreen('Online Orders', _onlineSubtitle(), Icons.language_rounded, AppTheme.info,
             _openOnlineOrders),
+        'shop_documents': _AppScreen('Shop Documents', 'GST, licences', Icons.folder_shared_rounded, const Color(0xFF475569),
+            () => _push(const ShopDocumentsScreen()),
+            drawer: 'Shop Details & Documents'),
         'ai_assistant': _AppScreen('AI Assistant', 'Ask', Icons.auto_awesome_rounded, const Color(0xFF7C3AED),
             () => _push(const ChatScreen())),
         'all_menus': _AppScreen('All Menus', 'ERP modules', Icons.grid_view_rounded, AppTheme.textSecondary,

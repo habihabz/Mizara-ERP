@@ -218,7 +218,8 @@ export class ExpensesComponent implements OnInit, OnDestroy {
   setMode(mode: string): void {
     this.expense.ex_payment_mode = mode;
     if (mode === 'Bank' && !this.expense.ex_account && this.shopAccounts.length > 0) {
-      this.expense.ex_account = (this.shopAccounts.find(b => b.ba_type === 'Current') || this.shopAccounts[0]).ba_id;
+      const def = this.shops.find(s => s.s_id === this.expense.ex_shop)?.s_bank_account;   // the shop's default bank account
+      this.expense.ex_account = this.shopAccounts.find(b => b.ba_id === def)?.ba_id || (this.shopAccounts.find(b => b.ba_type === 'Current') || this.shopAccounts[0]).ba_id;
     }
   }
 

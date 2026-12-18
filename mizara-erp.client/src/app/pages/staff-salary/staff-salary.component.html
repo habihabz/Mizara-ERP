@@ -125,7 +125,7 @@
             <div class="col-sm-3 form-group mb-1"><label>Paid on</label>
               <input type="date" class="form-control form-control-sm" [(ngModel)]="release.paid_date"></div>
             <div class="col-sm-2 form-group mb-1"><label>Paid by</label>
-              <select class="form-control form-control-sm" [(ngModel)]="release.paid_mode">
+              <select class="form-control form-control-sm" [(ngModel)]="release.paid_mode" (ngModelChange)="onReleaseMode($event)">
                 <option value="Cash">Cash</option><option value="Bank">Bank</option></select></div>
             <div class="col-sm-3 form-group mb-1" *ngIf="release.paid_mode === 'Bank'"><label>Bank account</label>
               <select class="form-control form-control-sm" [(ngModel)]="release.account">

@@ -30,6 +30,7 @@ namespace Mizara_Erp.Server.Models
         public DbSet<Supplier> Suppliers { get; set; }
         public DbSet<Customer> Cutomers { get; set; }
         public DbSet<Shop> Shops { get; set; }
+        public DbSet<ShopDocument> ShopDocuments { get; set; }
         public DbSet<CountryCode> CountryCodes { get; set; }
 
         // HR

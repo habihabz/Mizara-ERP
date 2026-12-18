@@ -336,6 +336,15 @@ export class StaffSalaryComponent implements OnInit {
       paid_date: format(new Date(), 'yyyy-MM-dd'), remarks: '' };
   }
 
+  /** Bank: start from the default bank account set on the staff member's shop. */
+  onReleaseMode(mode: 'Cash' | 'Bank') {
+    this.release.paid_mode = mode;
+    if (mode === 'Bank' && !this.release.account) {
+      const def = this.shops.find(s => s.s_id === this.detail?.ss_shop)?.s_bank_account;
+      if (def && this.banks.some((b: any) => b.ba_id === def)) this.release.account = def;
+    }
+  }
+
   get detailReleased(): boolean { return !!this.detail?.ss_release_id; }
 
   async releaseSalary() {

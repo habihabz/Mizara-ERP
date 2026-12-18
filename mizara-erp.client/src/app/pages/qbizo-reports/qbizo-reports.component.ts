@@ -513,6 +513,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
         ...m, growth: i > 0 && a[i - 1].net_sales ? (m.net_sales - a[i - 1].net_sales) * 100 / a[i - 1].net_sales : null,
       }));
     }
+    if (this.tab === 'dashboard') this.loadRecent();   // not tied to the date range: always today and yesterday
     if (this.tab === 'items' || this.tab === 'dashboard') {
       const r = await this.qbizo.report('topItems', { from: this.from, to: this.to, limit: this.tab === 'items' ? this.itemLimit : 10 });
       if (!r.ok) { this.fail(r); return; }
@@ -634,6 +635,39 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     this.itemTotal = this.totals(this.items, ['qty', 'sales', 'profit'], { item: '' });
     this.groupTotal = this.totals(this.groups, ['qty', 'sales', 'profit'], { category: '' });
     this.groupSales = this.sum(this.groups, 'sales');
+  }
+
+  // ───────── recent bills (dashboard): today and yesterday, 10 at a time ─────────
+  recent: any[] = [];
+  recentCount = 0;
+  recentTotal = 0;
+  recentLoading = false;
+  private recentLimit = 10;
+
+  async loadRecent(more = false) {
+    this.recentLimit = more ? Math.min(200, this.recentLimit + 10) : Math.max(10, this.recentLimit);
+    this.recentLoading = true;
+    try {
+      const r = await this.qbizo.report('recentBills', { days: 2, limit: this.recentLimit });
+      if (!r.ok) return;   // the rest of the dashboard still shows; Refresh tries again
+      this.recent = r.sets![0];
+      this.recentCount = r.sets![1]?.[0]?.bills || 0;
+      this.recentTotal = r.sets![1]?.[0]?.total || 0;
+    } finally {
+      this.recentLoading = false;
+    }
+  }
+
+  /** Opens one recent bill with its items; the back arrow lists that day's bills. */
+  async openRecentBill(b: any) {
+    this.billDay = b.date;
+    this.bills = [];
+    this.bill = b;
+    this.billItems = [];
+    $('#qbBillsModal').modal('show');
+    const [items, day] = await Promise.all([this.qbizo.report('billItems', { id: b.id }), this.qbizo.report('bills', { day: b.date })]);
+    if (items.ok) this.billItems = items.sets![0]; else this.fail(items);
+    if (day.ok) this.bills = day.sets![0];
   }
 
   // ───────── drill-down ─────────

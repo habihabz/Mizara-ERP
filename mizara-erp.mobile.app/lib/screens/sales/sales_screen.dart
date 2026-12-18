@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'recent_bills.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
@@ -158,6 +159,8 @@ class _SalesScreenState extends State<SalesScreen> {
             ? const _Empty('No sales in this period.')
             : _BarChart(bars: s.trend, key: ValueKey('${s.period}-${s.range.start}-${s.range.end}')),
       ),
+      const SizedBox(height: 18),
+      _section('RECENT BILLS', RecentBills(key: ValueKey(s.loadedAt))),
       const SizedBox(height: 18),
       _section('PAYMENTS', _payments(s.payments)),
       const SizedBox(height: 18),

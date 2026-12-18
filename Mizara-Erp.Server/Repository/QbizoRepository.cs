@@ -311,6 +311,7 @@ namespace Mizara_Erp.Server.Repository
             // Stock with no stock-in row (opening stock) is aged from the item's creation date. "As on" = today on the Qbizo server.
             ["ageing"] = (_ => new Args(), $"""
                 {RU}
+                DECLARE @today DATE = CAST(GETDATE() AS DATE);
                 ;WITH st AS (SELECT b.ItemID, SUM(ws.Stock) AS stock FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID
                              WHERE b.IsDeleted = 0 GROUP BY b.ItemID HAVING SUM(ws.Stock) > 0),
                 inb AS (SELECT m.ItemID, CAST(m.TransactionDate AS DATE) AS d, m.BaseQuantity AS q,
@@ -416,6 +417,25 @@ namespace Mizara_Erp.Server.Repository
                               WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
                        NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
                 FROM s ORDER BY s.TransactionDate
+                """),
+
+            // Latest bills of the last "days" days (1–7, default 2 = today and yesterday), newest first; "limit" 5–200 (default 10)
+            // so the page can show 10 and load more. 1. bills  2. count and total of all bills in those days
+            ["recentBills"] = (p => new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = Clamp(Num(p, "limit"), 5, 200, 10) }, $"""
+                {RU}
+                ;WITH s AS (SELECT * FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= DATEADD(DAY, 1 - @days, CAST(CONVERT(CHAR(8), GETDATE(), 112) AS DATETIME)))
+                SELECT TOP (@limit) s.TransactionID AS id, s.VoucherNumber AS bill_no, CONVERT(CHAR(10), s.TransactionDate, 120) AS date,
+                       CONVERT(CHAR(5), s.TransactionDate, 108) AS time,
+                       (SELECT SUM(x.Quantity) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS qty,
+                       (SELECT COUNT(*) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS lines,
+                       s.TotalDiscount AS discount, s.GrandTotal AS total,
+                       (SELECT SUM(x.Profit) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS profit,
+                       STUFF((SELECT DISTINCT ', ' + ISNULL(pm.Name, 'Other') FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
+                              WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
+                       NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
+                FROM s ORDER BY s.TransactionDate DESC, s.TransactionID DESC;
+                SELECT COUNT(*) AS bills, ISNULL(SUM(GrandTotal), 0) AS total, CONVERT(CHAR(10), DATEADD(DAY, 1 - @days, GETDATE()), 120) AS since
+                FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= DATEADD(DAY, 1 - @days, CAST(CONVERT(CHAR(8), GETDATE(), 112) AS DATETIME));
                 """),
 
             // Lines of one bill.

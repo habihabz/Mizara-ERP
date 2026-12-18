@@ -1,0 +1,13 @@
+.shop-form .sec, .doc-form .sec { font-size: 12px; font-weight: 700; color: #07533D; text-transform: uppercase; letter-spacing: .5px;
+  border-bottom: 1px solid #e5e5e5; padding-bottom: 4px; margin: 6px 0 10px; }
+.shop-form label, .doc-form label { font-size: 12px; margin-bottom: 2px; color: #5a6a6a; }
+.req { color: #c82333; }
+.is-warning { border-color: #ffc107; background: #fffbea; }
+.doc-form { background: #f8faf9; border: 1px solid #e3ebe8; border-radius: 4px; padding: 10px 12px 4px; }
+.doc-pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #eef2f2; color: #555; }
+.doc-pill.valid { background: #e3f4e8; color: #1e7e34; }
+.doc-pill.expiring { background: #fff4d6; color: #8a6100; }
+.doc-pill.expired { background: #fde2e2; color: #c82333; }
+.btn-xs { padding: 1px 6px; font-size: 12px; }
+@media (min-width: 1200px) { .modal-xl { max-width: 1140px; } }
+.doc-alert { margin-bottom: 10px; }

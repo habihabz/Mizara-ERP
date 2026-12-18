@@ -14,6 +14,10 @@
                     <div class="clearfix"></div>
                 </div>
             </div>
+            <div class="alert alert-warning doc-alert mt-2 mb-0" *ngIf="renewShops.length">
+                <i class="fa fa-exclamation-triangle"></i> Licences or documents to renew (expired or expiring within 30 days):
+                <a href="javascript:void(0)" class="ml-1" *ngFor="let s of renewShops; let last = last" (click)="onEdit(s)"><b>{{ s.s_name }}</b> ({{ s.s_doc_alerts }})<span *ngIf="!last">,</span></a>
+            </div>
             <hr />
             <div class="row">
                 <div class="col-md-12">
@@ -30,38 +34,165 @@
     </div>
 </div>
 
-<!-- modal.component.html -->
-
-<div class="modal fade" id="shopFormModal" tabindex="-1" role="dialog" aria-labelledby="shopFormModalLabel"
-    aria-hidden="true">
-    <div class="modal-dialog" role="document">
+<!-- Shop settings -->
+<div class="modal fade" id="shopFormModal" tabindex="-1" role="dialog" aria-labelledby="shopFormModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="shopFormModalLabel">{{ shop.s_id ? 'Update Shop' : 'Create Shop' }}</h5>
+                <h5 class="modal-title" id="shopFormModalLabel">{{ shop.s_id ? 'Shop settings · ' + shop.s_name : 'Create Shop' }}</h5>
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
             </div>
-            <div class="modal-body">
-                <form #shopForm="ngForm">
-                    <div class="form-group">
-                        <label for="s_name">Name</label>
-                        <input type="text" id="s_name" class="form-control" [(ngModel)]="shop.s_name" name="s_name"
-                            #s_name="ngModel" required>
-                        <div *ngIf="s_name.invalid && (s_name.dirty || s_name.touched)" class="text-danger small">
-                            Shop Name is required.
-                        </div>
+            <div class="modal-body shop-form">
+                <form #shopForm="ngForm" autocomplete="off">
+                    <h6 class="sec">Shop</h6>
+                    <div class="form-row">
+                        <div class="col-md-4 form-group"><label>Name <span class="req">*</span></label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_name" name="s_name" maxlength="100" required></div>
+                        <div class="col-md-2 form-group"><label>Short code</label>
+                            <input type="text" class="form-control text-uppercase" [(ngModel)]="shop.s_code" name="s_code" maxlength="20" placeholder="e.g. MZ1"></div>
+                        <div class="col-md-4 form-group"><label>Legal / registered name</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_legal_name" name="s_legal_name" maxlength="200" placeholder="As on the GST certificate"></div>
+                        <div class="col-md-2 form-group"><label>Status</label>
+                            <select class="form-control" [(ngModel)]="shop.s_active_yn" name="s_active_yn">
+                                <option value="Y">Active</option><option value="N">Inactive</option></select></div>
+                        <div class="col-md-4 form-group"><label>Owner / proprietor</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_owner_name" name="s_owner_name" maxlength="100"></div>
+                        <div class="col-md-4 form-group"><label>Phone</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_phone" name="s_phone" maxlength="30"></div>
+                        <div class="col-md-4 form-group"><label>Email</label>
+                            <input type="email" class="form-control" [(ngModel)]="shop.s_email" name="s_email" maxlength="150"></div>
                     </div>
-                    <div class="form-group mt-3">
-                        <label for="s_active_yn">Status</label>
-                        <select id="s_active_yn" class="form-control" [(ngModel)]="shop.s_active_yn" name="s_active_yn">
-                            <option value="Y">Active</option>
-                            <option value="N">Inactive</option>
-                        </select>
+
+                    <h6 class="sec">Address</h6>
+                    <div class="form-row">
+                        <div class="col-md-6 form-group"><label>Address</label>
+                            <textarea class="form-control" rows="2" [(ngModel)]="shop.s_address" name="s_address" maxlength="500"></textarea></div>
+                        <div class="col-md-3 form-group"><label>City</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_city" name="s_city" maxlength="100"></div>
+                        <div class="col-md-3 form-group"><label>State</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_state" name="s_state" maxlength="100" list="stateList"></div>
+                        <div class="col-md-3 form-group"><label>PIN code</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_pincode" name="s_pincode" maxlength="20"></div>
+                        <div class="col-md-3 form-group"><label>Country</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_country" name="s_country" maxlength="100"></div>
+                    </div>
+
+                    <h6 class="sec">Tax &amp; licences</h6>
+                    <div class="form-row">
+                        <div class="col-md-3 form-group"><label>GST number (GSTIN)</label>
+                            <input type="text" class="form-control text-uppercase" [(ngModel)]="shop.s_gst_no" name="s_gst_no" maxlength="15" placeholder="32ABCDE1234F1Z5" (blur)="fillPanFromGst()">
+                            <small class="text-danger" *ngIf="gstWarning">{{ gstWarning }}</small></div>
+                        <div class="col-md-3 form-group"><label>PAN</label>
+                            <input type="text" class="form-control text-uppercase" [(ngModel)]="shop.s_pan_no" name="s_pan_no" maxlength="10" placeholder="ABCDE1234F"></div>
+                        <div class="col-md-3 form-group"><label>Trade licence no</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_licence_no" name="s_licence_no" maxlength="50"></div>
+                        <div class="col-md-3 form-group"><label>Trade licence expiry</label>
+                            <input type="date" class="form-control" [(ngModel)]="shop.s_licence_expiry" name="s_licence_expiry"
+                                [class.is-invalid]="expiryState(shop.s_licence_expiry) === 'Expired'" [class.is-warning]="expiryState(shop.s_licence_expiry) === 'Expiring'"></div>
+                        <div class="col-md-3 form-group"><label>Shops &amp; Establishment reg. no</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_shop_est_no" name="s_shop_est_no" maxlength="50"></div>
+                        <div class="col-md-3 form-group"><label>Shops &amp; Establishment expiry</label>
+                            <input type="date" class="form-control" [(ngModel)]="shop.s_shop_est_expiry" name="s_shop_est_expiry"
+                                [class.is-invalid]="expiryState(shop.s_shop_est_expiry) === 'Expired'" [class.is-warning]="expiryState(shop.s_shop_est_expiry) === 'Expiring'"></div>
+                    </div>
+
+                    <h6 class="sec">Defaults <small class="text-muted font-weight-normal text-none">— filled in automatically for new staff and payments of this shop</small></h6>
+                    <div class="form-row">
+                        <div class="col-md-3 form-group"><label>Phone country code</label>
+                            <select class="form-control" [(ngModel)]="shop.s_country_code" name="s_country_code">
+                                <option [ngValue]="null">—</option>
+                                <option *ngFor="let cc of countryCodeOptions" [ngValue]="cc.code">{{ cc.label }}</option>
+                            </select></div>
+                        <div class="col-md-3 form-group"><label>Staff nationality</label>
+                            <input type="text" class="form-control" [(ngModel)]="shop.s_nationality" name="s_nationality" maxlength="100"></div>
+                        <div class="col-md-2 form-group"><label>Currency</label>
+                            <select class="form-control" [(ngModel)]="shop.s_currency" name="s_currency">
+                                <option *ngFor="let c of currencies" [ngValue]="c.code">{{ c.code }} — {{ c.name }}</option>
+                            </select></div>
+                        <div class="col-md-4 form-group"><label>Default bank account</label>
+                            <select class="form-control" [(ngModel)]="shop.s_bank_account" name="s_bank_account">
+                                <option [ngValue]="null">— none —</option>
+                                <option *ngFor="let b of bankOptions" [ngValue]="b.ba_id">{{ b.ba_name }}{{ b.ba_bank_name ? ' · ' + b.ba_bank_name : '' }}{{ b.ba_shop && b.ba_shop !== shop.s_id ? ' (' + b.ba_shop_name + ')' : '' }}</option>
+                            </select></div>
+                        <div class="col-md-12 form-group"><label>Bill footer / terms</label>
+                            <textarea class="form-control" rows="2" [(ngModel)]="shop.s_bill_footer" name="s_bill_footer" maxlength="500" placeholder="e.g. Goods once sold will not be taken back. Exchange within 7 days with bill."></textarea></div>
                     </div>
                 </form>
+                <datalist id="stateList"><option *ngFor="let s of indianStates" [value]="s"></option></datalist>
             </div>
-            <div class="modal-footer d-flex justify-content-end">
-                <button type="submit" class="btn btn-primary" (click)="createOrUpdateShop()">Save</button>
-                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+            <div class="modal-footer d-flex justify-content-between">
+                <div>
+                    <button type="button" class="btn btn-default" *ngIf="shop.s_id && canDocs" (click)="openDocuments(shop)">
+                        <i class="fa fa-folder-open"></i> Legal documents ({{ shop.s_doc_count || 0 }})</button>
+                </div>
+                <div>
+                    <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-primary" (click)="createOrUpdateShop()"><i class="fa fa-save"></i> Save</button>
+                </div>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- Legal documents of a shop -->
+<div class="modal fade" id="shopDocsModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa fa-folder-open"></i> Legal documents · {{ docShop?.s_name }}</h5>
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-3">
+                        <thead><tr><th>Type</th><th>Number</th><th>Issued</th><th>Expires</th><th>Status</th><th>File</th><th>Remarks</th><th></th></tr></thead>
+                        <tbody>
+                            <tr *ngIf="!documents.length"><td colspan="8" class="text-muted text-center py-3">No documents yet — add the first one below.</td></tr>
+                            <tr *ngFor="let d of documents" [class.table-danger]="d.sd_status === 'Expired'" [class.table-warning]="d.sd_status === 'Expiring'">
+                                <td><b>{{ d.sd_type }}</b></td>
+                                <td>{{ d.sd_number }}</td>
+                                <td>{{ d.sd_issue_date | date:'dd/MM/yyyy' }}</td>
+                                <td>{{ d.sd_expiry_date | date:'dd/MM/yyyy' }}</td>
+                                <td><span class="doc-pill" [ngClass]="pillClass(d.sd_status)">{{ statusText(d) }}</span></td>
+                                <td><a href="javascript:void(0)" (click)="openDocumentFile(d)" title="Open"><i class="fa" [ngClass]="fileIcon(d.sd_file_name)"></i> {{ d.sd_file_name }}</a></td>
+                                <td class="small">{{ d.sd_remarks }}</td>
+                                <td class="text-right text-nowrap">
+                                    <button class="btn btn-info btn-xs" (click)="editDocument(d)" title="Edit"><i class="fa fa-edit"></i></button>
+                                    <button class="btn btn-danger btn-xs ml-1" (click)="deleteDocument(d)" title="Delete"><i class="fa fa-trash"></i></button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="doc-form">
+                    <h6 class="sec">{{ doc.sd_id ? 'Edit document' : 'Add a document' }}</h6>
+                    <div class="form-row">
+                        <div class="col-md-3 form-group"><label>Type <span class="req">*</span></label>
+                            <input type="text" class="form-control" [(ngModel)]="doc.sd_type" list="docTypeList" maxlength="50" placeholder="Choose or type"></div>
+                        <div class="col-md-3 form-group"><label>Number</label>
+                            <input type="text" class="form-control" [(ngModel)]="doc.sd_number" maxlength="100"></div>
+                        <div class="col-md-2 form-group"><label>Issue date</label>
+                            <input type="date" class="form-control" [(ngModel)]="doc.sd_issue_date"></div>
+                        <div class="col-md-2 form-group"><label>Expiry date</label>
+                            <input type="date" class="form-control" [(ngModel)]="doc.sd_expiry_date"></div>
+                        <div class="col-md-2 form-group"><label>File (PDF / photo) <span class="req" *ngIf="!doc.sd_id">*</span></label>
+                            <label class="btn btn-default btn-block mb-0 text-truncate" [class.disabled]="uploading">
+                                <i class="fa" [class.fa-paperclip]="!uploading" [class.fa-spinner]="uploading" [class.fa-spin]="uploading"></i>
+                                {{ newFileName || (doc.sd_id ? 'Replace file' : 'Choose file') }}
+                                <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png,.webp" (change)="onDocFile($event)" [disabled]="uploading">
+                            </label></div>
+                        <div class="col-md-10 form-group"><label>Remarks</label>
+                            <input type="text" class="form-control" [(ngModel)]="doc.sd_remarks" maxlength="500"></div>
+                        <div class="col-md-2 form-group d-flex align-items-end">
+                            <button class="btn btn-primary btn-block" (click)="saveDocument()" [disabled]="uploading"><i class="fa fa-save"></i> {{ doc.sd_id ? 'Update' : 'Add' }}</button>
+                        </div>
+                    </div>
+                    <a href="javascript:void(0)" class="small" *ngIf="doc.sd_id" (click)="newDocument()">Cancel edit — add a new document instead</a>
+                </div>
+                <datalist id="docTypeList"><option *ngFor="let t of documentTypes" [value]="t"></option></datalist>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>
         </div>
     </div>
 </div>

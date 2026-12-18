@@ -81,10 +81,8 @@ export class EmployeesComponent implements OnInit, OnDestroy {
     { headerName: "Email", field: "e_email" },
     { headerName: "Nationality", field: "e_nationality" },
     { headerName: "Joining Date", field: "e_join_date", valueFormatter: (p) => this.formatDate(p.value) },
-    { headerName: "Visa Expiry", field: "e_visa_expiry", valueFormatter: (p) => this.formatDate(p.value), cellStyle: (p) => this.expiryStyle(p.value) },
     // Aadhaar is masked in the grid/export; the full number is only in the edit form
     { headerName: "Aadhaar No", field: "e_aadhaar_no", valueFormatter: (p) => p.value ? 'XXXX XXXX ' + String(p.value).slice(-4) : '' },
-    { headerName: "Passport Expiry", field: "e_passport_expiry", valueFormatter: (p) => this.formatDate(p.value), cellStyle: (p) => this.expiryStyle(p.value) },
     { headerName: "Pay Type", field: "e_pay_type" },
     { headerName: "Login User", field: "e_user_name" },
     { headerName: "Status", field: "e_active_yn", valueFormatter: (p) => p.value === 'Y' ? 'Active' : 'Inactive' },
@@ -264,7 +262,26 @@ export class EmployeesComponent implements OnInit, OnDestroy {
   }
 
   onDesignationChange(value: any) { this.employee.e_designation = +value || 0; }
-  onShopChange(value: any) { this.employee.e_shop = +value || 0; }
+  onShopChange(value: any) {
+    this.employee.e_shop = +value || 0;
+    this.applyShopDefaults();
+  }
+
+  /** New staff: fill the phone country codes and nationality from the shop settings when they are still empty. */
+  private applyShopDefaults() {
+    if (this.employee.e_id) return;
+    const s = this.shops.find(x => x.s_id === this.employee.e_shop);
+    if (!s) return;
+    const e = this.employee;
+    if (!e.e_nationality && s.s_nationality) e.e_nationality = s.s_nationality;
+    let codes = false;
+    if ((!e.e_country_code || e.e_country_code === '0') && s.s_country_code) { e.e_country_code = s.s_country_code; codes = true; }
+    if ((!e.e_home_country_code || e.e_home_country_code === '0') && s.s_country_code) { e.e_home_country_code = s.s_country_code; codes = true; }
+    if (codes) setTimeout(() => {
+      $("#e_country_code").val(e.e_country_code).trigger('change');
+      $("#e_home_country_code").val(e.e_home_country_code).trigger('change');
+    });
+  }
 
   /** Other shops (besides the home shop) the staff member may start their day at — comma separated ids. */
   private otherShopIds(): number[] {

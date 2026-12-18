@@ -25,10 +25,11 @@ namespace Mizara_Erp.Server.Controllers
             ["supplierReorder"] = new[] { "reorder" },
             ["itemSearch"] = new[] { "items" },
             ["itemDetail"] = new[] { "items", "reorder" },
-            ["bill"] = new[] { "staff_salary" },
+            ["bill"] = new[] { "staff_salary", "shop_sales" },
             ["payments"] = new[] { "shop_sales" },
             ["topItems"] = new[] { "shop_sales" },
             ["groups"] = new[] { "shop_sales" },
+            ["recentBills"] = new[] { "shop_sales" },
         };
 
         public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo, IMobileMenu _imm)
