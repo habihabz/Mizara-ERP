@@ -18,7 +18,6 @@
   .btn:hover { background: #115E59; }
   .muted { color: #64748B; font-size: 13px; }
   ol { padding-left: 20px; line-height: 1.6; font-size: 14px; }
-  .notes { background: #F1F5F9; border-radius: 10px; padding: 10px 14px; font-size: 13px; white-space: pre-line; }
   a.link { color: #0F766E; }
 </style>
 </head>
@@ -34,7 +33,6 @@
     </div>
     <a class="btn" id="dl" href="/app/mizara-erp.apk" download>Download the app (APK)</a>
     <div class="muted" id="size"></div>
-    <div class="notes" id="notes" style="display:none"></div>
     <h3>Install</h3>
     <ol>
       <li>Open this page on the Android phone and tap <b>Download</b>.</li>
@@ -50,7 +48,6 @@ fetch('/app/mizara-erp.json', { cache: 'no-store' }).then(function (r) { return 
   document.getElementById('ver').textContent = 'Version ' + j.version + ' (build ' + j.build + ')' + (j.date ? ' · ' + j.date : '');
   if (j.url) document.getElementById('dl').href = j.url;
   if (j.size_mb) document.getElementById('size').textContent = j.size_mb + ' MB';
-  if (j.notes) { var n = document.getElementById('notes'); n.textContent = j.notes; n.style.display = 'block'; }
 }).catch(function () {});
 </script>
 </body>

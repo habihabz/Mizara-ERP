@@ -37,7 +37,6 @@ class UpdateService {
         context,
         current: '${info.version} (${info.buildNumber})',
         latest: '${j['version']} ($latest)',
-        notes: '${j['notes'] ?? ''}'.trim(),
         sizeMb: '${j['size_mb'] ?? ''}',
         required: current < minBuild,
         url: url.startsWith('http') ? url : '$base$url',
@@ -50,7 +49,6 @@ class UpdateService {
   static Future<void> _ask(BuildContext context,
       {required String current,
       required String latest,
-      required String notes,
       required String sizeMb,
       required bool required,
       required String url}) {
@@ -64,10 +62,6 @@ class UpdateService {
           title: Text(required ? 'Update required' : 'New version available'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Version $latest is ready${sizeMb.isNotEmpty ? ' ($sizeMb MB)' : ''}. You have $current.'),
-            if (notes.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(notes, style: const TextStyle(fontSize: 13, color: AppTheme.textSecondary)),
-            ],
             const SizedBox(height: 10),
             const Text('Tap Update, open the downloaded file and tap Update / Install.',
                 style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),

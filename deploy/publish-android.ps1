@@ -12,7 +12,9 @@
   Updates only install over the old app when both are signed with the same key â€” always build on the same PC
   (release currently uses the debug key in %USERPROFILE%\.android\debug.keystore; keep a copy of it).
 
-  .\deploy\publish-android.ps1 -Server root@203.0.113.10 -Notes "Money book"   # build + upload
+  .\deploy\publish-android.ps1 -Server root@203.0.113.10                      # build + upload
+  Release notes (-Notes) are stored in the version file only: the page and the app do not show them
+  (staff see different screens by role).
   .\deploy\publish-android.ps1 -Server root@203.0.113.10 -SkipBuild            # upload the APK already built
 #>
 param(
