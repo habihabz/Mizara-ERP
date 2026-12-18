@@ -5,6 +5,8 @@ import '../core/constants/api_constants.dart';
 import '../core/services/api_service.dart';
 import '../core/utils/format.dart';
 import 'purchase_provider.dart' show SaveResult;
+import '../models/my_staff.dart';
+import '../core/services/location_service.dart';
 
 /// A staff member (dbo.Employees). Pay type: Fixed (rate = month), Daily (rate = per day present), Hourly (rate = per hour).
 class Staff {
@@ -119,6 +121,9 @@ class SalaryRow {
   final double purchases;
   final int purchaseCount;
   final double net;
+  final int? releaseId; // set when the month is released (payslip; figures frozen)
+  final String paidDate;
+  final String paidMode;
 
   const SalaryRow({
     required this.employee,
@@ -137,6 +142,9 @@ class SalaryRow {
     this.purchases = 0,
     this.purchaseCount = 0,
     this.net = 0,
+    this.releaseId,
+    this.paidDate = '',
+    this.paidMode = '',
   });
 
   factory SalaryRow.fromJson(Map<String, dynamic> j) => SalaryRow(
@@ -156,7 +164,12 @@ class SalaryRow {
         purchases: Fmt.toDouble(j['ss_purchases']),
         purchaseCount: Fmt.toInt(j['ss_purchase_count']),
         net: Fmt.toDouble(j['ss_net']),
+        releaseId: Fmt.toInt(j['ss_release_id']) > 0 ? Fmt.toInt(j['ss_release_id']) : null,
+        paidDate: Fmt.str(j['ss_paid_date']),
+        paidMode: Fmt.str(j['ss_paid_mode']),
       );
+
+  bool get released => releaseId != null;
 
   double get deductions => advances + purchases;
 }
@@ -345,6 +358,35 @@ class StaffProvider extends ChangeNotifier {
   Future<SaveResult> savePurchase(StaffPurchaseEntry p, int userId) => _write(ApiConstants.staffPurchaseSaveEndpoint, p.toJson(userId));
   Future<SaveResult> deletePurchase(int id) => _write(ApiConstants.staffPurchaseDeleteEndpoint, id);
 
+  // ───────── my attendance & pay (own data only) ─────────
+  Future<MyStaffHome> myHome(DateTime month) async =>
+      MyStaffHome.fromJson(await _map(ApiConstants.myStaffHomeEndpoint, {'month': monthKey(month)}));
+
+  /// Start / end my day. Sends the phone location when it can be read; the server also accepts the shop Wi-Fi
+  /// (shop internet IP) without a location. [locationNote] explains why the location was missing.
+  Future<(SaveResult, String?)> myDay({required bool start}) async {
+    final (loc, note) = await LocationService.current();
+    final res = await _write(start ? ApiConstants.startMyAttendanceEndpoint : ApiConstants.endMyAttendanceEndpoint,
+        loc?.toJson() ?? <String, dynamic>{});
+    return (res, note);
+  }
+
+  Future<PayslipDetail?> payslip(int id) async => PayslipDetail.fromJson(await _map(ApiConstants.salarySlipEndpoint, id));
+
+  /// Supervisor: release a month's salary (freezes it as a payslip and locks the month).
+  Future<SaveResult> releaseSalary(
+          {required int employee, required DateTime month, required String mode, int? account, required DateTime paidDate, String remarks = ''}) =>
+      _write(ApiConstants.releaseSalaryEndpoint, {
+        'employee': employee,
+        'month': monthKey(month),
+        'paid_mode': mode,
+        'account': mode == 'Bank' ? account : null,
+        'paid_date': Fmt.apiDate(paidDate),
+        'remarks': remarks,
+      });
+
+  Future<SaveResult> unreleaseSalary(int id) => _write(ApiConstants.unreleaseSalaryEndpoint, id);
+
   // ───────── http ─────────
   /// Throws a readable message on failure.
   Future<List<Map<String, dynamic>>> _list(String endpoint, Object body) async {
@@ -360,6 +402,18 @@ class StaffProvider extends ChangeNotifier {
     }
     final d = jsonDecode(res.body);
     return d is List ? d.map((e) => Map<String, dynamic>.from(e as Map)).toList() : const [];
+  }
+
+  Future<Map<String, dynamic>> _map(String endpoint, Object body) async {
+    final res = await ApiService.post(endpoint, body: body);
+    if (res.statusCode == 401) throw 'Your session ended. Please sign in again.';
+    Map<String, dynamic> j = {};
+    try {
+      final d = jsonDecode(res.body);
+      if (d is Map) j = Map<String, dynamic>.from(d);
+    } catch (_) {}
+    if (res.statusCode != 200) throw Fmt.str(j['message']).isEmpty ? 'Server error (${res.statusCode})' : Fmt.str(j['message']);
+    return j;
   }
 
   Future<SaveResult> _write(String endpoint, Object body) async {

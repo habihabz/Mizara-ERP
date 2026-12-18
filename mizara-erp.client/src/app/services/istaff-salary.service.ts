@@ -3,12 +3,13 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { DbResult } from '../models/dbresult.model';
-import { SalaryAdvance, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../models/staff-salary.model';
+import { SalaryAdvance, SalaryReleaseInput, SalarySheetRow, ShopLocation, StaffPurchase, StaffSalaryFilter } from '../models/staff-salary.model';
 
 /** HR > salary sheet, salary advances and staff purchases (api/StaffSalary). */
 @Injectable({ providedIn: 'root' })
 export class IStaffSalaryService {
   private apiUrl = `${environment.serverHostAddress}/api/StaffSalary`;
+  private selfUrl = `${environment.serverHostAddress}/api/StaffSelf`;
 
   constructor(private http: HttpClient) { }
 
@@ -46,5 +47,31 @@ export class IStaffSalaryService {
 
   deleteStaffPurchase(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(this.apiUrl + '/deleteStaffPurchase', id);
+  }
+
+  // ── release / payslip / shop check-in area (api/StaffSelf) ──
+  releaseSalary(r: SalaryReleaseInput): Observable<DbResult> {
+    return this.http.post<DbResult>(this.selfUrl + '/releaseSalary', r);
+  }
+
+  unreleaseSalary(id: number): Observable<DbResult> {
+    return this.http.post<DbResult>(this.selfUrl + '/unreleaseSalary', id);
+  }
+
+  /** { slip, advances, purchases } — own slip, or any for a supervisor. */
+  getSalarySlip(id: number): Observable<any> {
+    return this.http.post<any>(this.selfUrl + '/getSalarySlip', id);
+  }
+
+  getShopLocations(): Observable<ShopLocation[]> {
+    return this.http.post<ShopLocation[]>(this.selfUrl + '/getShopLocations', {});
+  }
+
+  updateShopLocation(s: ShopLocation): Observable<DbResult> {
+    return this.http.post<DbResult>(this.selfUrl + '/updateShopLocation', s);
+  }
+
+  whatIsMyIp(): Observable<{ ip: string }> {
+    return this.http.post<{ ip: string }>(this.selfUrl + '/whatIsMyIp', {});
   }
 }

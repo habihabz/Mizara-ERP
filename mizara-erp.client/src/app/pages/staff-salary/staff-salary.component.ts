@@ -11,7 +11,7 @@ import { Employee } from '../../models/employee.model';
 import { Shop } from '../../models/shop.model';
 import { BankAccount } from '../../models/bank-account.model';
 import { DbResult } from '../../models/dbresult.model';
-import { SalaryAdvance, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
+import { SalaryAdvance, SalaryReleaseInput, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
 import { IuserService } from '../../services/iuser.service';
 import { IEmployeeService } from '../../services/iemployee.service';
 import { IShopService } from '../../services/ishop.service';
@@ -81,6 +81,14 @@ export class StaffSalaryComponent implements OnInit {
   billLoading = false;
   billError = '';
 
+  // release / payslip
+  release: SalaryReleaseInput = this.blankRelease();
+  releasing = false;
+  slip: any = null;
+  slipAdvances: any[] = [];
+  slipPurchases: any[] = [];
+  slipLoading = false;
+
   domLayout: DomLayoutType = 'autoHeight';
   defaultColDef = { sortable: true, filter: true, resizable: true };
   components = { actionRenderer: ActionRendererComponent };
@@ -128,7 +136,7 @@ export class StaffSalaryComponent implements OnInit {
     try {
       if (this.tab === 'sheet') {
         this.sheet = await firstValueFrom(this.api.getSalarySheet(this.filter));
-        const s = (k: keyof SalarySheetRow) => this.sheet.reduce((a, r) => a + (+r[k] || 0), 0);
+        const s = (k: keyof SalarySheetRow) => this.sheet.reduce((a, r) => a + (+(r[k] ?? 0) || 0), 0);
         this.sheetTotals = this.sheet.length ? [{ ss_employee_name: 'Total', ss_days: s('ss_days'), ss_hours: s('ss_hours'), ss_gross: s('ss_gross'),
           ss_advances: s('ss_advances'), ss_purchases: s('ss_purchases'), ss_net: s('ss_net') }] : [];
       } else if (this.tab === 'advances') {
@@ -174,6 +182,8 @@ export class StaffSalaryComponent implements OnInit {
     { headerName: 'Advances', field: 'ss_advances', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
     { headerName: 'Purchases', field: 'ss_purchases', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
     { headerName: 'Net to pay', field: 'ss_net', width: 125, cellStyle: p => ({ textAlign: 'right', fontWeight: 'bold', color: p.node.rowPinned ? '#fff' : (+p.value < 0 ? '#c82333' : '#1e7e34') }), valueFormatter: p => this.money(p.value) },
+    { headerName: 'Status', field: 'ss_release_id', width: 130, filter: false, valueGetter: p => p.node?.rowPinned ? '' : (p.data.ss_release_id ? 'Paid ' + this.date(p.data.ss_paid_date) : 'Not released'),
+      cellStyle: p => p.node.rowPinned ? null : ({ color: p.data.ss_release_id ? '#1e7e34' : '#856404', fontWeight: p.data.ss_release_id ? 'bold' : 'normal' }) },
     { headerName: 'Note', width: 170, sortable: false, filter: false, valueGetter: p => p.node?.rowPinned ? '' :
         p.data.ss_open_days ? `${p.data.ss_open_days} day(s) without end time` : (+p.data.ss_net < 0 ? 'Staff owes the shop' : '') },
   ];
@@ -210,6 +220,7 @@ export class StaffSalaryComponent implements OnInit {
 
   async openDetail(r: SalarySheetRow) {
     this.detail = r;
+    this.release = this.blankRelease(r);
     this.detailAdvances = [];
     this.detailPurchases = [];
     $('#ssDetailModal').modal('show');
@@ -319,6 +330,76 @@ export class StaffSalaryComponent implements OnInit {
     this.bill = r.sets?.[0]?.[0] || null;
     this.billLines = r.sets?.[1] || [];
     if (!this.bill) this.billError = `Bill ${no} was not found in the till`;
+  }
+
+  // ───────────── release / payslip ─────────────
+  private blankRelease(r?: SalarySheetRow): SalaryReleaseInput {
+    return { employee: r?.ss_employee || 0, month: r?.ss_month || '', paid_mode: 'Cash', account: null,
+      paid_date: format(new Date(), 'yyyy-MM-dd'), remarks: '' };
+  }
+
+  get detailReleased(): boolean { return !!this.detail?.ss_release_id; }
+
+  async releaseSalary() {
+    const d = this.detail, r = this.release;
+    if (!d) return;
+    if (r.paid_mode === 'Bank' && !r.account) return this.snack.showError('Please select the bank account');
+    const ok = await Swal.fire({ title: 'Release this salary?', icon: 'question', showCancelButton: true, confirmButtonText: 'Release',
+      text: `${d.ss_employee_name} — ${this.monthName(d.ss_month)}: net ${this.money(d.ss_net)}. The month is then locked and the staff member can see the payslip.` });
+    if (!ok.isConfirmed) return;
+    this.releasing = true;
+    this.api.releaseSalary(r).subscribe(async res => {
+      this.releasing = false;
+      if (res.id > 0) {
+        this.snack.showSuccess(res.message);
+        await this.load();
+        this.detail = this.sheet.find(x => x.ss_employee === d.ss_employee) || d;
+      } else this.snack.showError(res.message);
+    }, e => { this.releasing = false; this.saveError('releaseSalary', e); });
+  }
+
+  async unreleaseSalary() {
+    const d = this.detail;
+    if (!d?.ss_release_id) return;
+    const ok = await Swal.fire({ title: 'Undo the release?', icon: 'warning', showCancelButton: true, confirmButtonText: 'Undo release', confirmButtonColor: '#d33',
+      text: `${d.ss_employee_name} — ${this.monthName(d.ss_month)}. The payslip is removed and the month can be edited again.` });
+    if (!ok.isConfirmed) return;
+    this.api.unreleaseSalary(d.ss_release_id).subscribe(async res => {
+      if (res.id > 0) {
+        this.snack.showSuccess(res.message);
+        await this.load();
+        this.detail = this.sheet.find(x => x.ss_employee === d.ss_employee) || d;
+        this.release = this.blankRelease(this.detail);
+      } else this.snack.showError(res.message);
+    }, e => this.saveError('unreleaseSalary', e));
+  }
+
+  async openSlip(id: number | null | undefined) {
+    if (!id) return;
+    this.slip = null; this.slipAdvances = []; this.slipPurchases = []; this.slipLoading = true;
+    $('#ssSlipModal').modal('show');
+    try {
+      const r = await firstValueFrom(this.api.getSalarySlip(id));
+      this.slip = r?.slip || null; this.slipAdvances = r?.advances || []; this.slipPurchases = r?.purchases || [];
+      if (!this.slip) this.snack.showError('Payslip not found');
+    } catch (e: any) { this.log('getSalarySlip', e); this.snack.showError(e?.error?.message || 'Could not load the payslip'); }
+    finally { this.slipLoading = false; }
+  }
+
+  /** Prints only the payslip (new window with its HTML). */
+  printSlip() {
+    const el = document.getElementById('ssSlipBody');
+    if (!el) return;
+    const w = window.open('', '_blank', 'width=800,height=900');
+    if (!w) return this.snack.showError('Allow pop-ups to print the payslip');
+    w.document.write(`<html><head><title>Payslip</title><style>body{font-family:Arial,sans-serif;font-size:13px;padding:24px;color:#222}
+      table{width:100%;border-collapse:collapse;margin-bottom:12px}td,th{padding:5px 6px;border-bottom:1px solid #ddd;text-align:left}
+      .text-right{text-align:right}.ss-net td{font-weight:bold;font-size:15px;border-top:2px solid #333}.text-muted{color:#777}
+      h4{margin:0 0 4px}.slip-head{display:flex;justify-content:space-between;margin-bottom:14px}</style></head>
+      <body>${el.innerHTML}</body></html>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 300);
   }
 
   // ───────────── helpers ─────────────

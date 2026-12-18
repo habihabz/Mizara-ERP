@@ -15,8 +15,11 @@ class MobileScreen {
 
   /// Screen keys known to this app version, in default order (used until the server answers, or when it is an older
   /// server without allocation).
+  /// Screens that work on every staff member's data: shown only to admins / the StaffSupervisor option.
+  static const List<String> supervisorKeys = ['attendance', 'staff_salary'];
+
   static const List<String> allKeys = [
-    'cash_bank', 'reorder', 'attendance', 'staff_salary', 'shop_sales', 'items', 'new_purchase', 'purchases',
+    'my_attendance', 'cash_bank', 'reorder', 'attendance', 'staff_salary', 'shop_sales', 'items', 'new_purchase', 'purchases',
     'add_expense', 'expenses', 'online_orders', 'ai_assistant', 'all_menus',
   ];
 }

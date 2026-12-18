@@ -51,8 +51,13 @@ class AuthProvider extends ChangeNotifier {
 
   /// Screens the user may open, in order (all screens until the allocation is known).
   List<MobileScreen> get screens =>
-      _screens ?? MobileScreen.allKeys.map((k) => MobileScreen(k, k)).toList();
-  bool can(String key) => _screens == null || _screens!.any((s) => s.key == key);
+      (_screens ?? MobileScreen.allKeys.map((k) => MobileScreen(k, k)).toList()).where((s) => _supervisorOk(s.key)).toList();
+  bool can(String key) => _supervisorOk(key) && (_screens == null || _screens!.any((s) => s.key == key));
+
+  /// Admin or StaffSupervisor option: may see / enter every staff member's attendance and salary (null = not known yet).
+  bool? _supervisor;
+  bool get isStaffSupervisor => _supervisor ?? false;
+  bool _supervisorOk(String key) => _supervisor != false || !MobileScreen.supervisorKeys.contains(key);
   bool canAny(List<String> keys) => keys.any(can);
   String get serverUrl => _serverUrl;
   bool get isProduction => _serverUrl == ApiConstants.defaultProductionUrl;
@@ -201,6 +206,7 @@ class AuthProvider extends ChangeNotifier {
   /// Screens of the user's role (getMyMobileMenus). An older server without the endpoint keeps every screen.
   Future<void> loadMobileMenus() async {
     if (_currentUser == null) return;
+    loadSupervisor();
     try {
       final res = await ApiService.post(ApiConstants.myMobileMenusEndpoint, body: {});
       if (res.statusCode == 200) {
@@ -216,12 +222,27 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Asks the server whether the user is a staff supervisor. An older server without the endpoint keeps every screen.
+  Future<void> loadSupervisor() async {
+    try {
+      final res = await ApiService.post(ApiConstants.amISupervisorEndpoint, body: {});
+      if (res.statusCode == 200) {
+        final d = jsonDecode(res.body);
+        _supervisor = d is Map && d['supervisor'] == true;
+        notifyListeners();
+      }
+    } catch (_) {
+      // offline: keep what we have
+    }
+  }
+
   Future<void> logout() async {
     await SessionService.revoke(); // end the remembered session on the server too
     _remembered = false;
     _token = null;
     _currentUser = null;
     _screens = null;
+    _supervisor = null;
     _menus = [];
     await StorageService.clearAuth();
     notifyListeners();

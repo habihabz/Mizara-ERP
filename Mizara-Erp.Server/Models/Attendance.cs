@@ -21,6 +21,12 @@ namespace Mizara_Erp.Server.Models
         public int a_cre_by { get; set; }
         public string? a_cre_by_name { get; set; }
         public DateTime? a_cre_date { get; set; }
+        /// <summary>Y = the staff member started the day from the app.</summary>
+        public string? a_self_yn { get; set; }
+        /// <summary>Supervisor / GPS / Wi-Fi</summary>
+        public string? a_start_method { get; set; }
+        public int? a_start_distance_m { get; set; }
+        public string? a_end_method { get; set; }
     }
 
     public class AttendanceFilter

@@ -115,6 +115,9 @@ BEGIN
     BEGIN SELECT 0 AS id, 'Paid by must be Cash or Bank' AS message; RETURN; END
     IF @sa_payment_mode = 'Bank' AND NOT EXISTS (SELECT 1 FROM dbo.BankAccounts WHERE ba_id = @sa_account)
     BEGIN SELECT 0 AS id, 'Please select the bank account' AS message; RETURN; END
+    IF dbo.fn_salaryReleased(@sa_employee, @sa_month) = 'Y'
+       OR EXISTS (SELECT 1 FROM dbo.SalaryAdvances WHERE sa_id = @sa_id AND dbo.fn_salaryReleased(sa_employee, sa_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
 
     IF ISNULL(@sa_id, 0) = 0
     BEGIN
@@ -140,6 +143,8 @@ CREATE OR ALTER PROCEDURE dbo.deleteSalaryAdvance @id INT
 AS
 BEGIN
     SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.SalaryAdvances WHERE sa_id = @id AND dbo.fn_salaryReleased(sa_employee, sa_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
     DELETE FROM dbo.SalaryAdvances WHERE sa_id = @id;
     IF @@ROWCOUNT = 0 SELECT 0 AS id, 'Advance not found' AS message;
     ELSE SELECT @id AS id, 'Advance deleted' AS message;
@@ -191,6 +196,9 @@ BEGIN
     BEGIN SELECT 0 AS id, 'Please enter the date' AS message; RETURN; END
     IF ISNULL(@stp_amount, 0) <= 0
     BEGIN SELECT 0 AS id, 'Amount must be more than zero' AS message; RETURN; END
+    IF dbo.fn_salaryReleased(@stp_employee, @stp_month) = 'Y'
+       OR EXISTS (SELECT 1 FROM dbo.StaffPurchases WHERE stp_id = @stp_id AND dbo.fn_salaryReleased(stp_employee, stp_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
     IF @stp_bill_no IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.StaffPurchases WHERE stp_bill_no = @stp_bill_no AND stp_id <> ISNULL(@stp_id, 0))
     BEGIN
         SELECT 0 AS id, 'Bill ' + @stp_bill_no + ' is already entered for '
@@ -222,17 +230,124 @@ CREATE OR ALTER PROCEDURE dbo.deleteStaffPurchase @id INT
 AS
 BEGIN
     SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.StaffPurchases WHERE stp_id = @id AND dbo.fn_salaryReleased(stp_employee, stp_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
     DELETE FROM dbo.StaffPurchases WHERE stp_id = @id;
     IF @@ROWCOUNT = 0 SELECT 0 AS id, 'Staff purchase not found' AS message;
     ELSE SELECT @id AS id, 'Staff purchase deleted' AS message;
 END
 GO
 
--- ─── Monthly salary sheet ────────────────────────────────────
--- One row per staff member for @month ('yyyy-MM', blank = current Gulf month): active staff who had joined by
--- month end, plus anyone with attendance / advances / purchases in the month.
+-- ─── Supervisor permission: Option "StaffSupervisor" under HR (Menu Allocation > Option) ───
+-- Admins and roles with this option enter everyone's attendance, advances, staff purchases and release salaries.
+-- Other users see only their own attendance and pay in the mobile app (create_staff_self_service.sql).
+DECLARE @hrMenu INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'HR' AND m_parrent = 0 AND m_type = 'Menu');
+IF @hrMenu IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_type = 'Option' AND m_link = 'StaffSupervisor')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Staff Supervisor', 'StaffSupervisor', 'fa-user-secret', @hrMenu, 'Option', 1, dbo.GetGulfTime());
+DECLARE @opt INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_type = 'Option' AND m_link = 'StaffSupervisor');
+IF @opt IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu WHERE rm_role = 1 AND rm_menu = @opt)
+    INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date) VALUES (1, @opt, 1, dbo.GetGulfTime());
+GO
+
+-- 'Y' when @username is an active admin or has the StaffSupervisor option.
+CREATE OR ALTER FUNCTION dbo.fn_isStaffSupervisor (@username NVARCHAR(100))
+RETURNS CHAR(1)
+AS
+BEGIN
+    DECLARE @id INT, @admin CHAR(1);
+    SELECT @id = u_id, @admin = ISNULL(u_is_admin, 'N') FROM dbo.Users
+    WHERE u_username = @username AND ISNULL(u_active_yn, 'Y') = 'Y';
+    IF @id IS NULL RETURN 'N';
+    IF @admin = 'Y' RETURN 'Y';
+    RETURN dbo.fn_hasOption(@id, 'StaffSupervisor');
+END
+GO
+
+-- ─── Released salaries (payslips): a frozen copy of the salary sheet row ───
+IF OBJECT_ID('dbo.SalaryReleases', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SalaryReleases (
+        sr_id            INT IDENTITY(1,1) PRIMARY KEY,
+        sr_employee      INT NOT NULL CONSTRAINT FK_SalaryReleases_Employee REFERENCES dbo.Employees(e_id),
+        sr_month         DATE NOT NULL,
+        sr_pay_type      VARCHAR(10) NOT NULL,
+        sr_rate          DECIMAL(18,2) NOT NULL,
+        sr_days          INT NOT NULL,
+        sr_hours         DECIMAL(10,2) NOT NULL,
+        sr_gross         DECIMAL(18,2) NOT NULL,
+        sr_advances      DECIMAL(18,2) NOT NULL,
+        sr_purchases     DECIMAL(18,2) NOT NULL,
+        sr_net           DECIMAL(18,2) NOT NULL,
+        sr_paid_mode     VARCHAR(10) NOT NULL CONSTRAINT DF_SalaryReleases_Mode DEFAULT ('Cash')
+                         CONSTRAINT CK_SalaryReleases_Mode CHECK (sr_paid_mode IN ('Cash', 'Bank')),
+        sr_account       INT NULL CONSTRAINT FK_SalaryReleases_Account REFERENCES dbo.BankAccounts(ba_id),
+        sr_paid_date     DATE NOT NULL,
+        sr_remarks       NVARCHAR(500) NULL,
+        sr_released_by   INT NOT NULL,
+        sr_released_date DATETIME NOT NULL CONSTRAINT DF_SalaryReleases_Date DEFAULT (dbo.GetGulfTime()),
+        CONSTRAINT UQ_SalaryReleases UNIQUE (sr_employee, sr_month)
+    );
+END
+GO
+
+-- 'Y' when the salary of @employee for the month of @date is released (its attendance / advances / purchases are locked).
+CREATE OR ALTER FUNCTION dbo.fn_salaryReleased (@employee INT, @date DATE)
+RETURNS CHAR(1)
+AS
+BEGIN
+    IF @date IS NULL RETURN 'N';
+    RETURN CASE WHEN EXISTS (SELECT 1 FROM dbo.SalaryReleases
+                             WHERE sr_employee = @employee AND sr_month = DATEFROMPARTS(YEAR(@date), MONTH(@date), 1))
+                THEN 'Y' ELSE 'N' END;
+END
+GO
+
+-- ─── Salary of a month, live from attendance / advances / purchases (one row per staff member) ───
 --   gross: Fixed = monthly salary, Daily = days present x rate, Hourly = hours x rate
 --   net   = gross - advances - staff purchases (negative = staff owes the shop)
+-- Staff listed: active and joined by month end, or anyone with attendance / advances / purchases in the month.
+CREATE OR ALTER FUNCTION dbo.fn_salarySheet (@start DATE, @shop INT, @employee INT)
+RETURNS TABLE
+AS
+RETURN
+(
+    WITH att AS (
+        SELECT a_employee, COUNT(*) AS days, SUM(ISNULL(a_hours, 0)) AS hours,
+               SUM(CASE WHEN a_end_time IS NULL THEN 1 ELSE 0 END) AS open_days
+        FROM dbo.Attendance WHERE a_date BETWEEN @start AND EOMONTH(@start) GROUP BY a_employee
+    ), adv AS (
+        SELECT sa_employee, SUM(sa_amount) AS amount, COUNT(*) AS cnt
+        FROM dbo.SalaryAdvances WHERE sa_month = @start GROUP BY sa_employee
+    ), pur AS (
+        SELECT stp_employee, SUM(stp_amount) AS amount, COUNT(*) AS cnt
+        FROM dbo.StaffPurchases WHERE stp_month = @start GROUP BY stp_employee
+    )
+    SELECT e.e_id, e.e_code, e.e_name, e.e_shop, s.s_name, e.e_pay_type, CAST(ISNULL(e.e_salary, 0) AS DECIMAL(18,2)) AS rate,
+           md.md_name AS designation,
+           ISNULL(att.days, 0) AS days, CAST(ISNULL(att.hours, 0) AS DECIMAL(10,2)) AS hours, ISNULL(att.open_days, 0) AS open_days,
+           CAST(CASE e.e_pay_type
+                    WHEN 'Fixed'  THEN ISNULL(e.e_salary, 0)
+                    WHEN 'Daily'  THEN ISNULL(att.days, 0) * ISNULL(e.e_salary, 0)
+                    WHEN 'Hourly' THEN ISNULL(att.hours, 0) * ISNULL(e.e_salary, 0)
+                    ELSE 0 END AS DECIMAL(18,2)) AS gross,
+           CAST(ISNULL(adv.amount, 0) AS DECIMAL(18,2)) AS advances, ISNULL(adv.cnt, 0) AS advance_count,
+           CAST(ISNULL(pur.amount, 0) AS DECIMAL(18,2)) AS purchases, ISNULL(pur.cnt, 0) AS purchase_count
+    FROM dbo.Employees e
+    LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
+    LEFT JOIN dbo.MasterData md ON md.md_id = e.e_designation
+    LEFT JOIN att ON att.a_employee = e.e_id
+    LEFT JOIN adv ON adv.sa_employee = e.e_id
+    LEFT JOIN pur ON pur.stp_employee = e.e_id
+    WHERE (@shop = 0 OR e.e_shop = @shop)
+      AND (@employee = 0 OR e.e_id = @employee)
+      AND ((e.e_active_yn = 'Y' AND (e.e_join_date IS NULL OR e.e_join_date <= EOMONTH(@start)))
+           OR att.a_employee IS NOT NULL OR adv.sa_employee IS NOT NULL OR pur.stp_employee IS NOT NULL
+           OR EXISTS (SELECT 1 FROM dbo.SalaryReleases r WHERE r.sr_employee = e.e_id AND r.sr_month = @start))
+);
+GO
+
+-- ─── Monthly salary sheet (@month 'yyyy-MM', blank = current Gulf month). Released rows show the frozen payslip figures. ───
 CREATE OR ALTER PROCEDURE dbo.getSalarySheet
     @month    VARCHAR(7) = '',
     @shop     INT = 0,
@@ -243,48 +358,103 @@ BEGIN
     DECLARE @start DATE = CASE WHEN ISNULL(@month, '') = ''
                                THEN DATEFROMPARTS(YEAR(dbo.GetGulfTime()), MONTH(dbo.GetGulfTime()), 1)
                                ELSE CAST(@month + '-01' AS DATE) END;
-    DECLARE @end DATE = EOMONTH(@start);
-
-    ;WITH att AS (
-        SELECT a_employee, COUNT(*) AS days, SUM(ISNULL(a_hours, 0)) AS hours,
-               SUM(CASE WHEN a_end_time IS NULL THEN 1 ELSE 0 END) AS open_days
-        FROM dbo.Attendance WHERE a_date BETWEEN @start AND @end GROUP BY a_employee
-    ), adv AS (
-        SELECT sa_employee, SUM(sa_amount) AS amount, COUNT(*) AS cnt
-        FROM dbo.SalaryAdvances WHERE sa_month = @start GROUP BY sa_employee
-    ), pur AS (
-        SELECT stp_employee, SUM(stp_amount) AS amount, COUNT(*) AS cnt
-        FROM dbo.StaffPurchases WHERE stp_month = @start GROUP BY stp_employee
-    ), x AS (
-        SELECT e.e_id, e.e_code, e.e_name, e.e_shop, s.s_name, e.e_pay_type, ISNULL(e.e_salary, 0) AS rate,
-               md.md_name AS designation,
-               ISNULL(att.days, 0) AS days, CAST(ISNULL(att.hours, 0) AS DECIMAL(10,2)) AS hours, ISNULL(att.open_days, 0) AS open_days,
-               CAST(CASE e.e_pay_type
-                        WHEN 'Fixed'  THEN ISNULL(e.e_salary, 0)
-                        WHEN 'Daily'  THEN ISNULL(att.days, 0) * ISNULL(e.e_salary, 0)
-                        WHEN 'Hourly' THEN ISNULL(att.hours, 0) * ISNULL(e.e_salary, 0)
-                        ELSE 0 END AS DECIMAL(18,2)) AS gross,
-               CAST(ISNULL(adv.amount, 0) AS DECIMAL(18,2)) AS advances, ISNULL(adv.cnt, 0) AS advance_count,
-               CAST(ISNULL(pur.amount, 0) AS DECIMAL(18,2)) AS purchases, ISNULL(pur.cnt, 0) AS purchase_count
-        FROM dbo.Employees e
-        LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
-        LEFT JOIN dbo.MasterData md ON md.md_id = e.e_designation
-        LEFT JOIN att ON att.a_employee = e.e_id
-        LEFT JOIN adv ON adv.sa_employee = e.e_id
-        LEFT JOIN pur ON pur.stp_employee = e.e_id
-        WHERE (@shop = 0 OR e.e_shop = @shop)
-          AND (@employee = 0 OR e.e_id = @employee)
-          AND ((e.e_active_yn = 'Y' AND (e.e_join_date IS NULL OR e.e_join_date <= @end))
-               OR att.a_employee IS NOT NULL OR adv.sa_employee IS NOT NULL OR pur.stp_employee IS NOT NULL)
-    )
     SELECT x.e_id AS ss_employee, x.e_code AS ss_employee_code, x.e_name AS ss_employee_name, x.designation AS ss_designation,
-           x.e_shop AS ss_shop, x.s_name AS ss_shop_name, x.e_pay_type AS ss_pay_type, x.rate AS ss_rate,
-           FORMAT(@start, 'yyyy-MM') AS ss_month, x.days AS ss_days, x.hours AS ss_hours, x.open_days AS ss_open_days,
-           x.gross AS ss_gross, x.advances AS ss_advances, x.advance_count AS ss_advance_count,
-           x.purchases AS ss_purchases, x.purchase_count AS ss_purchase_count,
-           CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2)) AS ss_net
-    FROM x
+           x.e_shop AS ss_shop, x.s_name AS ss_shop_name, ISNULL(r.sr_pay_type, x.e_pay_type) AS ss_pay_type,
+           ISNULL(r.sr_rate, x.rate) AS ss_rate, FORMAT(@start, 'yyyy-MM') AS ss_month,
+           ISNULL(r.sr_days, x.days) AS ss_days, ISNULL(r.sr_hours, x.hours) AS ss_hours, x.open_days AS ss_open_days,
+           ISNULL(r.sr_gross, x.gross) AS ss_gross, ISNULL(r.sr_advances, x.advances) AS ss_advances, x.advance_count AS ss_advance_count,
+           ISNULL(r.sr_purchases, x.purchases) AS ss_purchases, x.purchase_count AS ss_purchase_count,
+           ISNULL(r.sr_net, CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2))) AS ss_net,
+           r.sr_id AS ss_release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS ss_paid_date, r.sr_paid_mode AS ss_paid_mode
+    FROM dbo.fn_salarySheet(@start, @shop, @employee) x
+    LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = @start
     ORDER BY x.e_name;
+END
+GO
+
+-- ─── Release a month's salary: freezes the figures as a payslip and locks the month for that staff member ───
+CREATE OR ALTER PROCEDURE dbo.releaseSalary
+    @employee   INT,
+    @month      VARCHAR(7),
+    @paid_mode  VARCHAR(10) = 'Cash',
+    @account    INT = NULL,
+    @paid_date  DATE = NULL,
+    @remarks    NVARCHAR(500) = '',
+    @user       INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @start DATE = TRY_CAST(ISNULL(@month, '') + '-01' AS DATE);
+    SET @paid_mode = ISNULL(NULLIF(@paid_mode, ''), 'Cash');
+    SET @account = CASE WHEN @paid_mode = 'Bank' THEN NULLIF(@account, 0) ELSE NULL END;
+    SET @paid_date = ISNULL(@paid_date, CAST(dbo.GetGulfTime() AS DATE));
+
+    IF @start IS NULL BEGIN SELECT 0 AS id, 'Invalid month' AS message; RETURN; END
+    IF @start > CAST(dbo.GetGulfTime() AS DATE) BEGIN SELECT 0 AS id, 'This month has not started yet' AS message; RETURN; END
+    IF @paid_mode NOT IN ('Cash', 'Bank') BEGIN SELECT 0 AS id, 'Paid by must be Cash or Bank' AS message; RETURN; END
+    IF @paid_mode = 'Bank' AND NOT EXISTS (SELECT 1 FROM dbo.BankAccounts WHERE ba_id = @account)
+    BEGIN SELECT 0 AS id, 'Please select the bank account' AS message; RETURN; END
+    IF EXISTS (SELECT 1 FROM dbo.SalaryReleases WHERE sr_employee = @employee AND sr_month = @start)
+    BEGIN SELECT 0 AS id, 'This salary is already released' AS message; RETURN; END
+    IF EXISTS (SELECT 1 FROM dbo.Attendance WHERE a_employee = @employee AND a_end_time IS NULL
+               AND a_date BETWEEN @start AND EOMONTH(@start))
+    BEGIN SELECT 0 AS id, 'Some attendance days of this month have no end time — fix them first' AS message; RETURN; END
+
+    INSERT INTO dbo.SalaryReleases (sr_employee, sr_month, sr_pay_type, sr_rate, sr_days, sr_hours, sr_gross, sr_advances,
+                                    sr_purchases, sr_net, sr_paid_mode, sr_account, sr_paid_date, sr_remarks, sr_released_by)
+    SELECT x.e_id, @start, x.e_pay_type, x.rate, x.days, x.hours, x.gross, x.advances, x.purchases,
+           CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2)), @paid_mode, @account, @paid_date, NULLIF(@remarks, ''), @user
+    FROM dbo.fn_salarySheet(@start, 0, @employee) x;
+
+    IF @@ROWCOUNT = 0 BEGIN SELECT 0 AS id, 'Staff member not found for this month' AS message; RETURN; END
+    SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Salary released' AS message;
+END
+GO
+
+-- Undo a release (unlocks the month).
+CREATE OR ALTER PROCEDURE dbo.unreleaseSalary @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DELETE FROM dbo.SalaryReleases WHERE sr_id = @id;
+    IF @@ROWCOUNT = 0 SELECT 0 AS id, 'Release not found' AS message;
+    ELSE SELECT @id AS id, 'Release undone — the month can be edited again' AS message;
+END
+GO
+
+-- ─── Payslip: 1 header, 2 advances, 3 staff purchases. Supervisors see any; others only their own (@username). ───
+CREATE OR ALTER PROCEDURE dbo.getSalarySlip
+    @id       INT,
+    @username NVARCHAR(100)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @emp INT, @month DATE;
+    SELECT @emp = r.sr_employee, @month = r.sr_month
+    FROM dbo.SalaryReleases r
+    WHERE r.sr_id = @id
+      AND (dbo.fn_isStaffSupervisor(@username) = 'Y'
+           OR EXISTS (SELECT 1 FROM dbo.Employees e JOIN dbo.Users u ON u.u_id = e.e_user
+                      WHERE e.e_id = r.sr_employee AND u.u_username = @username));
+
+    SELECT r.sr_id, CONVERT(CHAR(7), r.sr_month, 120) AS sr_month, FORMAT(r.sr_month, 'MMMM yyyy') AS sr_month_name,
+           e.e_code, e.e_name, md.md_name AS designation, s.s_name AS shop,
+           r.sr_pay_type, r.sr_rate, r.sr_days, r.sr_hours, r.sr_gross, r.sr_advances, r.sr_purchases, r.sr_net,
+           r.sr_paid_mode, ba.ba_name AS sr_account_name, CONVERT(CHAR(10), r.sr_paid_date, 120) AS sr_paid_date,
+           r.sr_remarks, u.u_name AS sr_released_by, CONVERT(CHAR(16), r.sr_released_date, 120) AS sr_released_date
+    FROM dbo.SalaryReleases r
+    JOIN dbo.Employees e ON e.e_id = r.sr_employee
+    LEFT JOIN dbo.MasterData md ON md.md_id = e.e_designation
+    LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
+    LEFT JOIN dbo.BankAccounts ba ON ba.ba_id = r.sr_account
+    LEFT JOIN dbo.Users u ON u.u_id = r.sr_released_by
+    WHERE r.sr_id = @id AND @emp IS NOT NULL;
+
+    SELECT CONVERT(CHAR(10), sa_date, 120) AS date, sa_amount AS amount, sa_payment_mode AS mode, sa_remarks AS remarks
+    FROM dbo.SalaryAdvances WHERE sa_employee = @emp AND sa_month = @month ORDER BY sa_date;
+
+    SELECT CONVERT(CHAR(10), stp_date, 120) AS date, stp_bill_no AS bill_no, stp_bill_id AS bill_id, stp_amount AS amount, stp_remarks AS remarks
+    FROM dbo.StaffPurchases WHERE stp_employee = @emp AND stp_month = @month ORDER BY stp_date;
 END
 GO
 

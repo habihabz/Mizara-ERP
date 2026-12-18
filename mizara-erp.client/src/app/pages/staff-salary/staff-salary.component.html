@@ -112,24 +112,53 @@
         <div class="alert alert-warning py-1" *ngIf="detail.ss_open_days">
           <i class="fa fa-clock-o"></i> {{ detail.ss_open_days }} attendance day(s) have no end time, so their hours are not counted.</div>
 
-        <h6 class="ss-sec">Advances <button class="btn btn-link btn-sm p-0 ml-2" (click)="newAdvance(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
+        <!-- Release / payslip -->
+        <div class="ss-release ss-released" *ngIf="detailReleased">
+          <i class="fa fa-check-circle"></i> Paid {{ date(detail.ss_paid_date) }} by {{ detail.ss_paid_mode }} — the month is locked.
+          <span class="float-right">
+            <button class="btn btn-info btn-sm" (click)="openSlip(detail.ss_release_id)"><i class="fa fa-file-text-o"></i> Payslip</button>
+            <button class="btn btn-outline-danger btn-sm" (click)="unreleaseSalary()"><i class="fa fa-undo"></i> Undo release</button>
+          </span>
+        </div>
+        <div class="ss-release" *ngIf="!detailReleased">
+          <div class="form-row align-items-end">
+            <div class="col-sm-3 form-group mb-1"><label>Paid on</label>
+              <input type="date" class="form-control form-control-sm" [(ngModel)]="release.paid_date"></div>
+            <div class="col-sm-2 form-group mb-1"><label>Paid by</label>
+              <select class="form-control form-control-sm" [(ngModel)]="release.paid_mode">
+                <option value="Cash">Cash</option><option value="Bank">Bank</option></select></div>
+            <div class="col-sm-3 form-group mb-1" *ngIf="release.paid_mode === 'Bank'"><label>Bank account</label>
+              <select class="form-control form-control-sm" [(ngModel)]="release.account">
+                <option [ngValue]="null">Select</option>
+                <option *ngFor="let b of banks" [ngValue]="b.ba_id">{{ b.ba_name }}</option></select></div>
+            <div class="col form-group mb-1"><label>Remarks</label>
+              <input type="text" class="form-control form-control-sm" maxlength="500" [(ngModel)]="release.remarks"></div>
+            <div class="col-auto form-group mb-1">
+              <button class="btn btn-success btn-sm" (click)="releaseSalary()" [disabled]="releasing || !!detail.ss_open_days"
+                [title]="detail.ss_open_days ? 'Fix the days without end time first' : 'Freeze this salary as a payslip the staff member can see'">
+                <i class="fa" [class.fa-paper-plane]="!releasing" [class.fa-spinner]="releasing" [class.fa-spin]="releasing"></i> Release salary</button></div>
+          </div>
+          <small class="text-muted">Releasing freezes these figures as the payslip, shows it to the staff member in the app and locks the month's attendance, advances and purchases.</small>
+        </div>
+
+        <h6 class="ss-sec">Advances <button class="btn btn-link btn-sm p-0 ml-2" *ngIf="!detailReleased" (click)="newAdvance(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
         <table class="table table-sm table-hover" *ngIf="detailAdvances.length; else noAdv">
           <thead><tr><th>Date</th><th>Paid by</th><th>Remarks</th><th class="text-right">Amount</th><th></th></tr></thead>
           <tbody><tr *ngFor="let a of detailAdvances">
             <td>{{ date(a.sa_date) }}</td><td>{{ a.sa_payment_mode }}{{ a.sa_account_name ? ' · ' + a.sa_account_name : '' }}</td>
             <td>{{ a.sa_remarks }}</td><td class="text-right">{{ fmt(a.sa_amount) }}</td>
-            <td class="text-right"><a href="javascript:void(0)" (click)="editAdvance(a)"><i class="fa fa-edit"></i></a></td></tr></tbody>
+            <td class="text-right"><a *ngIf="!detailReleased" href="javascript:void(0)" (click)="editAdvance(a)"><i class="fa fa-edit"></i></a></td></tr></tbody>
         </table>
         <ng-template #noAdv><p class="text-muted">None</p></ng-template>
 
-        <h6 class="ss-sec">Staff purchases <button class="btn btn-link btn-sm p-0 ml-2" (click)="newPurchase(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
+        <h6 class="ss-sec">Staff purchases <button class="btn btn-link btn-sm p-0 ml-2" *ngIf="!detailReleased" (click)="newPurchase(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
         <table class="table table-sm table-hover" *ngIf="detailPurchases.length; else noPur">
           <thead><tr><th>Date</th><th>Bill</th><th>Remarks</th><th class="text-right">Amount</th><th></th></tr></thead>
           <tbody><tr *ngFor="let p of detailPurchases">
             <td>{{ date(p.stp_date) }}</td>
             <td><a *ngIf="p.stp_bill_no" href="javascript:void(0)" (click)="openBill(p.stp_bill_id, p.stp_bill_no)"><i class="fa fa-file-text-o"></i> {{ p.stp_bill_no }}</a></td>
             <td>{{ p.stp_remarks }}</td><td class="text-right">{{ fmt(p.stp_amount) }}</td>
-            <td class="text-right"><a href="javascript:void(0)" (click)="editPurchase(p)"><i class="fa fa-edit"></i></a></td></tr></tbody>
+            <td class="text-right"><a *ngIf="!detailReleased" href="javascript:void(0)" (click)="editPurchase(p)"><i class="fa fa-edit"></i></a></td></tr></tbody>
         </table>
         <ng-template #noPur><p class="text-muted">None</p></ng-template>
       </div>
@@ -251,6 +280,47 @@
             </tfoot>
           </table>
         </ng-container>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Payslip -->
+<div class="modal fade" id="ssSlipModal" role="dialog" aria-hidden="true" style="z-index: 1080;">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="fa fa-file-text-o"></i> Payslip</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button></div>
+      <div class="modal-body">
+        <div *ngIf="slipLoading"><i class="fa fa-spinner fa-spin"></i> Loading…</div>
+        <div id="ssSlipBody" *ngIf="slip">
+          <div class="slip-head">
+            <div><h4>Mizara Fancy</h4><div class="text-muted">Payslip · {{ slip.sr_month_name }}</div></div>
+            <div class="text-right"><b>{{ slip.e_name }}</b><div class="text-muted">{{ slip.e_code }}{{ slip.designation ? ' · ' + slip.designation : '' }}{{ slip.shop ? ' · ' + slip.shop : '' }}</div></div>
+          </div>
+          <table class="table table-sm ss-calc">
+            <tr><td>{{ slip.sr_pay_type }} pay ({{ fmt(slip.sr_rate) }} {{ payLabel(slip.sr_pay_type) }})</td>
+              <td class="text-muted">{{ slip.sr_days }} day(s){{ slip.sr_pay_type === 'Hourly' ? ' · ' + slip.sr_hours + ' h' : '' }}</td>
+              <td class="text-right">{{ fmt(slip.sr_gross) }}</td></tr>
+            <tr><td>Salary advances</td><td></td><td class="text-right">−{{ fmt(slip.sr_advances) }}</td></tr>
+            <tr><td>Staff purchases</td><td></td><td class="text-right">−{{ fmt(slip.sr_purchases) }}</td></tr>
+            <tr class="ss-net"><td colspan="2">Net paid</td><td class="text-right">{{ fmt(slip.sr_net) }}</td></tr>
+          </table>
+          <p class="text-muted">Paid {{ slip.sr_paid_date }} by {{ slip.sr_paid_mode }}{{ slip.sr_account_name ? ' (' + slip.sr_account_name + ')' : '' }}
+            · released by {{ slip.sr_released_by }} on {{ slip.sr_released_date }}{{ slip.sr_remarks ? ' · ' + slip.sr_remarks : '' }}</p>
+          <ng-container *ngIf="slipAdvances.length">
+            <h6 class="ss-sec">Advances</h6>
+            <table class="table table-sm"><tr *ngFor="let a of slipAdvances"><td>{{ a.date }}</td><td>{{ a.mode }}</td><td>{{ a.remarks }}</td><td class="text-right">{{ fmt(a.amount) }}</td></tr></table>
+          </ng-container>
+          <ng-container *ngIf="slipPurchases.length">
+            <h6 class="ss-sec">Staff purchases</h6>
+            <table class="table table-sm"><tr *ngFor="let p of slipPurchases"><td>{{ p.date }}</td><td>{{ p.bill_no ? 'Bill ' + p.bill_no : '' }}</td><td>{{ p.remarks }}</td><td class="text-right">{{ fmt(p.amount) }}</td></tr></table>
+          </ng-container>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-dismiss="modal">Close</button>
+        <button class="btn btn-primary" (click)="printSlip()" [disabled]="!slip"><i class="fa fa-print"></i> Print</button>
       </div>
     </div>
   </div>

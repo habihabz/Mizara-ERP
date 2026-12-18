@@ -48,8 +48,9 @@ MERGE dbo.MobileMenus AS t
 USING (VALUES
     ('cash_bank',     'Cash & Bank',     'Cash box and bank balances from the till',        'fa-university',      10),
     ('reorder',       'Reorder',         'Out-of-stock items by cheapest supplier',         'fa-truck',           20),
-    ('attendance',    'Attendance',      'Staff start / end times',                         'fa-clock-o',         30),
-    ('staff_salary',  'Staff Salary',    'Salary sheet, advances, staff purchases',         'fa-calculator',      40),
+    ('my_attendance', 'My Attendance & Pay', 'Start / end my day, my pay, advances, payslips', 'fa-id-card-o',     5),
+    ('attendance',    'Attendance',      'Staff start / end times (supervisors)',          'fa-clock-o',         30),
+    ('staff_salary',  'Staff Salary',    'Salary sheet, advances, purchases, release (supervisors)',         'fa-calculator',      40),
     ('shop_sales',    'Shop Sales',      'Till sales reports',                              'fa-line-chart',      50),
     ('items',         'Items & Stock',   'Item search, barcode scan, stock, suppliers',     'fa-cubes',           60),
     ('new_purchase',  'New Purchase',    'Enter purchase money and bills',                  'fa-cart-plus',       70),
@@ -70,6 +71,12 @@ GO
 IF NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu)
     INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
     SELECT r.r_id, m.mm_id, m.mm_sort, 'Y' FROM dbo.Roles r CROSS JOIN dbo.MobileMenus m;
+GO
+
+-- My Attendance & Pay (added later): every staff member needs it, so give it to every role once.
+IF NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu rm JOIN dbo.MobileMenus m ON m.mm_id = rm.mrm_menu WHERE m.mm_key = 'my_attendance')
+    INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
+    SELECT r.r_id, m.mm_id, m.mm_sort, 'Y' FROM dbo.Roles r CROSS JOIN dbo.MobileMenus m WHERE m.mm_key = 'my_attendance';
 GO
 
 -- ─── All screens with what @role has (allocation page) ───────

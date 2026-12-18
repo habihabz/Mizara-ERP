@@ -25,6 +25,18 @@ BEGIN
 END
 GO
 
+-- ─── Self check-in columns (staff starting their own day from the app; see create_staff_self_service.sql) ───
+IF COL_LENGTH('dbo.Attendance', 'a_self_yn') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_self_yn CHAR(1) NOT NULL CONSTRAINT DF_Attendance_SelfYn DEFAULT ('N');
+IF COL_LENGTH('dbo.Attendance', 'a_start_method') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_start_method VARCHAR(12) NULL;   -- Supervisor / GPS / Wi-Fi
+IF COL_LENGTH('dbo.Attendance', 'a_start_lat') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_start_lat DECIMAL(9,6) NULL, a_start_lng DECIMAL(9,6) NULL,
+                                   a_start_distance_m INT NULL, a_start_ip VARCHAR(45) NULL;
+IF COL_LENGTH('dbo.Attendance', 'a_end_method') IS NULL
+    ALTER TABLE dbo.Attendance ADD a_end_method VARCHAR(12) NULL, a_end_lat DECIMAL(9,6) NULL, a_end_lng DECIMAL(9,6) NULL;
+GO
+
 -- ─── getAttendances — list with employee name, code, shop ───
 IF OBJECT_ID('dbo.getAttendances', 'P') IS NOT NULL DROP PROCEDURE dbo.getAttendances;
 GO
@@ -45,7 +57,8 @@ BEGIN
            s.s_name     AS a_shop_name,
            e.e_pay_type AS a_pay_type,
            e.e_salary   AS a_salary,
-           u.u_name     AS a_cre_by_name
+           u.u_name     AS a_cre_by_name,
+           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method
     FROM dbo.Attendance a
     INNER JOIN dbo.Employees e ON e.e_id = a.a_employee
     LEFT  JOIN dbo.Shops     s ON s.s_id = e.e_shop
@@ -75,7 +88,8 @@ BEGIN
            s.s_name     AS a_shop_name,
            e.e_pay_type AS a_pay_type,
            e.e_salary   AS a_salary,
-           u.u_name     AS a_cre_by_name
+           u.u_name     AS a_cre_by_name,
+           a.a_self_yn, ISNULL(a.a_start_method, 'Supervisor') AS a_start_method, a.a_start_distance_m, a.a_end_method
     FROM dbo.Attendance a
     INNER JOIN dbo.Employees e ON e.e_id = a.a_employee
     LEFT  JOIN dbo.Shops     s ON s.s_id = e.e_shop
@@ -120,6 +134,22 @@ BEGIN
         RETURN;
     END
 
+    -- Month locked once the salary is released (SalaryReleases, create_staff_salary.sql)
+    -- (dynamic SQL so this script also runs before SalaryReleases exists on a new database)
+    DECLARE @locked BIT = 0;
+    IF OBJECT_ID('dbo.SalaryReleases', 'U') IS NOT NULL
+        EXEC sp_executesql N'SELECT @locked = 1 WHERE EXISTS (
+            SELECT 1 FROM dbo.SalaryReleases r
+            WHERE (r.sr_employee = @emp AND r.sr_month = DATEFROMPARTS(YEAR(@date), MONTH(@date), 1))
+               OR EXISTS (SELECT 1 FROM dbo.Attendance a WHERE a.a_id = @id AND a.a_employee = r.sr_employee
+                          AND r.sr_month = DATEFROMPARTS(YEAR(a.a_date), MONTH(a.a_date), 1)))',
+            N'@emp INT, @date DATE, @id INT, @locked BIT OUTPUT', @a_employee, @a_date, @a_id, @locked OUTPUT;
+    IF @locked = 1
+    BEGIN
+        SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message;
+        RETURN;
+    END
+
     -- Duplicate check: same employee + same date (excluding current record on update)
     IF EXISTS (
         SELECT 1 FROM dbo.Attendance
@@ -132,8 +162,8 @@ BEGIN
 
     IF @a_id = 0
     BEGIN
-        INSERT INTO dbo.Attendance (a_employee, a_date, a_start_time, a_end_time, a_remarks, a_cre_by)
-        VALUES (@a_employee, @a_date, @a_start_time, @a_end_time, @a_remarks, @a_cre_by);
+        INSERT INTO dbo.Attendance (a_employee, a_date, a_start_time, a_end_time, a_remarks, a_cre_by, a_start_method)
+        VALUES (@a_employee, @a_date, @a_start_time, @a_end_time, @a_remarks, @a_cre_by, 'Supervisor');
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Success' AS message;
     END
     ELSE
@@ -143,7 +173,8 @@ BEGIN
             a_date       = @a_date,
             a_start_time = @a_start_time,
             a_end_time   = @a_end_time,
-            a_remarks    = @a_remarks
+            a_remarks    = @a_remarks,
+            a_start_method = CASE WHEN a_start_time = @a_start_time THEN a_start_method ELSE 'Supervisor' END
         WHERE a_id = @a_id;
         SELECT @a_id AS id, 'Success' AS message;
     END
@@ -158,6 +189,17 @@ CREATE PROCEDURE dbo.deleteAttendance
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @locked BIT = 0;
+    IF OBJECT_ID('dbo.SalaryReleases', 'U') IS NOT NULL
+        EXEC sp_executesql N'SELECT @locked = 1 WHERE EXISTS (
+            SELECT 1 FROM dbo.Attendance a JOIN dbo.SalaryReleases r ON r.sr_employee = a.a_employee
+                AND r.sr_month = DATEFROMPARTS(YEAR(a.a_date), MONTH(a.a_date), 1)
+            WHERE a.a_id = @id)', N'@id INT, @locked BIT OUTPUT', @id, @locked OUTPUT;
+    IF @locked = 1
+    BEGIN
+        SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message;
+        RETURN;
+    END
     DELETE FROM dbo.Attendance WHERE a_id = @id;
     SELECT @id AS id, 'Success' AS message;
 END

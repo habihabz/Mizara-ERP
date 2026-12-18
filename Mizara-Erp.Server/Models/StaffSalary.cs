@@ -63,6 +63,10 @@ namespace Mizara_Erp.Server.Models
         public decimal ss_purchases { get; set; }
         public int ss_purchase_count { get; set; }
         public decimal ss_net { get; set; }
+        /// <summary>SalaryReleases.sr_id when the month is released (figures are then the frozen payslip).</summary>
+        public int? ss_release_id { get; set; }
+        public string? ss_paid_date { get; set; }
+        public string? ss_paid_mode { get; set; }
     }
 
     public class StaffSalaryFilter

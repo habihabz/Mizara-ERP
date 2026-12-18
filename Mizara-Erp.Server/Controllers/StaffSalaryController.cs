@@ -11,6 +11,7 @@ namespace Mizara_Erp.Server.Controllers
     [ApiController]
     [Authorize]
     [MobileMenu("staff_salary")]
+    [StaffSupervisor]
     public class StaffSalaryController : ControllerBase
     {
         private readonly IStaffSalary iss;

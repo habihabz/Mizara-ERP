@@ -48,6 +48,10 @@ export interface SalarySheetRow {
   ss_purchases: number;
   ss_purchase_count: number;
   ss_net: number;
+  /** Set when the month is released (payslip); the figures are then frozen. */
+  ss_release_id?: number | null;
+  ss_paid_date?: string | null;
+  ss_paid_mode?: string | null;
 }
 
 export class StaffSalaryFilter {
@@ -55,4 +59,26 @@ export class StaffSalaryFilter {
   shop: number = 0;
   /** yyyy-MM ('' = all months for lists, current month for the salary sheet) */
   month: string = '';
+}
+
+/** Release (pay) a month's salary — freezes it as a payslip and locks the month. */
+export interface SalaryReleaseInput {
+  employee: number;
+  month: string;            // yyyy-MM
+  paid_mode: 'Cash' | 'Bank';
+  account: number | null;
+  paid_date: string;        // yyyy-MM-dd
+  remarks: string;
+}
+
+/** Shop geofence for staff self check-in (GPS pin + allowed metres, or the shop internet public IPs). */
+export interface ShopLocation {
+  s_id: number;
+  s_name: string;
+  s_active_yn: string;
+  s_latitude: number | null;
+  s_longitude: number | null;
+  s_geofence_m: number;
+  s_wifi_ips: string | null;
+  s_staff_count: number;
 }

@@ -4,6 +4,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../providers/staff_provider.dart';
 import 'bill_screen.dart';
+import 'payslip_screen.dart';
+import '../../providers/purchase_provider.dart';
 import 'staff_forms.dart';
 
 /// One staff member's salary for a month: how the gross is worked out, every advance and staff purchase
@@ -84,26 +86,27 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
                   style: const TextStyle(color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
               _calc(r),
+              if (!_loading) _releaseCard(r),
               if (_loading) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
               if (_error != null)
                 Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: const TextStyle(color: AppTheme.danger))),
               if (!_loading && _error == null) ...[
                 _section('Salary advances', Icons.payments_rounded,
-                    () => _after(AdvanceFormScreen.open(context, month: widget.month, employee: r.employee))),
+                    r.released ? null : () => _after(AdvanceFormScreen.open(context, month: widget.month, employee: r.employee))),
                 if (_advances.isEmpty) _none(),
                 ..._advances.map((a) => _line(
                       title: Fmt.money(a.amount),
                       sub: '${Fmt.day(a.date)} · ${a.mode}${a.accountName.isNotEmpty ? ' · ${a.accountName}' : ''}'
                           '${a.remarks.isNotEmpty ? '\n${a.remarks}' : ''}',
-                      onTap: () => _after(AdvanceFormScreen.open(context, entry: a)),
+                      onTap: r.released ? null : () => _after(AdvanceFormScreen.open(context, entry: a)),
                     )),
                 _section('Staff purchases', Icons.shopping_bag_rounded,
-                    () => _after(StaffPurchaseFormScreen.open(context, month: widget.month, employee: r.employee))),
+                    r.released ? null : () => _after(StaffPurchaseFormScreen.open(context, month: widget.month, employee: r.employee))),
                 if (_purchases.isEmpty) _none(),
                 ..._purchases.map((p) => _line(
                       title: Fmt.money(p.amount),
                       sub: '${Fmt.day(p.date)}${p.remarks.isNotEmpty ? ' · ${p.remarks}' : ''}',
-                      onTap: () => _after(StaffPurchaseFormScreen.open(context, entry: p)),
+                      onTap: r.released ? null : () => _after(StaffPurchaseFormScreen.open(context, entry: p)),
                       trailing: p.billNo.isEmpty
                           ? null
                           : ActionChip(
@@ -130,6 +133,141 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
         ),
       ),
     );
+  }
+
+  // ───────── release (pay) the salary ─────────
+  Widget _releaseCard(SalaryRow r) {
+    if (r.released) {
+      return Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        decoration: BoxDecoration(
+            color: AppTheme.accent.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35))),
+        child: Row(children: [
+          const Icon(Icons.check_circle_rounded, color: AppTheme.accent),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Paid ${Fmt.day(r.paidDate)} by ${r.paidMode} · month locked',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.accent)),
+          ),
+          IconButton(tooltip: 'Payslip', icon: const Icon(Icons.description_rounded), onPressed: () => PayslipScreen.open(context, r.releaseId!)),
+          IconButton(tooltip: 'Undo release', icon: const Icon(Icons.undo_rounded, color: AppTheme.danger), onPressed: () => _unrelease(r)),
+        ]),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: r.openDays > 0 ? null : () => _release(r),
+          icon: const Icon(Icons.send_rounded),
+          label: Text(r.openDays > 0 ? 'Fix days without end time to release' : 'Release salary (payslip)'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _release(SalaryRow r) async {
+    final staff = context.read<StaffProvider>();
+    final purchases = context.read<PurchaseProvider>();
+    await purchases.loadLookups();
+    if (!mounted) return;
+    String mode = 'Cash';
+    int? account;
+    DateTime paid = DateTime.now();
+    final remarks = TextEditingController();
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Release ${r.name} · ${StaffProvider.monthLabel(widget.month)}',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+            const SizedBox(height: 4),
+            Text('Net ${Fmt.money(r.net)}. The figures are frozen as a payslip the staff member can see, and the month is locked.',
+                style: const TextStyle(color: AppTheme.textSecondary)),
+            const SizedBox(height: 12),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'Cash', label: Text('Cash'), icon: Icon(Icons.payments_outlined)),
+                ButtonSegment(value: 'Bank', label: Text('Bank'), icon: Icon(Icons.account_balance_outlined)),
+              ],
+              selected: {mode},
+              onSelectionChanged: (v) => set(() => mode = v.first),
+            ),
+            if (mode == 'Bank') ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                initialValue: account,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Bank account *', border: OutlineInputBorder()),
+                items: purchases.accounts.map((x) => DropdownMenuItem(value: x.id, child: Text(x.name))).toList(),
+                onChanged: (v) => set(() => account = v),
+              ),
+            ],
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_rounded),
+              label: Text('Paid on ${Fmt.day(paid)}'),
+              onPressed: () async {
+                final d = await showDatePicker(context: ctx, initialDate: paid, firstDate: DateTime(2020), lastDate: DateTime.now());
+                if (d != null) set(() => paid = d);
+              },
+            ),
+            const SizedBox(height: 10),
+            TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder())),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: mode == 'Bank' && account == null ? null : () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.send_rounded),
+              label: const Text('Release salary'),
+            ),
+          ]),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final res = await staff.releaseSalary(
+        employee: r.employee, month: widget.month, mode: mode, account: account, paidDate: paid, remarks: remarks.text.trim());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.message), backgroundColor: res.ok ? AppTheme.accent : AppTheme.danger));
+    if (res.ok) {
+      _changed = true;
+      _load();
+    }
+  }
+
+  Future<void> _unrelease(SalaryRow r) async {
+    final staff = context.read<StaffProvider>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Undo the release?'),
+        content: const Text('The payslip is removed and the month can be edited again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Undo release')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final res = await staff.unreleaseSalary(r.releaseId!);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(res.message), backgroundColor: res.ok ? AppTheme.accent : AppTheme.danger));
+    if (res.ok) {
+      _changed = true;
+      _load();
+    }
   }
 
   Widget _calc(SalaryRow r) {

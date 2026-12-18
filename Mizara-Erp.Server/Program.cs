@@ -167,6 +167,7 @@ builder.Services.AddTransient<IEmployee, EmployeeRepository>();
 builder.Services.AddTransient<IAttendance, AttendanceRepository>();
 builder.Services.AddTransient<IPayrollReport, PayrollReportRepository>();
 builder.Services.AddTransient<IStaffSalary, StaffSalaryRepository>();
+builder.Services.AddTransient<IStaffSelf, StaffSelfRepository>();
 builder.Services.AddTransient<IMobileMenu, MobileMenuRepository>();
 builder.Services.AddTransient<IWebsite, WebsiteRepository>();
 builder.Services.AddTransient<ICatalog, CatalogRepository>();

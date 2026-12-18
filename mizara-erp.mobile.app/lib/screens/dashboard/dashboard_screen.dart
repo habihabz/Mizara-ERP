@@ -21,6 +21,7 @@ import '../expenses/expense_list_screen.dart';
 import '../money/cash_bank_screen.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../staff/attendance_screen.dart';
+import '../staff/my_attendance_screen.dart';
 import '../staff/salary_screen.dart';
 import '../../providers/staff_provider.dart';
 import '../../providers/expense_provider.dart';
@@ -431,6 +432,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Every app screen with its home tile and drawer entry. Shown only when the role has it (Masters > Mobile Menu
   /// Allocation in the ERP), in the allocated order; keys = MobileMenus.mm_key.
   Map<String, _AppScreen> _screenDefs() => {
+        'my_attendance': _AppScreen('My Attendance', 'Start day, my pay', Icons.badge_rounded, const Color(0xFF0369A1),
+            () => _push(const MyAttendanceScreen()),
+            drawer: 'My Attendance & Pay'),
         'cash_bank': _AppScreen('Cash & Bank', 'Cash box, bank', Icons.account_balance_wallet_rounded,
             const Color(0xFF07533D), () => _push(const CashBankScreen())),
         'reorder': _AppScreen('Reorder', 'By supplier', Icons.local_shipping_rounded, AppTheme.warning,

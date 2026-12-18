@@ -53,6 +53,14 @@ class ApiConstants {
   static const String attendanceListEndpoint = '/api/Attendance/getAttendances';
   static const String attendanceSaveEndpoint = '/api/Attendance/createOrUpdateAttendance';
   static const String attendanceDeleteEndpoint = '/api/Attendance/deleteAttendance';
+  // Staff self-service (own attendance / pay / payslips), salary release, supervisor check
+  static const String myStaffHomeEndpoint = '/api/StaffSelf/getMyStaffHome';
+  static const String startMyAttendanceEndpoint = '/api/StaffSelf/startMyAttendance';
+  static const String endMyAttendanceEndpoint = '/api/StaffSelf/endMyAttendance';
+  static const String salarySlipEndpoint = '/api/StaffSelf/getSalarySlip';
+  static const String releaseSalaryEndpoint = '/api/StaffSelf/releaseSalary';
+  static const String unreleaseSalaryEndpoint = '/api/StaffSelf/unreleaseSalary';
+  static const String amISupervisorEndpoint = '/api/StaffSelf/amISupervisor';
   static const String salarySheetEndpoint = '/api/StaffSalary/getSalarySheet';
   static const String salaryAdvancesEndpoint = '/api/StaffSalary/getSalaryAdvances';
   static const String salaryAdvanceSaveEndpoint = '/api/StaffSalary/createOrUpdateSalaryAdvance';
