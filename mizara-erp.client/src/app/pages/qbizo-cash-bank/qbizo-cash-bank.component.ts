@@ -1,4 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ViewChild } from '@angular/core';
+import { AgGridAngular } from 'ag-grid-angular';
+import { ColDef, GridReadyEvent, GridSizeChangedEvent, RowClassParams } from 'ag-grid-community';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { User } from '../../models/user.model';
@@ -59,6 +61,7 @@ export class QbizoCashBankComponent implements OnInit {
       } else this.error = r.message || 'Could not read the till';
     }
     this.erpBanks = ((await erp) as any[] || []).filter(a => a.ba_active_yn !== 'N');
+    this.makeTotals();
     this.loading = false;
   }
 
@@ -79,4 +82,74 @@ export class QbizoCashBankComponent implements OnInit {
   date(d: string) { if (!d) return ''; const x = new Date(String(d).substring(0, 10) + 'T00:00:00'); return isNaN(x.getTime()) ? d : x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); }
   dateTime(d: string) { if (!d) return ''; const x = new Date(String(d).replace(' ', 'T')); return isNaN(x.getTime()) ? d : x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) + ' ' + x.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
   time(d: Date) { return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
+
+  // ───────── grids ─────────
+  @ViewChild('daysGrid') daysGrid?: AgGridAngular;
+  @ViewChild('entryGrid') entryGrid?: AgGridAngular;
+  defaultColDef: ColDef = { sortable: true, filter: true, resizable: true };
+
+  private moneyCol(headerName: string, field: string, red = false, dp = 0): ColDef {
+    return {
+      headerName, field, type: 'rightAligned', minWidth: 100, filter: 'agNumberColumnFilter',
+      valueFormatter: p => p.node?.rowPinned ? this.money(p.value, dp) : (dp === 0 ? this.dash(p.value) : this.money(p.value, dp)),
+      cellClass: p => (red && !p.node?.rowPinned && Number(p.value || 0) !== 0) ? 'text-danger' : '',
+    };
+  }
+
+  dayCols: ColDef[] = [
+    { headerName: 'Day', field: 'date', minWidth: 120, sort: 'desc', valueFormatter: p => p.node?.rowPinned ? 'Total' : this.date(p.value) },
+    this.moneyCol('Cash in', 'cash_in'),
+    this.moneyCol('Cash out', 'cash_out', true),
+    this.moneyCol('Bank in', 'bank_in'),
+    this.moneyCol('Bank out', 'bank_out', true),
+  ];
+
+  bankCols: ColDef[] = [
+    { headerName: 'Account', field: 'ba_name', minWidth: 140, cellStyle: { fontWeight: 'bold' } },
+    { headerName: 'Shop', field: 'ba_shop_name', minWidth: 100 },
+    { headerName: 'Type', field: 'ba_type', minWidth: 90 },
+    this.moneyCol('Ledger balance', 'ba_ledger_balance', false, 2),
+    {
+      headerName: 'Last counted', field: 'ba_current_balance', type: 'rightAligned', minWidth: 170,
+      valueFormatter: p => p.node?.rowPinned ? '' : (p.data?.ba_balance_date ? `${this.money(p.value)} on ${this.date(p.data.ba_balance_date)}` : '–'),
+    },
+  ];
+
+  entryCols: ColDef[] = [
+    { headerName: 'Date', field: 'date', minWidth: 120, sort: 'desc', valueFormatter: p => p.node?.rowPinned ? 'Total' : this.dateTime(p.value) },
+    { headerName: 'Book', field: 'kind', minWidth: 80 },
+    { headerName: 'What', minWidth: 160, valueGetter: p => p.node?.rowPinned ? '' : (p.data?.other || this.type(p.data?.type)), cellStyle: { fontWeight: '600' } },
+    {
+      headerName: 'Type', minWidth: 150,
+      valueGetter: p => p.node?.rowPinned ? '' : `${this.type(p.data?.type)} #${p.data?.no ?? ''}${p.data?.note ? ' · ' + p.data.note : ''}`,
+    },
+    {
+      headerName: 'Amount', field: 'amount', type: 'rightAligned', minWidth: 110, filter: 'agNumberColumnFilter',
+      valueFormatter: p => this.money(p.value),
+      cellClass: p => p.node?.rowPinned ? '' : (+p.value < 0 ? 'text-danger font-weight-bold' : 'text-success font-weight-bold'),
+    },
+  ];
+
+  dayTotal: any[] = [];
+  bankTotal: any[] = [];
+  entryTotal: any[] = [];
+
+  /** Total rows, worked out once per load (not on every redraw). */
+  private makeTotals() {
+    const t: any = { date: '' };
+    for (const k of ['cash_in', 'cash_out', 'bank_in', 'bank_out']) t[k] = this.days.reduce((s, d) => s + Number(d[k] || 0), 0);
+    this.dayTotal = this.days.length ? [t] : [];
+    this.bankTotal = this.erpBanks.length > 1
+      ? [{ ba_name: 'Total', ba_ledger_balance: this.erpBanks.reduce((s, a) => s + Number(a.ba_ledger_balance || 0), 0) }] : [];
+    this.entryTotal = this.entries.length ? [{ date: '', amount: this.entries.reduce((s, e) => s + Number(e.amount || 0), 0) }] : [];
+  }
+
+  getRowStyle = (p: RowClassParams): any =>
+    p.node.rowPinned ? { background: '#669999', color: '#fff', fontWeight: 'bold' } : undefined;
+
+  fit(e: GridReadyEvent | GridSizeChangedEvent) { setTimeout(() => e.api.sizeColumnsToFit(), 0); }
+
+  exportGrid(grid: AgGridAngular | undefined, name: string) {
+    grid?.api?.exportDataAsExcel({ fileName: `${name}-${new Date().toISOString().substring(0, 10)}.xlsx` });
+  }
 }

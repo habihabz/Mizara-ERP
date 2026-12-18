@@ -39,7 +39,7 @@
 
     <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
 
-    <div class="ro-kpis" *ngIf="rows.length">
+    <div class="ro-kpis" *ngIf="rows.length" [style.grid-template-columns]="'repeat(' + (totalSaving > 0 ? 4 : 3) + ', minmax(0, 1fr))'">
       <div class="kpi main"><small>To order</small><b>{{ itemCount }} items</b><span class="sub">from {{ groups.length }} suppliers</span></div>
       <div class="kpi"><small>Out of stock</small><b class="text-danger">{{ outCount }}</b><span class="sub">{{ itemCount - outCount }} running low</span></div>
       <div class="kpi"><small>Order value</small><b>{{ money(totalAmount, 0) }}</b><span class="sub">at the cheapest supplier's price</span></div>
@@ -60,33 +60,13 @@
         <button type="button" class="btn btn-light btn-sm" (click)="copyOrder(g); $event.stopPropagation()"><i class="fa fa-clipboard"></i> Copy order</button>
         <button *ngIf="g.phone" type="button" class="btn btn-success btn-sm" (click)="whatsapp(g); $event.stopPropagation()"><i class="fa fa-whatsapp"></i> WhatsApp</button>
       </div>
-      <div class="table-responsive" *ngIf="g.open">
-        <table class="table table-sm table-hover ro-table">
-          <thead><tr><th>Item</th><th>Status</th><th class="text-right">Stock</th><th class="text-right">Sells / day</th><th class="text-right">Lasts</th>
-            <th class="text-right">Order qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th><th>Suppliers</th><th>Last sold</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let i of g.items" (click)="openItem(i)" title="Open in Items & Stock">
-              <td><b>{{ i.item }}</b><div class="small text-muted">{{ i.code }}<span *ngIf="i.category"> · {{ i.category }}</span></div></td>
-              <td><span class="badge" [ngClass]="statusClass(i.status)">{{ i.status }}</span></td>
-              <td class="text-right">{{ num(i.stock) }} {{ i.unit }}</td>
-              <td class="text-right">{{ +i.avg_daily > 0 ? num(i.avg_daily) : 'no sales in ' + days + ' d' }}</td>
-              <td class="text-right">{{ i.days_left != null && +i.stock > 0 ? num(i.days_left) + ' d' : '–' }}</td>
-              <td class="text-right"><b>{{ num(qty(i)) }}</b><div class="small text-muted" *ngIf="i.suggested_qty == null">last bought</div></td>
-              <td class="text-right">{{ money(i.rate) }}<div class="small text-muted">{{ date(i.rate_date) }}</div></td>
-              <td class="text-right"><b>{{ money(qty(i) * i.rate) }}</b></td>
-              <td><ng-container *ngIf="+i.suppliers > 1; else single">
-                  cheapest of {{ i.suppliers }}<div class="small text-success" *ngIf="+i.saving_per_unit > 0">
-                    last from {{ i.last_supplier }} at {{ money(i.last_rate) }} — saves {{ money(i.saving_per_unit) }} each</div></ng-container>
-                <ng-template #single><span class="text-muted">only supplier</span></ng-template></td>
-              <td>{{ date(i.last_sale) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <ag-grid-angular *ngIf="g.open" class="ag-theme-quartz ag-theme-acmecorp ro-grid" style="width:100%;" domLayout="autoHeight"
+        [rowData]="g.items" [columnDefs]="cols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="g.total || []"
+        [getRowStyle]="getRowStyle" [tooltipShowDelay]="300" (rowClicked)="onRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
     </div>
 
     <div class="ro-note" *ngIf="rows.length">Order qty = average daily sales × {{ cover }} days − stock (items with no sales in {{ days }} days: the quantity last bought).
-      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item.</div>
+      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item; hover the order qty or suppliers for details.</div>
   </ng-container>
 
   <div class="ro-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>

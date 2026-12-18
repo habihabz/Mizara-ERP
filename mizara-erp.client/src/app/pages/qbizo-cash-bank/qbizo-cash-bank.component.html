@@ -1,13 +1,16 @@
 <div class="right_col" role="main" style="min-height: 99vh;">
-  <nav aria-label="breadcrumb" class="cb-bar">
-    <ol class="breadcrumb">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb cb-bc">
       <li class="breadcrumb-item"><a>Home</a></li>
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">Cash &amp; Bank</li>
+      <li class="cb-bc-tools">
+        <span class="cb-updated" *ngIf="loadedAt">Updated {{ time(loadedAt) }}</span>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh
+        </button>
+      </li>
     </ol>
-    <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
-      <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh
-    </button>
   </nav>
 
   <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
@@ -16,56 +19,51 @@
   </div>
   <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
 
-  <ng-container *ngIf="books.length">
-    <div class="cb-kpis">
-      <div class="kpi main"><small>Cash + bank now</small><b>{{ money(total) }}</b>
-        <span class="sub">today in {{ money(sum('Cash','today_in') + sum('Bank','today_in')) }} · out {{ money(sum('Cash','today_out') + sum('Bank','today_out')) }}</span></div>
-      <div class="kpi" *ngFor="let b of books">
-        <small><i class="fa" [class.fa-money]="b.kind === 'Cash'" [class.fa-university]="b.kind !== 'Cash'"></i>
-          {{ b.kind === 'Cash' ? 'Cash in the cash box' : 'Bank (UPI / card)' }}</small>
-        <b [class.text-danger]="+b.balance < 0">{{ money(b.balance) }}</b>
-        <span class="sub">{{ b.account }} · opening today {{ money(b.opening_today, 0) }}</span>
-        <span class="sub"><span class="text-success">+{{ money(b.today_in, 0) }}</span> / <span class="text-danger">−{{ money(b.today_out, 0) }}</span> today ·
-          month +{{ money(b.month_in, 0) }} / −{{ money(b.month_out, 0) }}</span>
-      </div>
+  <!-- KPI cards: total + one per book, always filling the row -->
+  <div class="cb-kpis" *ngIf="books.length" [style.grid-template-columns]="'repeat(' + (books.length + 1) + ', minmax(0, 1fr))'">
+    <div class="kpi main">
+      <small><i class="fa fa-inr"></i> Cash + bank now</small>
+      <b>{{ money(total) }}</b>
+      <span class="sub">Today in {{ money(sum('Cash','today_in') + sum('Bank','today_in'), 0) }} · out {{ money(sum('Cash','today_out') + sum('Bank','today_out'), 0) }}</span>
+      <span class="sub">This month in {{ money(sum('Cash','month_in') + sum('Bank','month_in'), 0) }} · out {{ money(sum('Cash','month_out') + sum('Bank','month_out'), 0) }}</span>
     </div>
-  </ng-container>
+    <div class="kpi" *ngFor="let b of books">
+      <small><i class="fa" [class.fa-money]="b.kind === 'Cash'" [class.fa-university]="b.kind !== 'Cash'"></i>
+        {{ b.kind === 'Cash' ? 'Cash in the cash box' : 'Bank (UPI / card)' }}</small>
+      <b [class.text-danger]="+b.balance < 0">{{ money(b.balance) }}</b>
+      <span class="sub">{{ b.account }} · opening today {{ money(b.opening_today, 0) }}</span>
+      <span class="sub">Today <span class="text-success">+{{ money(b.today_in, 0) }}</span> / <span class="text-danger">−{{ money(b.today_out, 0) }}</span>
+        · month <span class="text-success">+{{ money(b.month_in, 0) }}</span> / <span class="text-danger">−{{ money(b.month_out, 0) }}</span></span>
+    </div>
+  </div>
 
   <div class="row">
-    <div class="col-lg-6">
+    <div class="col-xl-6">
       <div class="x_panel" *ngIf="days.length">
-        <div class="cb-ph"><h2>Last 14 Days</h2></div>
-        <table class="table table-sm table-hover cb-table">
-          <thead><tr><th>Day</th><th class="text-right">Cash in</th><th class="text-right">Cash out</th><th class="text-right">Bank in</th><th class="text-right">Bank out</th></tr></thead>
-          <tbody><tr *ngFor="let d of days"><td>{{ date(d.date) }}</td><td class="text-right">{{ dash(d.cash_in) }}</td>
-            <td class="text-right text-danger">{{ dash(d.cash_out) }}</td><td class="text-right">{{ dash(d.bank_in) }}</td>
-            <td class="text-right text-danger">{{ dash(d.bank_out) }}</td></tr></tbody>
-        </table>
+        <div class="cb-ph"><h2>Last 14 days</h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(daysGrid, 'qbizo-cash-bank-14-days')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
+        <ag-grid-angular #daysGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" domLayout="autoHeight"
+          [rowData]="days" [columnDefs]="dayCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="dayTotal"
+          [getRowStyle]="getRowStyle" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
       </div>
       <div class="x_panel" *ngIf="erpBanks.length">
-        <div class="cb-ph"><h2>ERP Bank Accounts</h2><a routerLink="/bank-ledger" class="small">Bank ledger →</a></div>
-        <table class="table table-sm cb-table">
-          <thead><tr><th>Account</th><th>Type</th><th class="text-right">Ledger balance</th><th class="text-right">Last counted</th></tr></thead>
-          <tbody><tr *ngFor="let a of erpBanks"><td><b>{{ a.ba_name }}</b><div class="small text-muted">{{ a.ba_shop_name }}</div></td><td>{{ a.ba_type }}</td>
-            <td class="text-right">{{ money(a.ba_ledger_balance) }}</td>
-            <td class="text-right">{{ a.ba_balance_date ? money(a.ba_current_balance) + ' on ' + date(a.ba_balance_date) : '–' }}</td></tr></tbody>
-        </table>
+        <div class="cb-ph"><h2>ERP bank accounts</h2><a routerLink="/bank-ledger" class="small">Bank ledger →</a></div>
+        <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" domLayout="autoHeight"
+          [rowData]="erpBanks" [columnDefs]="bankCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="bankTotal"
+          [getRowStyle]="getRowStyle" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
       </div>
     </div>
-    <div class="col-lg-6">
+    <div class="col-xl-6">
       <div class="x_panel" *ngIf="entries.length">
-        <div class="cb-ph"><h2>Latest Expenses, Returns &amp; Transfers</h2></div>
-        <table class="table table-sm table-hover cb-table">
-          <thead><tr><th>Date</th><th>Book</th><th>What</th><th class="text-right">Amount</th></tr></thead>
-          <tbody><tr *ngFor="let e of entries"><td>{{ dateTime(e.date) }}</td><td>{{ e.kind }}</td>
-            <td><b>{{ e.other || type(e.type) }}</b><div class="small text-muted">{{ type(e.type) }} #{{ e.no }}<span *ngIf="e.note"> · {{ e.note }}</span></div></td>
-            <td class="text-right" [class.text-success]="+e.amount >= 0" [class.text-danger]="+e.amount < 0"><b>{{ money(e.amount) }}</b></td></tr></tbody>
-        </table>
+        <div class="cb-ph"><h2>Latest expenses, returns &amp; transfers</h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(entryGrid, 'qbizo-cash-bank-entries')"><i class="fa fa-file-excel-o"></i> Excel</button></div>
+        <ag-grid-angular #entryGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 640px;"
+          [rowData]="entries" [columnDefs]="entryCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="entryTotal"
+          [getRowStyle]="getRowStyle" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
       </div>
     </div>
   </div>
 
-  <div class="cb-note" *ngIf="loadedAt">As recorded in the till (Qbizo) · updated {{ time(loadedAt) }}. Cash taken out or deposited
-    without an entry in Qbizo is not included.</div>
+  <div class="cb-note" *ngIf="loadedAt">As recorded in the till (Qbizo). Cash taken out or deposited without an entry in Qbizo is not included.</div>
   <div class="cb-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
 </div>
