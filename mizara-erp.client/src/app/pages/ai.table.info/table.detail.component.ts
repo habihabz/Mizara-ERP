@@ -42,6 +42,7 @@ export class TableDetailComponent implements OnInit, OnDestroy {
 
   constructor(
     private iuserService: IuserService,
+    private snackBarService: SnackBarService,
     private itableDetailService: ITableDetailService,
     private ierrorLog: IErrorLogService,
     private isnackbarService: SnackBarService,
@@ -151,7 +152,7 @@ export class TableDetailComponent implements OnInit, OnDestroy {
           this.itableDetailService.refreshTableDetail();
           $('#tableInfoFormModal').modal('hide');
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {
@@ -204,7 +205,7 @@ export class TableDetailComponent implements OnInit, OnDestroy {
           }
 
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {
@@ -243,7 +244,7 @@ export class TableDetailComponent implements OnInit, OnDestroy {
             this.tableDetails[index] = { ...this.tableDetail };
           }
         } else {
-          alert(data.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {

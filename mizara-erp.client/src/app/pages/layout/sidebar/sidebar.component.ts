@@ -1,3 +1,4 @@
+import { SnackBarService } from '../../../services/isnackbar.service';
 import { Component, OnInit, ViewEncapsulation } from '@angular/core';
 import { User } from '../../../models/user.model';
 import { Router } from '@angular/router';
@@ -16,7 +17,7 @@ import { ScriptLoaderService } from '../../../services/script.loader.service';
 export class SidebarComponent implements OnInit { 
   currentUser: User = new User();
   menus:Menu []=[];
-  constructor(private iuserService: IuserService,private imenuService: IMenuService,private router: Router ,private scriptLoaderService: ScriptLoaderService) {
+  constructor(private iuserService: IuserService,private snackBarService: SnackBarService,private imenuService: IMenuService,private router: Router ,private scriptLoaderService: ScriptLoaderService) {
     this.currentUser = iuserService.getCurrentUser();
     if(this.currentUser.u_id==0 ||!this.currentUser) { 
       this.router.navigate(['login']);
@@ -46,7 +47,7 @@ export class SidebarComponent implements OnInit {
     if (document.documentElement.requestFullscreen) {
       document.documentElement.requestFullscreen();
     } else {
-      alert('Fullscreen mode is not supported in this browser.');
+      this.snackBarService.showError('Fullscreen mode is not supported in this browser.');
     }
 
   }

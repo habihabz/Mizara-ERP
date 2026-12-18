@@ -1,3 +1,5 @@
+import { SnackBarService } from '../../services/isnackbar.service';
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Menu } from '../../models/menu.model';
 import { User } from '../../models/user.model';
@@ -45,6 +47,7 @@ export class MenuComponent implements OnInit, OnDestroy {
 
   constructor(
     private iuserService: IuserService,
+    private snackBarService: SnackBarService,
     private ierrorLog: IErrorLogService,
     private imenuService: IMenuService,
     private router: Router
@@ -138,14 +141,15 @@ export class MenuComponent implements OnInit, OnDestroy {
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('menu', data.m_name))) return;
     this.imenuService.deleteMenu(data.m_id).subscribe(
       (result: DbResult) => {
         if (result.message === 'Success') {
           this.menus = this.menus.filter(menu => menu.m_id !== data.m_id);
           this.menuGrid.api.applyTransaction({});
         } else {
-          alert(result.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {
@@ -228,7 +232,7 @@ export class MenuComponent implements OnInit, OnDestroy {
             this.imenuService.refreshMenus();
             this.closeModal();
           } else {
-            alert(data.message);
+            this.snackBarService.showError(data.message);
           }
         },
         (error: any) => {
@@ -236,7 +240,7 @@ export class MenuComponent implements OnInit, OnDestroy {
         }
       );
     } else {
-      alert("Please Enter All the Data !!");
+      this.snackBarService.showError("Please enter all the data");
     }
   }
   closeModal() {

@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Supplier } from '../../models/supplier.model';
 import { User } from '../../models/user.model';
@@ -105,16 +106,17 @@ export class SuppliersComponent implements OnInit, OnDestroy {
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('supplier', data.s_name))) return;
     this.isupplierService.deleteSupplier(data.s_id).subscribe(
       (result: DbResult) => {
         if (result.message === "Success") {
           this.suppliers = this.suppliers.filter(supplier => supplier.s_id !== data.s_id);
           this.isupplierService.refreshSuppliers();
 
-          alert("Successfully Removed");
+          this.snackBarService.showSuccess("Successfully Removed");
         } else {
-          alert(this.dbResult.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {
@@ -162,7 +164,7 @@ export class SuppliersComponent implements OnInit, OnDestroy {
 
           $('#supplierFormModal').modal('hide');
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {

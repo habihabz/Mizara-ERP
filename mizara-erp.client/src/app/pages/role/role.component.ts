@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Subject, Subscription } from 'rxjs';
 import { Role } from '../../models/role.model';
@@ -120,7 +121,7 @@ export class RoleComponent implements OnInit, OnDestroy {
           this.iroleService.refreshRoles();
           $('#roleFormModal').modal('hide');
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {
@@ -154,7 +155,8 @@ export class RoleComponent implements OnInit, OnDestroy {
     );
   }
 
-  onDelete(data: any): void {
+  async onDelete(data: any): Promise<void> {
+    if (!(await confirmDelete('role', data.r_name))) return;
     this.iroleService.deleteRole(data.r_id).subscribe(
       (dbResult: DbResult) => {
         this.dbResult = dbResult;
@@ -163,7 +165,7 @@ export class RoleComponent implements OnInit, OnDestroy {
           this.iroleService.refreshRoles();
           this.snackBarService.showSuccess("Successfully Removed");
         } else {
-          alert(this.dbResult.message);
+          this.snackBarService.showError(this.dbResult.message);
         }
       },
       (error: any) => {

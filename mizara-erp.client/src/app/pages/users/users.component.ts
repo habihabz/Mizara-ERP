@@ -14,6 +14,7 @@ import { format } from 'date-fns';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 import { GridService } from '../../services/igrid.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
+import Swal from 'sweetalert2';
 declare var $: any;
 
 @Component({
@@ -157,19 +158,34 @@ export class UsersComponent implements OnInit {
     );
   }
   onDelete(data: any) {
-    this.iuserService.deleteUser(data.u_id).subscribe(
-      (dbResult: DbResult) => {
-        if (this.dbResult.message === 'Success') {
-          this.users = this.users.filter(user => user.u_id !== data.u_id);
-          this.userGrid.api.applyTransaction({});
-        } else {
-          alert(this.dbResult.message);
+    if (data.u_id === this.currentUser.u_id) {
+      this.snackBarService.showError("You cannot delete your own user");
+      return;
+    }
+    Swal.fire({
+      title: 'Delete this user?',
+      text: `${data.u_name} (${data.u_username})`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#d33'
+    }).then(res => {
+      if (!res.isConfirmed) return;
+      this.iuserService.deleteUser(data.u_id).subscribe(
+        (result: DbResult) => {
+          if (result.message === 'Success') {
+            this.snackBarService.showSuccess(`User ${data.u_name} deleted`);
+            this.users = this.users.filter(user => user.u_id !== data.u_id);
+          } else {
+            this.snackBarService.showError(result.message || 'Could not delete the user');
+          }
+        },
+        (error: any) => {
+          this.snackBarService.showError('Could not delete the user. It may still be used in other records.');
+          this.ierrorLog.createLog(this.pageLink, 'deleteUser', error.message, this.currentUser.u_id);
         }
-      },
-      (error: any) => {
-        this.ierrorLog.createLog(this.pageLink, 'deleteUser', error.message, this.currentUser.u_id);
-      }
-    );
+      );
+    });
   }
 
   onGridReady(event: GridReadyEvent) {
@@ -226,7 +242,7 @@ export class UsersComponent implements OnInit {
           this.userGrid.api.applyTransaction({});
           this.closeModal();
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {

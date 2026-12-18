@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { IuserService } from '../../services/iuser.service';
@@ -36,6 +37,7 @@ export class AiRulesComponent implements OnInit, OnDestroy {
 
   constructor(
     private iuserService: IuserService,
+    private snackBarService: SnackBarService,
     private iAiRuleService: iAiRuleService,
     private ierrorLog: IErrorLogService,
     private isnackbarService: SnackBarService,
@@ -131,14 +133,15 @@ export class AiRulesComponent implements OnInit, OnDestroy {
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('AI rule', String(data.ar_details || '').slice(0, 120)))) return;
     this.iAiRuleService.deleteAiRule(data.ar_id).subscribe(
       (dbResult: DbResult) => {
         if (dbResult.message === "Success") {
           this.aiRules = this.aiRules.filter(aiRule => aiRule.ar_id !== data.ar_id);
           this.iAiRuleService.refreshAiRules();
         } else {
-          alert(dbResult.message);
+          this.snackBarService.showError(dbResult.message);
         }
       },
       (error: any) =>
@@ -171,7 +174,7 @@ export class AiRulesComponent implements OnInit, OnDestroy {
           this.iAiRuleService.refreshAiRules();
           $("#AIRuleFormModal").modal("hide");
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) =>

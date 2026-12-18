@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Subject, Subscription } from 'rxjs';
 import { DbResult } from '../../models/dbresult.model';
@@ -131,7 +132,8 @@ export class MasterDataComponent implements OnInit, OnDestroy {
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('master data entry', data.md_name))) return;
     this.imasterDataService.deleteMasterData(data.md_id).subscribe(
       (result: DbResult) => {
 
@@ -140,7 +142,7 @@ export class MasterDataComponent implements OnInit, OnDestroy {
           this.imasterDataService.refreshMasterDatas();
           this.snackBarService.showSuccess("Successfully removed.");
         } else {
-          alert(this.dbResult.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {

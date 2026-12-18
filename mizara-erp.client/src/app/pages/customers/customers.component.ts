@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Customer } from '../../models/customer.model'; // Updated import
 import { User } from '../../models/user.model';
@@ -138,7 +139,8 @@ export class CustomersComponent implements OnInit {
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('customer', data.c_name))) return;
     this.icustomerService.deleteCustomer(data.c_id).subscribe(
       (result: DbResult) => {
         if (result.message === "Success") {
@@ -146,7 +148,7 @@ export class CustomersComponent implements OnInit {
           this.icustomerService.refreshCustomers();
           this.snackBarService.showSuccess("Successfully Removed");
         } else {
-          alert(result.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {

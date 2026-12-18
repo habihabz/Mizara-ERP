@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Make } from '../../models/make.model';
 import { User } from '../../models/user.model';
@@ -112,7 +113,7 @@ export class MakeComponent  implements OnInit, OnDestroy  {
           $('#makeFormModal').modal('hide');
       
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {
@@ -146,7 +147,8 @@ export class MakeComponent  implements OnInit, OnDestroy  {
     );
   }
 
-  onDelete(data: any): void {
+  async onDelete(data: any): Promise<void> {
+    if (!(await confirmDelete('make', data.ma_name))) return;
     this.imakeService.deleteMake(data.ma_id).subscribe(
       (dbResult: DbResult) => {
         this.dbResult = dbResult;
@@ -155,7 +157,7 @@ export class MakeComponent  implements OnInit, OnDestroy  {
           this.imakeService.refreshMakes();
           this.snackBarService.showSuccess("Successfully Removed");
         } else {
-          alert(this.dbResult.message);
+          this.snackBarService.showError(this.dbResult.message);
         }
       },
       (error: any) => {

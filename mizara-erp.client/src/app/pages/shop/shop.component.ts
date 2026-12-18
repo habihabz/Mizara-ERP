@@ -1,3 +1,4 @@
+import { confirmDelete } from '../../methods/confirm-delete';
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Shop } from '../../models/shop.model';
 import { AgGridAngular } from 'ag-grid-angular';
@@ -137,7 +138,8 @@ export class ShopComponent  implements OnInit{
     );
   }
 
-  onDelete(data: any) {
+  async onDelete(data: any) {
+    if (!(await confirmDelete('shop', data.s_name))) return;
 
     this.ishopService.deleteShop(data.s_id).subscribe(
       (result: DbResult) => {
@@ -146,7 +148,7 @@ export class ShopComponent  implements OnInit{
           this.shopGrid.api.applyTransaction({});
           this.igridService.resizeGridColumns(this.shopGrid.api);
         } else {
-          alert(result.message);
+          this.snackBarService.showError(result.message);
         }
       },
       (error: any) => {
@@ -182,7 +184,7 @@ export class ShopComponent  implements OnInit{
           this.snackBarService.showSuccess('created Successfully');
           this.igridService.resizeGridColumns(this.shopGrid.api);
         } else {
-          alert(data.message);
+          this.snackBarService.showError(data.message);
         }
       },
       (error: any) => {
