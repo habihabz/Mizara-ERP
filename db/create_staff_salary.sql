@@ -123,7 +123,7 @@ BEGIN
     BEGIN
         INSERT INTO dbo.SalaryAdvances (sa_employee, sa_date, sa_month, sa_amount, sa_payment_mode, sa_account, sa_remarks, sa_cre_by)
         VALUES (@sa_employee, @sa_date, @sa_month, @sa_amount, @sa_payment_mode, @sa_account, NULLIF(@sa_remarks, ''), @user);
-        SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Advance saved' AS message;
+        SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Advance saved — deducted from ' + FORMAT(@sa_month, 'MMMM yyyy') + ' salary' AS message;
     END
     ELSE
     BEGIN
@@ -134,7 +134,7 @@ BEGIN
             sa_payment_mode = @sa_payment_mode, sa_account = @sa_account, sa_remarks = NULLIF(@sa_remarks, ''),
             sa_upd_by = @user, sa_upd_date = dbo.GetGulfTime()
         WHERE sa_id = @sa_id;
-        SELECT @sa_id AS id, 'Advance updated' AS message;
+        SELECT @sa_id AS id, 'Advance updated — deducted from ' + FORMAT(@sa_month, 'MMMM yyyy') + ' salary' AS message;
     END
 END
 GO
@@ -202,7 +202,8 @@ BEGIN
     IF @stp_bill_no IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.StaffPurchases WHERE stp_bill_no = @stp_bill_no AND stp_id <> ISNULL(@stp_id, 0))
     BEGIN
         SELECT 0 AS id, 'Bill ' + @stp_bill_no + ' is already entered for '
-               + (SELECT TOP 1 e.e_name FROM dbo.StaffPurchases s JOIN dbo.Employees e ON e.e_id = s.stp_employee WHERE s.stp_bill_no = @stp_bill_no) AS message;
+               + (SELECT TOP 1 e.e_name + ' (' + FORMAT(s.stp_month, 'MMMM yyyy') + ' salary)'
+                  FROM dbo.StaffPurchases s JOIN dbo.Employees e ON e.e_id = s.stp_employee WHERE s.stp_bill_no = @stp_bill_no) AS message;
         RETURN;
     END
 
@@ -210,7 +211,7 @@ BEGIN
     BEGIN
         INSERT INTO dbo.StaffPurchases (stp_employee, stp_date, stp_month, stp_bill_no, stp_bill_id, stp_amount, stp_remarks, stp_cre_by)
         VALUES (@stp_employee, @stp_date, @stp_month, @stp_bill_no, @stp_bill_id, @stp_amount, NULLIF(@stp_remarks, ''), @user);
-        SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Staff purchase saved' AS message;
+        SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Staff purchase saved — deducted from ' + FORMAT(@stp_month, 'MMMM yyyy') + ' salary' AS message;
     END
     ELSE
     BEGIN
@@ -221,7 +222,7 @@ BEGIN
             stp_bill_id = @stp_bill_id, stp_amount = @stp_amount, stp_remarks = NULLIF(@stp_remarks, ''),
             stp_upd_by = @user, stp_upd_date = dbo.GetGulfTime()
         WHERE stp_id = @stp_id;
-        SELECT @stp_id AS id, 'Staff purchase updated' AS message;
+        SELECT @stp_id AS id, 'Staff purchase updated — deducted from ' + FORMAT(@stp_month, 'MMMM yyyy') + ' salary' AS message;
     END
 END
 GO

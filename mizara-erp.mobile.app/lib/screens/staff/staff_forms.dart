@@ -325,7 +325,6 @@ class _StaffPurchaseFormScreenState extends State<StaffPurchaseFormScreen> with 
         final d = Fmt.date(b['date']);
         if (d != null) {
           _p.date = DateUtils.dateOnly(d);
-          if (_isNew) _p.month = StaffProvider.monthStart(d);
         }
         _amountKey++;
       }

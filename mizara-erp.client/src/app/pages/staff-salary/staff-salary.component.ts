@@ -295,10 +295,8 @@ export class StaffSalaryComponent implements OnInit {
       this.billCheck = { loading: false, error: '', bill: h };
       this.purchase.stp_bill_id = +h.id;
       this.purchase.stp_amount = +(+h.total).toFixed(2);
-      if (h.date) {
-        this.purchase.stp_date = h.date;
-        if (!this.purchase.stp_id) this.purchase.stp_month = String(h.date).substring(0, 7);
-      }
+      // bill date only; the salary month to deduct from stays as chosen (the month being worked on)
+      if (h.date) this.purchase.stp_date = h.date;
     }
   }
 
