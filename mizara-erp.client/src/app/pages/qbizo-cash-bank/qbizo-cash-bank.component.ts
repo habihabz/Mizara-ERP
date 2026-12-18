@@ -5,13 +5,14 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
-import { IBankAccountService } from '../../services/ibank-account.service';
+import { IMoneyBookService } from '../../services/imoney-book.service';
+import { ShopContextService } from '../../services/shop-context.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
 
 /**
  * Offline ERP > Cash & Bank: money in the cash box and the bank as the till (Qbizo) books it — cash and UPI / card
  * sales, returns and the expenses entered in Qbizo (report "cashBank": 1 books, 2 last 14 days, 3 latest entries) —
- * plus the ERP bank accounts (ledger balance and last counted balance). Same report as the mobile Cash & Bank screen.
+ * plus the money book pots of the shop (cash box, change, petty cash, savings, banks, owner's money). Same report as the mobile Cash & Bank screen.
  */
 @Component({
   selector: 'app-qbizo-cash-bank',
@@ -30,7 +31,7 @@ export class QbizoCashBankComponent implements OnInit {
   entries: any[] = [];
   erpBanks: any[] = [];
 
-  constructor(iuserService: IuserService, private router: Router, public qbizo: QbizoService, private banks: IBankAccountService) {
+  constructor(iuserService: IuserService, private router: Router, public qbizo: QbizoService, private moneyBook: IMoneyBookService, private shopContext: ShopContextService) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) this.router.navigate(['login']);
   }
@@ -50,7 +51,9 @@ export class QbizoCashBankComponent implements OnInit {
   async load() {
     this.loading = true;
     this.error = '';
-    const erp = firstValueFrom(this.banks.getBankAccounts(0)).catch(() => [] as any[]);
+    const erp = this.shopContext.shopId
+      ? firstValueFrom(this.moneyBook.getMoneyPots(this.shopContext.shopId)).catch(() => [] as any[])
+      : Promise.resolve([] as any[]);
     if (this.ready) {
       const r = await this.qbizo.report('cashBank', {});
       if (r.ok) {
@@ -60,7 +63,7 @@ export class QbizoCashBankComponent implements OnInit {
         this.loadedAt = new Date();
       } else this.error = r.message || 'Could not read the till';
     }
-    this.erpBanks = ((await erp) as any[] || []).filter(a => a.ba_active_yn !== 'N');
+    this.erpBanks = (await erp) as any[] || [];
     this.makeTotals();
     this.loading = false;
   }
@@ -105,14 +108,10 @@ export class QbizoCashBankComponent implements OnInit {
   ];
 
   bankCols: ColDef[] = [
-    { headerName: 'Account', field: 'ba_name', minWidth: 140, cellStyle: { fontWeight: 'bold' } },
-    { headerName: 'Shop', field: 'ba_shop_name', minWidth: 100 },
-    { headerName: 'Type', field: 'ba_type', minWidth: 90 },
-    this.moneyCol('Ledger balance', 'ba_ledger_balance', false, 2),
-    {
-      headerName: 'Last counted', field: 'ba_current_balance', type: 'rightAligned', minWidth: 170,
-      valueFormatter: p => p.node?.rowPinned ? '' : (p.data?.ba_balance_date ? `${this.money(p.value)} on ${this.date(p.data.ba_balance_date)}` : '–'),
-    },
+    { headerName: 'Pot', field: 'mp_name', minWidth: 140, cellStyle: { fontWeight: 'bold' } },
+    { headerName: 'Type', field: 'mp_type', minWidth: 90, valueFormatter: p => p.value === 'Owner' ? 'Owed to owner' : (p.value || '') },
+    this.moneyCol('Balance', 'mp_balance', false, 2),
+    { headerName: 'Last movement', field: 'mp_last_date', minWidth: 120, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ? this.date(p.value) : '–') },
   ];
 
   entryCols: ColDef[] = [
@@ -139,8 +138,9 @@ export class QbizoCashBankComponent implements OnInit {
     const t: any = { date: '' };
     for (const k of ['cash_in', 'cash_out', 'bank_in', 'bank_out']) t[k] = this.days.reduce((s, d) => s + Number(d[k] || 0), 0);
     this.dayTotal = this.days.length ? [t] : [];
-    this.bankTotal = this.erpBanks.length > 1
-      ? [{ ba_name: 'Total', ba_ledger_balance: this.erpBanks.reduce((s, a) => s + Number(a.ba_ledger_balance || 0), 0) }] : [];
+    const held = this.erpBanks.filter(a => a.mp_type !== 'Owner');   // money in hand and bank (owner's money is a debt)
+    this.bankTotal = held.length > 1
+      ? [{ mp_name: 'In hand & bank', mp_balance: held.reduce((s, a) => s + Number(a.mp_balance || 0), 0) }] : [];
     this.entryTotal = this.entries.length ? [{ date: '', amount: this.entries.reduce((s, e) => s + Number(e.amount || 0), 0) }] : [];
   }
 

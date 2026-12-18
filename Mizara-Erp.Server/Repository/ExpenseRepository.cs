@@ -55,9 +55,16 @@ namespace Mizara_Erp.Server.Repository
                 param("ex_remarks", SqlDbType.NVarChar, e.ex_remarks),
                 param("user", SqlDbType.Int, e.ex_upd_by),
             };
-            return db.Set<DbResult>().FromSqlRaw(
+            var result = db.Set<DbResult>().FromSqlRaw(
                 "EXEC dbo.createOrUpdateExpense @ex_id,@ex_date,@ex_shop,@ex_category,@ex_description,@ex_paid_to,@ex_amount,@ex_payment_mode,@ex_account,@ex_reference,@ex_remarks,@user",
                 parms).ToList().FirstOrDefault() ?? new DbResult();
+
+            // Money book: the pot a cash expense was paid from (0 = the cash box). Older apps send nothing.
+            if (result.id > 0 && e.ex_pot != null)
+                db.Set<DbResult>().FromSqlRaw("EXEC dbo.setExpensePot @ex_id, @pot",
+                    param("ex_id", SqlDbType.Int, result.id),
+                    param("pot", SqlDbType.Int, e.ex_pot)).ToList();
+            return result;
         }
 
         public DbResult deleteExpense(int id)

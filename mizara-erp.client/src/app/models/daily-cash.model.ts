@@ -16,6 +16,8 @@ export class DailyCash {
   dc_bank_expenses: number = 0;   // expenses paid from the day's bank accounts
   dc_purchase_cash: number = 0;   // purchase money: cash taken - cash returned that day (from Purchase Money)
   dc_purchase_bank: number = 0;   // purchase money: bank taken - bank returned that day
+  dc_other_cash: number = 0;      // money book: salary, transfers, owner money in / out of the cash box that day
+  dc_other_bank: number = 0;      // money book: same for the tracked bank accounts
   dc_bank_deposit: number | null = 0;
   dc_deposit_account: number | null = null;
   dc_deposit_account_name: string = '';

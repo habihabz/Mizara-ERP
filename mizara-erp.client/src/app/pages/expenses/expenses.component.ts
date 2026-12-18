@@ -19,6 +19,8 @@ import { IBankAccountService } from '../../services/ibank-account.service';
 import { IMasterDataService } from '../../services/imaster.data.service';
 import { IShopService } from '../../services/ishop.service';
 import { ShopContextService } from '../../services/shop-context.service';
+import { IMoneyBookService } from '../../services/imoney-book.service';
+import { MoneyPot } from '../../models/money-book.model';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { ActionRendererComponent } from '../../directives/action.renderer';
@@ -40,6 +42,7 @@ export class ExpensesComponent implements OnInit, OnDestroy {
   shops: Shop[] = [];
   categories: MasterData[] = [];
   accounts: BankAccount[] = [];
+  pots: MoneyPot[] = [];   // money book pots of the shop: where a cash expense was paid from
   currentUser: User = new User();
   subscription: Subscription = new Subscription();
 
@@ -61,6 +64,7 @@ export class ExpensesComponent implements OnInit, OnDestroy {
     private ibankAccountService: IBankAccountService,
     private imasterDataService: IMasterDataService,
     private ishopService: IShopService,
+    private imoneyBook: IMoneyBookService,
     public shopContext: ShopContextService
   ) {
     this.currentUser = iuserService.getCurrentUser();
@@ -83,7 +87,8 @@ export class ExpensesComponent implements OnInit, OnDestroy {
     },
     {
       headerName: "Account", field: "ex_account_name",
-      valueGetter: (p) => p.data?.ex_purchase_advance ? `Purchase Money #${p.data.ex_purchase_advance}` : p.data?.ex_account_name
+      valueGetter: (p) => p.data?.ex_purchase_advance ? `Purchase Money #${p.data.ex_purchase_advance}`
+        : p.data?.ex_pot ? (this.pots.find(x => x.mp_id === p.data.ex_pot)?.mp_name || 'Other pot') : p.data?.ex_account_name
     },
     { headerName: "Reference", field: "ex_reference" },
     {
@@ -117,7 +122,7 @@ export class ExpensesComponent implements OnInit, OnDestroy {
     this.filter.from_date = format(startOfMonth(now), 'yyyy-MM-dd');
     this.filter.to_date = format(endOfMonth(now), 'yyyy-MM-dd');
     // Global shop (chosen at login / switched by an admin): reload whenever it changes
-    this.subscription.add(this.shopContext.shopId$.subscribe(id => { this.filter.shop = id; this.loadExpenses(); }));
+    this.subscription.add(this.shopContext.shopId$.subscribe(id => { this.filter.shop = id; this.loadExpenses(); this.loadPots(); }));
     this.subscription.add(this.iexpenseService.refresh$.subscribe(() => this.loadExpenses()));
 
     this.ishopService.getShops().subscribe(
@@ -134,6 +139,19 @@ export class ExpensesComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void { this.subscription.unsubscribe(); }
+
+  private loadPots(): void {
+    if (!this.shopContext.shopId) return;
+    this.imoneyBook.getMoneyPots(this.shopContext.shopId).subscribe(
+      (data: MoneyPot[]) => this.pots = data,
+      (error: any) => this.log('getMoneyPots', error)
+    );
+  }
+
+  /** Pots a cash expense can be paid from: cash box (0), change, petty cash, savings box, owner. */
+  get cashPots(): MoneyPot[] {
+    return this.pots.filter(p => p.mp_type !== 'Bank' && p.mp_type !== 'Cash' && (p.mp_shop === this.expense.ex_shop || p.mp_id === this.expense.ex_pot));
+  }
 
   private loadAccounts(): void {
     this.ibankAccountService.getBankAccounts(0).subscribe(
@@ -183,6 +201,7 @@ export class ExpensesComponent implements OnInit, OnDestroy {
     e.ex_shop = this.shopContext.shopId;
     e.ex_payment_mode = keep?.ex_payment_mode || 'Cash';
     e.ex_account = keep?.ex_account || null;
+    e.ex_pot = keep?.ex_pot || null;
     this.expense = e;
     this.setSelect2Values();
     $('#expenseModal').modal('show');

@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../core/constants/api_constants.dart';
+import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
@@ -21,6 +25,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   bool _loading = true;
   bool _saving = false;
   String? _loadError;
+  List<Map<String, dynamic>> _pots = []; // money book pots of the shop (change, petty cash, savings, owner)
 
   bool get _isNew => widget.expenseId == 0;
   bool get _readOnly => _e.isPurchase;
@@ -46,6 +51,22 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       }
     }
     if (mounted) setState(() => _loading = false);
+    _loadPots();
+  }
+
+  /// Pots a cash expense can be paid from. Older servers have no money book: the choice is then hidden.
+  Future<void> _loadPots() async {
+    if (_e.shopId == 0) return;
+    try {
+      final res = await ApiService.post(ApiConstants.moneyPotsEndpoint, body: {'shop': _e.shopId});
+      if (res.statusCode != 200 || !mounted) return;
+      final list = (jsonDecode(res.body) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      setState(() {
+        _pots = list.where((p) => Fmt.toInt(p['mp_shop']) == _e.shopId && p['mp_type'] != 'Cash' && p['mp_type'] != 'Bank').toList();
+        _e.sendPot = true;
+        if (_e.pot != null && !_pots.any((p) => Fmt.toInt(p['mp_id']) == _e.pot)) _e.pot = null;
+      });
+    } catch (_) {}
   }
 
   String? _problem() {
@@ -179,6 +200,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         items: prov.shops.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
         onChanged: (v) => setState(() {
           _e.shopId = v ?? 0;
+          _e.pot = null;
+          _pots = [];
+          _loadPots();
           if (_e.account != null && !prov.accountsFor(_e.shopId).any((a) => a.id == _e.account)) {
             _e.account = null;
           }
@@ -212,6 +236,19 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             onSelectionChanged: (s) => setState(() => _e.mode = s.first),
           ),
         ),
+        if (_e.mode == 'Cash' && _pots.isNotEmpty)
+          _dropdown<int?>(
+            key: ValueKey('pot-${_e.shopId}-${_pots.length}'),
+            label: 'Paid from',
+            value: _e.pot,
+            items: [
+              const DropdownMenuItem<int?>(value: null, child: Text('Cash box (till)')),
+              ..._pots.map((p) => DropdownMenuItem<int?>(
+                  value: Fmt.toInt(p['mp_id']),
+                  child: Text(p['mp_type'] == 'Owner' ? 'My own money (shop owes me)' : Fmt.str(p['mp_name'])))),
+            ],
+            onChanged: (v) => setState(() => _e.pot = v),
+          ),
         if (_e.mode == 'Bank')
           _dropdown<int>(
             key: ValueKey('acct-${_e.shopId}'),

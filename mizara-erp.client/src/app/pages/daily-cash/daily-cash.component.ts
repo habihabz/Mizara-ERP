@@ -71,6 +71,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     { headerName: "ERP Cash", field: "dc_erp_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Cash Expenses", field: "dc_expenses", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Purchase Cash (net)", field: "dc_purchase_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Salary & Other (net)", field: "dc_other_cash", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Deposited", field: "dc_bank_deposit", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Savings", field: "dc_savings", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Savings To", valueGetter: (p) => p.node?.rowPinned ? '' : (p.data.dc_savings > 0 ? (p.data.dc_savings_account_name || 'Savings box') : '') },
@@ -82,6 +83,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     { headerName: "Received In", field: "dc_collection_account_name" },
     { headerName: "Bank Expenses", field: "dc_bank_expenses", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Purchase Bank (net)", field: "dc_purchase_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
+    { headerName: "Bank Salary & Other (net)", field: "dc_other_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Expected Bank", field: "dc_expected_bank", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right' } },
     { headerName: "Bank Closing", field: "dc_bank_closing", valueFormatter: (p) => this.money(p.value), cellStyle: { textAlign: 'right', fontWeight: 'bold' } },
     { headerName: "Bank Diff", field: "dc_bank_difference", valueFormatter: (p) => this.money(p.value), cellStyle: (p) => this.diffCellStyle(p) },
@@ -147,6 +149,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
           dc_expenses: sum(r => r.dc_expenses),
           dc_purchase_cash: sum(r => r.dc_purchase_cash),
           dc_purchase_bank: sum(r => r.dc_purchase_bank),
+          dc_other_cash: sum(r => r.dc_other_cash),
+          dc_other_bank: sum(r => r.dc_other_bank),
           dc_bank_deposit: sum(r => r.dc_bank_deposit),
           dc_savings: this.totals.savings,
           dc_cash_difference: this.totals.cashDiff,
@@ -285,7 +289,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
 
   get expectedCash(): number {
     return this.openingCash + (this.dc.dc_erp_cash || 0) - (this.dc.dc_expenses || 0)
-      - (this.dc.dc_bank_deposit || 0) - this.savingsFromCash - (this.dc.dc_purchase_cash || 0);
+      - (this.dc.dc_bank_deposit || 0) - this.savingsFromCash - (this.dc.dc_purchase_cash || 0) + (this.dc.dc_other_cash || 0);
   }
 
   get cashDifference(): number | null {
@@ -296,7 +300,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
 
   get expectedBank(): number {
     return this.bankOpening + (this.dc.dc_erp_bank || 0) + (this.dc.dc_bank_deposit || 0)
-      - (this.dc.dc_bank_expenses || 0) + this.savingsBankNet - (this.dc.dc_purchase_bank || 0);
+      - (this.dc.dc_bank_expenses || 0) + this.savingsBankNet - (this.dc.dc_purchase_bank || 0) + (this.dc.dc_other_bank || 0);
   }
 
   get bankDifference(): number | null {

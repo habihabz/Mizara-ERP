@@ -23,6 +23,8 @@ class ExpenseEntry {
   String remarks;
   int? purchaseAdvance;
   String createdBy;
+  int? pot; // money book pot a cash expense was paid from (null = cash box)
+  bool sendPot = false; // only when the form could load the pots (older servers have none)
 
   ExpenseEntry({
     this.id = 0,
@@ -41,6 +43,7 @@ class ExpenseEntry {
     this.remarks = '',
     this.purchaseAdvance,
     this.createdBy = '',
+    this.pot,
   }) : date = date ?? DateUtils.dateOnly(DateTime.now());
 
   bool get isPurchase => mode == 'Purchase' || (purchaseAdvance ?? 0) > 0;
@@ -64,6 +67,7 @@ class ExpenseEntry {
       remarks: Fmt.str(j['ex_remarks']),
       purchaseAdvance: optInt('ex_purchase_advance'),
       createdBy: Fmt.str(j['ex_cre_by_name']),
+      pot: optInt('ex_pot'),
     );
   }
 
@@ -81,6 +85,7 @@ class ExpenseEntry {
       'ex_account': mode == 'Bank' ? account : null,
       'ex_reference': opt(reference),
       'ex_remarks': opt(remarks),
+      if (sendPot) 'ex_pot': mode == 'Cash' ? (pot ?? 0) : null,
       'ex_upd_by': userId,
     };
   }

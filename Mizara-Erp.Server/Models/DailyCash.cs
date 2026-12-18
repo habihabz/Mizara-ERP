@@ -23,6 +23,8 @@ namespace Mizara_Erp.Server.Models
         public decimal dc_bank_expenses { get; set; }
         public decimal dc_purchase_cash { get; set; }   // purchase money: cash taken - cash returned that day
         public decimal dc_purchase_bank { get; set; }   // purchase money: bank taken - bank returned that day
+        public decimal dc_other_cash { get; set; }      // money book: salary paid, transfers, owner money in / out of the cash box that day
+        public decimal dc_other_bank { get; set; }      // money book: same for the tracked bank accounts
         public decimal dc_bank_deposit { get; set; }
         public int? dc_deposit_account { get; set; }
         public string? dc_deposit_account_name { get; set; }

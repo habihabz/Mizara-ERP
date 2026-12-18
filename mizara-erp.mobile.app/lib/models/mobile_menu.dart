@@ -19,7 +19,7 @@ class MobileScreen {
   static const List<String> supervisorKeys = ['attendance', 'staff_salary'];
 
   static const List<String> allKeys = [
-    'my_attendance', 'cash_bank', 'reorder', 'attendance', 'staff_salary', 'shop_sales', 'items', 'new_purchase', 'purchases',
+    'my_attendance', 'cash_bank', 'money_book', 'reorder', 'attendance', 'staff_salary', 'shop_sales', 'items', 'new_purchase', 'purchases',
     'add_expense', 'expenses', 'online_orders', 'shop_documents', 'ai_assistant', 'all_menus',
   ];
 }

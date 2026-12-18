@@ -352,6 +352,8 @@
                                 <div class="line minus"><span>Savings</span><b>{{ savingsFromCash | number:'1.2-2' }}</b></div>
                                 <div class="line" *ngIf="dc.dc_purchase_cash" [ngClass]="dc.dc_purchase_cash > 0 ? 'minus' : 'plus'">
                                     <span>Purchase money</span><b>{{ (dc.dc_purchase_cash > 0 ? dc.dc_purchase_cash : -dc.dc_purchase_cash) | number:'1.2-2' }}</b></div>
+                                <div class="line" *ngIf="dc.dc_other_cash" [ngClass]="dc.dc_other_cash < 0 ? 'minus' : 'plus'" title="Salary paid, transfers and owner money (Money Book)">
+                                    <span>Salary, transfers &amp; other</span><b>{{ (dc.dc_other_cash < 0 ? -dc.dc_other_cash : dc.dc_other_cash) | number:'1.2-2' }}</b></div>
                                 <div class="line total"><span>Expected</span><b>{{ expectedCash | number:'1.2-2' }}</b></div>
                                 <div class="line"><span>Counted</span><b>{{ closingCash != null ? (closingCash | number:'1.2-2') : '—' }}</b></div>
                                 <div class="recon-result" [ngClass]="diffClass(cashDifference)">
@@ -369,6 +371,8 @@
                                 <div class="line" [ngClass]="savingsBankNet < 0 ? 'minus' : 'plus'"><span>Savings</span><b>{{ (savingsBankNet < 0 ? -savingsBankNet : savingsBankNet) | number:'1.2-2' }}</b></div>
                                 <div class="line" *ngIf="dc.dc_purchase_bank" [ngClass]="dc.dc_purchase_bank > 0 ? 'minus' : 'plus'">
                                     <span>Purchase money</span><b>{{ (dc.dc_purchase_bank > 0 ? dc.dc_purchase_bank : -dc.dc_purchase_bank) | number:'1.2-2' }}</b></div>
+                                <div class="line" *ngIf="dc.dc_other_bank" [ngClass]="dc.dc_other_bank < 0 ? 'minus' : 'plus'" title="Salary paid and transfers (Money Book)">
+                                    <span>Salary, transfers &amp; other</span><b>{{ (dc.dc_other_bank < 0 ? -dc.dc_other_bank : dc.dc_other_bank) | number:'1.2-2' }}</b></div>
                                 <div class="line total"><span>Expected</span><b>{{ expectedBank | number:'1.2-2' }}</b></div>
                                 <div class="line"><span>Closing</span><b>{{ bankClosing != null ? (bankClosing | number:'1.2-2') : '—' }}</b></div>
                                 <div class="recon-result" [ngClass]="diffClass(bankDifference)">

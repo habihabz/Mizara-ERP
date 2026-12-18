@@ -41,6 +41,7 @@ export class IExpenseService {
       ex_amount: e.ex_amount || 0,
       ex_payment_mode: e.ex_payment_mode,
       ex_account: e.ex_payment_mode === 'Bank' ? (e.ex_account || null) : null,
+      ex_pot: e.ex_payment_mode === 'Cash' ? (e.ex_pot || 0) : null,   // money book pot (0 = cash box)
       ex_reference: e.ex_reference,
       ex_remarks: e.ex_remarks,
       ex_upd_by: user

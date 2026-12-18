@@ -3,7 +3,7 @@
     Pages: bank-accounts, expenses, purchase-money, daily-cash, bank-ledger  (menu Accounts)
     API  : BankAccountController -> IBankAccount (incl. ledger), ExpenseController -> IExpense,
            PurchaseAdvanceController -> IPurchaseAdvance, DailyCashController -> IDailyCash
-    Safe to re-run.
+    Safe to re-run. Afterwards re-run create_money_book.sql: it replaces fn_bankMovements, recalcDailyCash and getDailyCash.
 
     Denomination JSON : [{"t":"N","d":500,"c":3}, {"t":"C","d":10,"c":4}]   t = N(ote) / C(oin)
     Bank balance JSON : [{"a":1,"o":15000.00,"c":17250.50}]                  a = account, o = opening, c = closing

@@ -1,0 +1,726 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/constants/api_constants.dart';
+import '../../core/services/api_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
+
+/// Entry kinds of the money book. The owner's pot is filled in by the server.
+class _Kind {
+  final String kind, label, hint;
+  final IconData icon;
+  final bool from, to;
+  const _Kind(this.kind, this.label, this.icon, this.from, this.to, this.hint);
+}
+
+const _kinds = [
+  _Kind('Transfer', 'Transfer', Icons.swap_horiz_rounded, true, true, 'Move money between pots, e.g. cash box → change'),
+  _Kind('Own money in', 'My money in', Icons.person_add_alt_rounded, false, true, 'You put your own money into a pot — the shop owes you'),
+  _Kind('Own money spent', 'Paid with my money', Icons.person_rounded, false, false, 'You paid a purchase or bill yourself — the shop owes you'),
+  _Kind('Repay owner', 'Pay me back', Icons.reply_rounded, true, false, 'The shop pays your money back from a pot'),
+  _Kind('Money in', 'Money in', Icons.south_rounded, false, true, 'Other money received into a pot'),
+  _Kind('Money out', 'Money out', Icons.north_rounded, true, false, 'Other money paid out of a pot'),
+  _Kind('Excess', 'Excess', Icons.add_circle_outline, false, true, 'Counted more than the book in a pot'),
+  _Kind('Shortage', 'Shortage', Icons.remove_circle_outline, true, false, 'Counted less than the book in a pot'),
+];
+
+IconData _potIcon(String type) => switch (type) {
+      'Cash' => Icons.payments_rounded,
+      'Change' => Icons.toll_rounded,
+      'Petty' => Icons.shopping_basket_rounded,
+      'Savings' => Icons.lock_rounded,
+      'Bank' => Icons.account_balance_rounded,
+      'Owner' => Icons.person_rounded,
+      _ => Icons.wallet_rounded,
+    };
+
+Color _potColor(String type) => switch (type) {
+      'Cash' => AppTheme.success,
+      'Change' => const Color(0xFF0891B2),
+      'Petty' => AppTheme.warning,
+      'Savings' => const Color(0xFF7C3AED),
+      'Bank' => const Color(0xFF1E3A8A),
+      'Owner' => const Color(0xFFB45309),
+      _ => AppTheme.textSecondary,
+    };
+
+/// Money book: balances of the cash box, change, petty cash, savings, banks and the owner's money,
+/// this month's movements, new transfers / own-money entries and the month-end journal for the offline ERP.
+class MoneyBookScreen extends StatefulWidget {
+  const MoneyBookScreen({super.key});
+
+  @override
+  State<MoneyBookScreen> createState() => _MoneyBookScreenState();
+}
+
+class _MoneyBookScreenState extends State<MoneyBookScreen> {
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _shops = [];
+  int _shop = 0;
+  int _pot = 0;
+  bool _lastMonth = false;
+  List<Map<String, dynamic>> _pots = [];
+  List<Map<String, dynamic>> _rows = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  Future<dynamic> _post(String endpoint, dynamic body) async {
+    final res = await ApiService.post(endpoint, body: body);
+    if (res.statusCode == 401) throw 'Your session ended. Please sign in again.';
+    if (res.statusCode == 403) throw 'You do not have the Money Book screen. Ask the admin to give it in App Menu Allocation.';
+    if (res.statusCode == 404) throw 'The server does not have the money book yet.';
+    if (res.statusCode != 200) {
+      try {
+        final j = jsonDecode(res.body);
+        if (j is Map && j['message'] != null) throw j['message'].toString();
+      } on FormatException catch (_) {}
+      throw 'Server error (${res.statusCode})';
+    }
+    return jsonDecode(res.body);
+  }
+
+  Future<void> _init() async {
+    try {
+      final shops = await _post(ApiConstants.shopsEndpoint, {});
+      _shops = (shops as List).map((e) => Map<String, dynamic>.from(e)).where((s) => Fmt.str(s['s_active_yn']) != 'N').toList()
+        ..sort((a, b) => Fmt.str(a['s_name']).compareTo(Fmt.str(b['s_name'])));
+      if (_shops.isNotEmpty) _shop = Fmt.toInt(_shops.first['s_id']);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  (DateTime, DateTime) get _period {
+    final now = DateTime.now();
+    if (_lastMonth) return (DateTime(now.year, now.month - 1, 1), DateTime(now.year, now.month, 0));
+    return (DateTime(now.year, now.month, 1), DateUtils.dateOnly(now));
+  }
+
+  Future<void> _load() async {
+    if (_shop == 0) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final (from, to) = _period;
+      final j = await _post(ApiConstants.moneyBookEndpoint,
+          {'shop': _shop, 'pot': _pot, 'from_date': Fmt.apiDate(from), 'to_date': Fmt.apiDate(to)});
+      if (!mounted) return;
+      setState(() {
+        _pots = (j['pots'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _rows = (j['rows'] as List).map((e) => Map<String, dynamic>.from(e)).toList().reversed.toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  double get _inHand => _pots.where((p) => p['mp_type'] != 'Owner').fold(0.0, (s, p) => s + Fmt.toDouble(p['mp_balance']));
+  Map<String, dynamic>? get _owner => _pots.where((p) => p['mp_type'] == 'Owner').firstOrNull;
+
+  // ─── Entry sheet ───────────────────────────────────────────
+  Future<void> _openEntry({int id = 0, String kind = 'Transfer'}) async {
+    Map<String, dynamic>? existing;
+    if (id > 0) {
+      try {
+        existing = Map<String, dynamic>.from(await _post(ApiConstants.moneyEntryEndpoint, id));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _EntrySheet(
+        shop: _shop,
+        pots: _pots.where((p) => p['mp_type'] != 'Owner').toList(),
+        existing: existing,
+        kind: kind,
+        post: _post,
+      ),
+    );
+    if (saved == true) _load();
+  }
+
+  void _openJournal() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => _JournalScreen(shop: _shop, post: _post)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Money Book'),
+        actions: [
+          IconButton(tooltip: 'Month-end journal', icon: const Icon(Icons.receipt_long_rounded), onPressed: _shop == 0 ? null : _openJournal),
+          IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _load),
+        ],
+      ),
+      floatingActionButton: _shop == 0
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openEntry(),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Entry'),
+            ),
+      body: _error != null && _pots.isEmpty
+          ? _message(_error!)
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 90),
+                children: [
+                  if (_shops.length > 1) _shopPicker(),
+                  _summary(),
+                  const SizedBox(height: 10),
+                  _potGrid(),
+                  const SizedBox(height: 10),
+                  _quickActions(),
+                  const SizedBox(height: 10),
+                  _periodBar(),
+                  if (_loading) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+                  if (!_loading && _rows.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: Text('No movements in this period', style: TextStyle(color: AppTheme.textSecondary))),
+                    ),
+                  ..._rows.map(_rowTile),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _message(String text) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.info_outline_rounded, size: 40, color: AppTheme.textMuted),
+            const SizedBox(height: 8),
+            Text(text, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: _init, child: const Text('Try again')),
+          ]),
+        ),
+      );
+
+  Widget _shopPicker() => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: DropdownButtonFormField<int>(
+          initialValue: _shop,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Shop', isDense: true, border: OutlineInputBorder()),
+          items: _shops.map((s) => DropdownMenuItem(value: Fmt.toInt(s['s_id']), child: Text(Fmt.str(s['s_name'])))).toList(),
+          onChanged: (v) {
+            _shop = v ?? 0;
+            _pot = 0;
+            _load();
+          },
+        ),
+      );
+
+  Widget _summary() {
+    final o = _owner;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF0F172A), AppTheme.primaryDark, AppTheme.primary]),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Money in hand & bank', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(Fmt.money(_inHand), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ),
+        if (o != null)
+          Flexible(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              const Text('Shop owes you', style: TextStyle(color: Color(0xFFFDE68A), fontSize: 12)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(Fmt.money(o['mp_balance'], compact: true),
+                    style: const TextStyle(color: Color(0xFFFDE68A), fontSize: 16, fontWeight: FontWeight.w700)),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _potGrid() => LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth > 600 ? 4 : (c.maxWidth > 380 ? 3 : 2);
+        final w = (c.maxWidth - (cols - 1) * 8) / cols;
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _pots.map((p) {
+            final id = Fmt.toInt(p['mp_id']);
+            final type = Fmt.str(p['mp_type']);
+            final bal = Fmt.toDouble(p['mp_balance']);
+            final active = _pot == id;
+            return SizedBox(
+              width: w,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  _pot = active ? 0 : id;
+                  _load();
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: active ? _potColor(type).withValues(alpha: 0.12) : AppTheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: active ? _potColor(type) : AppTheme.border),
+                  ),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Icon(_potIcon(type), size: 16, color: _potColor(type)),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(Fmt.str(p['mp_name']), maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                      ),
+                    ]),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(Fmt.money(bal, compact: true),
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: bal < 0 ? AppTheme.danger : AppTheme.textPrimary)),
+                    ),
+                    if (type == 'Owner') const Text('owed to you', style: TextStyle(fontSize: 10, color: Color(0xFFB45309))),
+                  ]),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      });
+
+  Widget _quickActions() => Wrap(spacing: 8, runSpacing: 6, children: [
+        ActionChip(avatar: const Icon(Icons.swap_horiz_rounded, size: 18), label: const Text('Transfer'), onPressed: () => _openEntry()),
+        ActionChip(
+            avatar: const Icon(Icons.person_rounded, size: 18),
+            label: const Text('Paid with my money'),
+            onPressed: () => _openEntry(kind: 'Own money spent')),
+        ActionChip(avatar: const Icon(Icons.reply_rounded, size: 18), label: const Text('Pay me back'), onPressed: () => _openEntry(kind: 'Repay owner')),
+      ]);
+
+  Widget _periodBar() {
+    final pot = _pots.where((p) => Fmt.toInt(p['mp_id']) == _pot).firstOrNull;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(children: [
+        Expanded(
+          child: Text(pot == null ? 'All pots' : Fmt.str(pot['mp_name']),
+              style: const TextStyle(fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+        ),
+        SegmentedButton<bool>(
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, label: Text('This month')),
+            ButtonSegment(value: true, label: Text('Last month')),
+          ],
+          selected: {_lastMonth},
+          onSelectionChanged: (s) {
+            _lastMonth = s.first;
+            _load();
+          },
+        ),
+      ]),
+    );
+  }
+
+  Widget _rowTile(Map<String, dynamic> r) {
+    final inn = Fmt.toDouble(r['mv_in']);
+    final out = Fmt.toDouble(r['mv_out']);
+    final entry = Fmt.toInt(r['mv_entry']);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 6),
+      child: ListTile(
+        dense: true,
+        onTap: entry > 0 ? () => _openEntry(id: entry) : null,
+        leading: Icon(_potIcon(Fmt.str(r['mp_type'])), color: _potColor(Fmt.str(r['mp_type']))),
+        title: Text('${Fmt.str(r['mv_type'])} · ${Fmt.str(r['mp_name'])}',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text('${Fmt.day(r['mv_date'])} · ${Fmt.str(r['mv_description'])}', maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(inn > 0 ? '+${Fmt.money(inn, compact: true)}' : '−${Fmt.money(out, compact: true)}',
+              style: TextStyle(fontWeight: FontWeight.w800, color: inn > 0 ? AppTheme.success : AppTheme.danger)),
+          Text(Fmt.money(r['mv_balance'], compact: true), style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// New / edit money entry.
+class _EntrySheet extends StatefulWidget {
+  final int shop;
+  final List<Map<String, dynamic>> pots;
+  final Map<String, dynamic>? existing;
+  final String kind;
+  final Future<dynamic> Function(String, dynamic) post;
+  const _EntrySheet({required this.shop, required this.pots, required this.existing, required this.kind, required this.post});
+
+  @override
+  State<_EntrySheet> createState() => _EntrySheetState();
+}
+
+class _EntrySheetState extends State<_EntrySheet> {
+  late String _kind;
+  late DateTime _date;
+  int? _from, _to;
+  final _amount = TextEditingController();
+  final _remarks = TextEditingController();
+  bool _saving = false;
+
+  int get _id => Fmt.toInt(widget.existing?['me_id']);
+  _Kind get _def => _kinds.firstWhere((k) => k.kind == _kind, orElse: () => _kinds.first);
+  int? get _cash => widget.pots.where((p) => p['mp_type'] == 'Cash').map((p) => Fmt.toInt(p['mp_id'])).firstOrNull;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _kind = e != null ? Fmt.str(e['me_kind']) : widget.kind;
+    _date = Fmt.date(e?['me_date']) ?? DateUtils.dateOnly(DateTime.now());
+    _from = Fmt.toInt(e?['me_from_pot']) > 0 ? Fmt.toInt(e?['me_from_pot']) : null;
+    _to = Fmt.toInt(e?['me_to_pot']) > 0 ? Fmt.toInt(e?['me_to_pot']) : null;
+    if (e != null) {
+      _amount.text = Fmt.toDouble(e['me_amount']).toStringAsFixed(2);
+      _remarks.text = Fmt.str(e['me_remarks']);
+    }
+    _setKind(_kind);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _remarks.dispose();
+    super.dispose();
+  }
+
+  void _setKind(String k) {
+    _kind = k;
+    if (!_def.from) {
+      _from = null;
+    } else {
+      _from ??= _cash;
+    }
+    if (!_def.to) {
+      _to = null;
+    } else if (_to == null || _to == _from) {
+      _to = widget.pots.map((p) => Fmt.toInt(p['mp_id'])).where((id) => id != _from).firstOrNull;
+    }
+  }
+
+  void _toast(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  Future<void> _save() async {
+    final amount = double.tryParse(_amount.text.trim()) ?? 0;
+    if (amount <= 0) return _toast('Please enter the amount');
+    if (_def.from && _from == null) return _toast('Choose where the money comes from');
+    if (_def.to && _to == null) return _toast('Choose where the money goes');
+    setState(() => _saving = true);
+    try {
+      final r = await widget.post(ApiConstants.moneyEntrySaveEndpoint, {
+        'me_id': _id,
+        'me_shop': widget.shop,
+        'me_date': Fmt.apiDate(_date),
+        'me_kind': _kind,
+        'me_from_pot': _from,
+        'me_to_pot': _to,
+        'me_amount': amount,
+        'me_remarks': _remarks.text.trim(),
+      });
+      if (!mounted) return;
+      if (Fmt.toInt(r['id']) > 0) {
+        Navigator.pop(context, true);
+      } else {
+        _toast(Fmt.str(r['message']));
+      }
+    } catch (e) {
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete this entry?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete', style: TextStyle(color: AppTheme.danger))),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final r = await widget.post(ApiConstants.moneyEntryDeleteEndpoint, _id);
+      if (!mounted) return;
+      if (Fmt.toInt(r['id']) > 0) {
+        Navigator.pop(context, true);
+      } else {
+        _toast(Fmt.str(r['message']));
+      }
+    } catch (e) {
+      _toast(e.toString());
+    }
+  }
+
+  Widget _potField(String label, int? value, ValueChanged<int?> onChanged, {int? exclude}) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: DropdownButtonFormField<int>(
+          key: ValueKey('$label-$_kind-$exclude'),
+          initialValue: widget.pots.any((p) => Fmt.toInt(p['mp_id']) == value) ? value : null,
+          isExpanded: true,
+          decoration: InputDecoration(labelText: label, border: const OutlineInputBorder(), isDense: true),
+          items: widget.pots
+              .where((p) => Fmt.toInt(p['mp_id']) != exclude)
+              .map((p) => DropdownMenuItem(
+                  value: Fmt.toInt(p['mp_id']),
+                  child: Text('${Fmt.str(p['mp_name'])}  (${Fmt.money(p['mp_balance'], compact: true)})', overflow: TextOverflow.ellipsis)))
+              .toList(),
+          onChanged: onChanged,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(_id > 0 ? 'Edit entry #$_id' : 'New money entry', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: _kinds
+                .map((k) => ChoiceChip(
+                      avatar: Icon(k.icon, size: 16),
+                      label: Text(k.label),
+                      selected: _kind == k.kind,
+                      onSelected: (_) => setState(() => _setKind(k.kind)),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 6),
+          Text(_def.hint, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: InkWell(
+                onTap: () async {
+                  final d = await showDatePicker(
+                      context: context, initialDate: _date, firstDate: DateTime(2026), lastDate: DateTime.now());
+                  if (d != null) setState(() => _date = d);
+                },
+                child: InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Date', border: OutlineInputBorder(), isDense: true),
+                  child: Text(Fmt.day(_date)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _amount,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder(), isDense: true),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          if (_def.from) _potField('From', _from, (v) => setState(() => _from = v)),
+          if (_def.to) _potField('To', _to, (v) => setState(() => _to = v), exclude: _from),
+          TextField(
+            controller: _remarks,
+            maxLength: 500,
+            decoration: InputDecoration(
+              labelText: _kind == 'Own money spent' ? 'What did you pay for? (supplier, bill no …)' : 'Remarks',
+              border: const OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            if (_id > 0) TextButton.icon(onPressed: _delete, icon: const Icon(Icons.delete_outline, color: AppTheme.danger), label: const Text('Delete')),
+            const Spacer(),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: _saving ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
+              label: const Text('Save'),
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Month-end journal: vouchers to enter in the offline ERP, and pot balances on the last day.
+class _JournalScreen extends StatefulWidget {
+  final int shop;
+  final Future<dynamic> Function(String, dynamic) post;
+  const _JournalScreen({required this.shop, required this.post});
+
+  @override
+  State<_JournalScreen> createState() => _JournalScreenState();
+}
+
+class _JournalScreenState extends State<_JournalScreen> {
+  late DateTime _month;
+  bool _loading = true;
+  String? _error;
+  List<Map<String, dynamic>> _lines = [];
+  List<Map<String, dynamic>> _pots = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _month = DateTime(now.year, now.month - 1, 1);
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final m = '${_month.year}-${_month.month.toString().padLeft(2, '0')}';
+      final j = await widget.post(ApiConstants.moneyJournalEndpoint, {'shop': widget.shop, 'month': m});
+      if (!mounted) return;
+      setState(() {
+        _lines = (j['rows'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _pots = (j['pots'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  void _shift(int months) {
+    _month = DateTime(_month.year, _month.month + months, 1);
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vouchers = <int, List<Map<String, dynamic>>>{};
+    for (final l in _lines) {
+      vouchers.putIfAbsent(Fmt.toInt(l['je_voucher']), () => []).add(l);
+    }
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Month-end journal')),
+      body: ListView(padding: const EdgeInsets.all(12), children: [
+        Row(children: [
+          IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_left)),
+          Expanded(
+            child: Text('${months[_month.month - 1]} ${_month.year}',
+                textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_right)),
+        ]),
+        const Text('Enter these vouchers in the offline ERP, dated the last day of the month. Purchase money has its own journal.',
+            style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        const SizedBox(height: 8),
+        if (_loading) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+        if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: const TextStyle(color: AppTheme.danger))),
+        if (!_loading && _error == null && vouchers.isEmpty)
+          const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Nothing to post for this month'))),
+        ...vouchers.entries.map((v) {
+          final first = v.value.first;
+          return Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('#${v.key} ${Fmt.str(first['je_voucher_type'])} · ${Fmt.str(first['je_section'])}',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                Text(Fmt.day(first['je_date']), style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                const Divider(height: 12),
+                ...v.value.map((l) {
+                  final dr = Fmt.toDouble(l['je_debit']);
+                  return Padding(
+                    padding: EdgeInsets.only(left: dr > 0 ? 0 : 18, bottom: 4),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text('${dr > 0 ? 'Dr' : 'Cr'}  ${Fmt.str(l['je_account'])}',
+                              style: TextStyle(fontWeight: dr > 0 ? FontWeight.w700 : FontWeight.w500)),
+                          Text(Fmt.str(l['je_narration']),
+                              maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                        ]),
+                      ),
+                      Text(Fmt.money(dr > 0 ? dr : l['je_credit'], compact: true), style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ]),
+                  );
+                }),
+              ]),
+            ),
+          );
+        }),
+        if (_pots.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          const Text('Balances on the last day', style: TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          ..._pots.map((p) => ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(_potIcon(Fmt.str(p['mp_type'])), color: _potColor(Fmt.str(p['mp_type']))),
+                title: Text(Fmt.str(p['mp_name'])),
+                subtitle: Text(Fmt.str(p['mp_ledger_name'])),
+                trailing: Text('${Fmt.money(p['mp_balance'], compact: true)}${p['mp_type'] == 'Owner' ? ' Cr' : ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+              )),
+        ],
+      ]),
+    );
+  }
+}

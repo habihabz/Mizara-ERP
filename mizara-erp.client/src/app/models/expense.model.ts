@@ -14,6 +14,7 @@ export class Expense {
   ex_reference: string = '';
   ex_remarks: string = '';
   ex_purchase_advance: number | null = null;   // paid out of purchase money (ex_payment_mode 'Purchase')
+  ex_pot: number | null = null;   // money book pot it was paid from (null = cash box)
   ex_cre_by_name: string = '';
   ex_cre_date: string | null = null;
 }

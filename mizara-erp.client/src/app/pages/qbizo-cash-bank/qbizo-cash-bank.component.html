@@ -47,7 +47,7 @@
           [getRowStyle]="getRowStyle" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
       </div>
       <div class="x_panel" *ngIf="erpBanks.length">
-        <div class="cb-ph"><h2>ERP bank accounts</h2><a routerLink="/bank-ledger" class="small">Bank ledger →</a></div>
+        <div class="cb-ph"><h2>Money book</h2><a routerLink="/money-book" class="small">Open money book →</a></div>
         <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" domLayout="autoHeight"
           [rowData]="erpBanks" [columnDefs]="bankCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="bankTotal"
           [getRowStyle]="getRowStyle" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>

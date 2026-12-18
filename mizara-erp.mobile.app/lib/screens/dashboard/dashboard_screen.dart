@@ -19,6 +19,7 @@ import '../purchase/purchase_form_screen.dart';
 import '../purchase/purchase_list_screen.dart';
 import '../expenses/expense_list_screen.dart';
 import '../money/cash_bank_screen.dart';
+import '../money/money_book_screen.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
@@ -438,6 +439,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             drawer: 'My Attendance & Pay'),
         'cash_bank': _AppScreen('Cash & Bank', 'Cash box, bank', Icons.account_balance_wallet_rounded,
             const Color(0xFF07533D), () => _push(const CashBankScreen())),
+        'money_book': _AppScreen('Money Book', 'Pots, owner, journal', Icons.savings_rounded, const Color(0xFF7C3AED),
+            () => _push(const MoneyBookScreen())),
         'reorder': _AppScreen('Reorder', 'By supplier', Icons.local_shipping_rounded, AppTheme.warning,
             () => _push(const SupplierReorderScreen()),
             drawer: 'Reorder by Supplier'),

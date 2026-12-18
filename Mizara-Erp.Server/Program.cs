@@ -182,6 +182,7 @@ builder.Services.AddHostedService<ShopOrderWorker>();
 builder.Services.AddTransient<IBankAccount, BankAccountRepository>();
 builder.Services.AddTransient<IDailyCash, DailyCashRepository>();
 builder.Services.AddTransient<IExpense, ExpenseRepository>();
+builder.Services.AddTransient<IMoneyBook, MoneyBookRepository>();
 builder.Services.AddTransient<IPurchaseAdvance, PurchaseAdvanceRepository>();
 builder.Services.AddTransient<IErrorLog, ErrorLogRepository>();
 builder.Services.AddTransient<IReport, ReportRepository>();

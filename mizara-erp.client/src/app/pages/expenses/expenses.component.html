@@ -162,6 +162,14 @@
                         </button>
                     </div>
                     <div class="ex-grid2 mt-2">
+                        <div class="ex-field" *ngIf="expense.ex_payment_mode === 'Cash' && cashPots.length">
+                            <label for="ex_pot">Paid From</label>
+                            <select id="ex_pot" class="form-control" [(ngModel)]="expense.ex_pot" name="ex_pot">
+                                <option [ngValue]="null">Cash box (till)</option>
+                                <option *ngFor="let p of cashPots" [ngValue]="p.mp_id">
+                                    {{ p.mp_type === 'Owner' ? 'My own money (shop owes me)' : p.mp_name }}</option>
+                            </select>
+                        </div>
                         <div class="ex-field" *ngIf="expense.ex_payment_mode === 'Bank'">
                             <label for="ex_account">Paid From Account <span class="req">*</span></label>
                             <select id="ex_account" class="form-control" [(ngModel)]="expense.ex_account" name="ex_account">

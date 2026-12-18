@@ -20,6 +20,7 @@ namespace Mizara_Erp.Server.Models
         public string? ex_reference { get; set; }
         public string? ex_remarks { get; set; }
         public int? ex_purchase_advance { get; set; }   // set when paid out of purchase money (ex_payment_mode 'Purchase')
+        public int? ex_pot { get; set; }                // MoneyPots.mp_id when a cash expense is paid from another pot (petty cash, owner, ...)
         public int? ex_cre_by { get; set; }
         public string? ex_cre_by_name { get; set; }
         public DateTime? ex_cre_date { get; set; }

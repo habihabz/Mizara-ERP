@@ -90,6 +90,7 @@ import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.compo
 import { DailyCashComponent } from './pages/daily-cash/daily-cash.component';
 import { ExpensesComponent } from './pages/expenses/expenses.component';
 import { BankLedgerComponent } from './pages/bank-ledger/bank-ledger.component';
+import { MoneyBookComponent } from './pages/money-book/money-book.component';
 import { PurchaseMoneyComponent } from './pages/purchase-money/purchase-money.component';
 import { CountryCodesComponent } from './pages/country.codes/country.codes.component';
 
@@ -170,6 +171,7 @@ const jwtConfig: JwtModuleOptions = {
     DailyCashComponent,
     ExpensesComponent,
     BankLedgerComponent,
+    MoneyBookComponent,
     PurchaseMoneyComponent,
     CountryCodesComponent,
     ChatComponent,

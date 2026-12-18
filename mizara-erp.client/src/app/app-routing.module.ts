@@ -43,6 +43,7 @@ import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.compo
 import { DailyCashComponent } from './pages/daily-cash/daily-cash.component';
 import { ExpensesComponent } from './pages/expenses/expenses.component';
 import { BankLedgerComponent } from './pages/bank-ledger/bank-ledger.component';
+import { MoneyBookComponent } from './pages/money-book/money-book.component';
 import { PurchaseMoneyComponent } from './pages/purchase-money/purchase-money.component';
 import { CountryCodesComponent } from './pages/country.codes/country.codes.component';
 import { AiRulesComponent } from './pages/ai-rules/ai-rules.component';
@@ -116,6 +117,7 @@ const routes: Routes = [
       { path: 'expenses', component: ExpensesComponent },
       { path: 'purchase-money', component: PurchaseMoneyComponent },
       { path: 'bank-ledger', component: BankLedgerComponent },
+      { path: 'money-book', component: MoneyBookComponent },
       { path: 'country-codes', component: CountryCodesComponent },
 
       // AI assistant

@@ -1,0 +1,1073 @@
+-- =====================================================================
+-- Money Book — where the shop's money actually is, pot by pot.
+--   * MoneyPots    (mp_)  per shop: Cash box, Change, Petty cash, Savings box, Owner's money,
+--                         plus one pot per bank account (mp_bank_account; shop 0 = shared account).
+--   * MoneyEntries (me_)  manual movements: transfers between pots, money in / out,
+--                         excess / shortage of a pot, owner's own money spent / put in / repaid.
+--   * fn_moneyMovements(@pot)  every movement of a pot, from its opening date:
+--         Daily Cash (cash sales, deposits, savings, excess / shortage at close), expenses,
+--         purchase money taken / returned, salary advances and payments, money entries.
+--     Bank pots reuse fn_bankMovements (extended here with salary and money entries).
+--   * Owner's money balance = amount the shop owes the owner (own money in / spent raises it,
+--     repaying lowers it). Expenses can be paid from any pot (Expenses.ex_pot).
+--   * Daily Cash: dc_other_cash / dc_other_bank = salary paid and money-entry movements of the
+--     cash box / tracked bank accounts that day (from MONEY_BOOK_START). Cash expenses paid from
+--     another pot (ex_pot) no longer reduce the cash box.
+--
+-- Re-runnable. Run AFTER create_cash_management.sql and create_staff_salary.sql — and re-run it
+-- whenever create_cash_management.sql is run again (it replaces fn_bankMovements,
+-- recalcDailyCash and getDailyCash with the money book versions).
+-- =====================================================================
+
+-- ─── Start date ───────────────────────────────────────────────────
+IF NOT EXISTS (SELECT 1 FROM dbo.Constants WHERE cn_key = 'MONEY_BOOK_START')
+    INSERT INTO dbo.Constants (cn_key, cn_name, cn_value_type, cn_value, cn_description, cn_cre_by, cn_cre_date)
+    VALUES ('MONEY_BOOK_START', 'Money Book Start Date', 'Text', '2027-01-01',
+            'First day of the money book (pots opening balances; salary and transfers count in Daily Cash from this day)', 1, dbo.GetGulfTime());
+GO
+
+CREATE OR ALTER FUNCTION dbo.fn_moneyBookStart()
+RETURNS DATE
+AS
+BEGIN
+    RETURN ISNULL(TRY_CAST((SELECT TOP 1 cn_value FROM dbo.Constants WHERE cn_key = 'MONEY_BOOK_START') AS DATE), '2027-01-01');
+END;
+GO
+
+-- ─── Tables ───────────────────────────────────────────────────────
+IF OBJECT_ID('dbo.MoneyPots', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MoneyPots
+    (
+        mp_id              INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_MoneyPots PRIMARY KEY,
+        mp_shop            INT           NOT NULL,      -- Shops.s_id, 0 = shared bank account
+        mp_type            VARCHAR(10)   NOT NULL
+                           CONSTRAINT CK_MoneyPots_Type CHECK (mp_type IN ('Cash', 'Change', 'Petty', 'Savings', 'Bank', 'Owner')),
+        mp_name            NVARCHAR(100) NOT NULL,
+        mp_bank_account    INT           NULL,          -- BankAccounts.ba_id when mp_type = 'Bank'
+        mp_opening_balance DECIMAL(14,2) NOT NULL CONSTRAINT DF_MoneyPots_Opening DEFAULT (0),
+        mp_opening_date    DATE          NOT NULL,
+        mp_sort            INT           NOT NULL CONSTRAINT DF_MoneyPots_Sort DEFAULT (0),
+        mp_active_yn       CHAR(1)       NOT NULL CONSTRAINT DF_MoneyPots_Active DEFAULT ('Y'),
+        mp_cre_by          INT           NULL,
+        mp_cre_date        DATETIME      NOT NULL CONSTRAINT DF_MoneyPots_CreDate DEFAULT (dbo.GetGulfTime()),
+        mp_upd_by          INT           NULL,
+        mp_upd_date        DATETIME      NULL
+    );
+    CREATE UNIQUE INDEX UQ_MoneyPots_ShopType ON dbo.MoneyPots (mp_shop, mp_type) WHERE mp_type <> 'Bank';
+    CREATE UNIQUE INDEX UQ_MoneyPots_Bank ON dbo.MoneyPots (mp_bank_account) WHERE mp_bank_account IS NOT NULL;
+END;
+GO
+
+IF OBJECT_ID('dbo.MoneyEntries', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.MoneyEntries
+    (
+        me_id        INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_MoneyEntries PRIMARY KEY,
+        me_shop      INT           NOT NULL,
+        me_date      DATE          NOT NULL,
+        me_kind      VARCHAR(20)   NOT NULL
+                     CONSTRAINT CK_MoneyEntries_Kind CHECK (me_kind IN ('Transfer', 'Money in', 'Money out', 'Excess', 'Shortage',
+                                                                       'Own money in', 'Own money spent', 'Repay owner')),
+        me_from_pot  INT           NULL,      -- MoneyPots.mp_id, money leaves this pot
+        me_to_pot    INT           NULL,      -- MoneyPots.mp_id, money arrives in this pot
+        me_amount    DECIMAL(14,2) NOT NULL CONSTRAINT CK_MoneyEntries_Amount CHECK (me_amount > 0),
+        me_remarks   NVARCHAR(500) NULL,
+        me_cre_by    INT           NULL,
+        me_cre_date  DATETIME      NOT NULL CONSTRAINT DF_MoneyEntries_CreDate DEFAULT (dbo.GetGulfTime()),
+        me_upd_by    INT           NULL,
+        me_upd_date  DATETIME      NULL
+    );
+    CREATE INDEX IX_MoneyEntries_ShopDate ON dbo.MoneyEntries (me_shop, me_date);
+END;
+GO
+
+IF COL_LENGTH('dbo.MoneyPots', 'mp_ledger')  IS NULL ALTER TABLE dbo.MoneyPots ADD mp_ledger NVARCHAR(200) NULL;   -- ledger name in the offline ERP (blank = default)
+IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
+IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
+IF COL_LENGTH('dbo.DailyCash', 'dc_other_bank') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_bank DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherBank DEFAULT (0);
+GO
+
+-- ─── Pots: create the standard pots of every shop and one per bank account ───
+CREATE OR ALTER PROCEDURE dbo.ensureMoneyPots
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @start DATE = dbo.fn_moneyBookStart();
+
+    INSERT INTO dbo.MoneyPots (mp_shop, mp_type, mp_name, mp_opening_date, mp_sort, mp_cre_by)
+    SELECT s.s_id, t.t, t.n, @start, t.o, 1
+    FROM dbo.Shops s
+    CROSS JOIN (VALUES ('Cash', N'Cash box', 1), ('Change', N'Change', 2), ('Petty', N'Petty cash', 3),
+                       ('Savings', N'Savings box', 4), ('Owner', N'Owner''s money', 90)) t(t, n, o)
+    WHERE NOT EXISTS (SELECT 1 FROM dbo.MoneyPots p WHERE p.mp_shop = s.s_id AND p.mp_type = t.t);
+
+    INSERT INTO dbo.MoneyPots (mp_shop, mp_type, mp_name, mp_bank_account, mp_opening_date, mp_sort, mp_cre_by)
+    SELECT ISNULL(b.ba_shop, 0), 'Bank', b.ba_name, b.ba_id, @start,
+           CASE WHEN b.ba_type = 'Savings' THEN 20 ELSE 10 END, 1
+    FROM dbo.BankAccounts b
+    WHERE b.ba_active_yn = 'Y'
+      AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots p WHERE p.mp_bank_account = b.ba_id);
+
+    -- keep bank pot names / shops in step with the account
+    UPDATE p SET mp_name = b.ba_name, mp_shop = ISNULL(b.ba_shop, 0)
+    FROM dbo.MoneyPots p JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+    WHERE p.mp_name <> b.ba_name OR p.mp_shop <> ISNULL(b.ba_shop, 0);
+END;
+GO
+EXEC dbo.ensureMoneyPots;
+GO
+
+-- ─── Ledger names for the offline ERP journal ─────────────────────
+INSERT INTO dbo.Constants (cn_key, cn_name, cn_value_type, cn_value, cn_description, cn_cre_by, cn_cre_date)
+SELECT v.k, v.n, 'Text', v.v, v.d, 1, dbo.GetGulfTime()
+FROM (VALUES
+    ('LEDGER_OWNER_CAPITAL', 'Ledger: Owner''s Capital', 'Capital Account',
+     'Ledger for money the owner puts in, spends for the shop or takes back (money book journal)'),
+    ('LEDGER_SALARY', 'Ledger: Salary', 'Salary & Wages',
+     'Ledger debited with salary and salary advances paid (money book journal)'),
+    ('LEDGER_CASH_DIFFERENCE', 'Ledger: Cash Short & Excess', 'Cash Short & Excess',
+     'Ledger for cash excess / shortage found when counting (money book journal)'),
+    ('LEDGER_OTHER_RECEIPTS', 'Ledger: Other Receipts', 'Other Income',
+     'Ledger credited for other money received into a pot (money book journal)'),
+    ('LEDGER_OTHER_PAYMENTS', 'Ledger: Other Payments', 'Other Expenses',
+     'Ledger debited for other money paid out of a pot (money book journal)'),
+    ('LEDGER_CHANGE', 'Ledger: Change', 'Cash - Change', 'Default ledger of the Change pot (money book journal)'),
+    ('LEDGER_PETTY_CASH', 'Ledger: Petty Cash', 'Petty Cash', 'Default ledger of the Petty cash pot (money book journal)'),
+    ('LEDGER_SAVINGS_BOX', 'Ledger: Savings Box', 'Cash - Savings', 'Default ledger of the Savings box pot (money book journal)')) v(k, n, v, d)
+WHERE NOT EXISTS (SELECT 1 FROM dbo.Constants WHERE cn_key = v.k);
+GO
+
+CREATE OR ALTER FUNCTION dbo.fn_ledgerName (@key VARCHAR(50), @default NVARCHAR(200))
+RETURNS NVARCHAR(200)
+AS
+BEGIN
+    RETURN ISNULL((SELECT TOP 1 NULLIF(LTRIM(RTRIM(cn_value)), N'') FROM dbo.Constants WHERE cn_key = @key), @default);
+END;
+GO
+
+-- Ledger of a pot: its own mp_ledger, else the default for its type (bank: the account name).
+CREATE OR ALTER FUNCTION dbo.fn_potLedger (@pot INT)
+RETURNS NVARCHAR(200)
+AS
+BEGIN
+    RETURN (SELECT ISNULL(NULLIF(p.mp_ledger, N''),
+                   CASE p.mp_type
+                        WHEN 'Cash'    THEN dbo.fn_ledgerName('LEDGER_CASH_ACCOUNT', N'Cash in Hand')
+                        WHEN 'Change'  THEN dbo.fn_ledgerName('LEDGER_CHANGE', N'Cash - Change')
+                        WHEN 'Petty'   THEN dbo.fn_ledgerName('LEDGER_PETTY_CASH', N'Petty Cash')
+                        WHEN 'Savings' THEN dbo.fn_ledgerName('LEDGER_SAVINGS_BOX', N'Cash - Savings')
+                        WHEN 'Owner'   THEN dbo.fn_ledgerName('LEDGER_OWNER_CAPITAL', N'Capital Account')
+                        ELSE ISNULL(b.ba_name, p.mp_name) END)
+            FROM dbo.MoneyPots p LEFT JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+            WHERE p.mp_id = @pot);
+END;
+GO
+
+-- ─── Bank movements (replaces the cash-management version: + salary and money entries) ───
+CREATE OR ALTER FUNCTION dbo.fn_bankMovements (@account INT)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT d.dc_date AS mv_date, 1 AS mv_sort,
+           CAST(N'Collection' AS NVARCHAR(30))                 AS mv_type,
+           CAST(N'Card / UPI / bank sales' AS NVARCHAR(600))   AS mv_description,
+           CAST(s.s_name AS NVARCHAR(200))                     AS mv_shop,
+           CAST(CONCAT(N'Daily Cash #', d.dc_id) AS NVARCHAR(100)) AS mv_reference,
+           CAST(0 AS DECIMAL(14,2))                            AS mv_debit,
+           d.dc_erp_bank                                       AS mv_credit,
+           CAST(NULL AS DECIMAL(14,2))                         AS mv_entered,
+           d.dc_id                                             AS mv_source
+    FROM dbo.DailyCash d JOIN dbo.Shops s ON s.s_id = d.dc_shop
+    WHERE d.dc_collection_account = @account AND d.dc_erp_bank > 0
+
+    UNION ALL
+    SELECT d.dc_date, 2, N'Cash deposit', N'Cash deposited from shop', s.s_name, CONCAT(N'Daily Cash #', d.dc_id),
+           0, d.dc_bank_deposit, NULL, d.dc_id
+    FROM dbo.DailyCash d JOIN dbo.Shops s ON s.s_id = d.dc_shop
+    WHERE d.dc_deposit_account = @account AND d.dc_bank_deposit > 0
+
+    UNION ALL
+    SELECT d.dc_date, 3, N'Savings in', CASE WHEN d.dc_savings_source = 'Bank' THEN N'Savings transferred from collection account'
+                                             ELSE N'Savings deposited from cash' END,
+           s.s_name, CONCAT(N'Daily Cash #', d.dc_id), 0, d.dc_savings, NULL, d.dc_id
+    FROM dbo.DailyCash d JOIN dbo.Shops s ON s.s_id = d.dc_shop
+    WHERE d.dc_savings_account = @account AND d.dc_savings > 0
+
+    UNION ALL
+    SELECT d.dc_date, 4, N'Savings out', CONCAT(N'Savings moved to ', ISNULL(sa.ba_name, N'savings box')),
+           s.s_name, CONCAT(N'Daily Cash #', d.dc_id), d.dc_savings, 0, NULL, d.dc_id
+    FROM dbo.DailyCash d JOIN dbo.Shops s ON s.s_id = d.dc_shop
+    LEFT JOIN dbo.BankAccounts sa ON sa.ba_id = d.dc_savings_account
+    WHERE d.dc_collection_account = @account AND d.dc_savings_source = 'Bank' AND d.dc_savings > 0
+
+    UNION ALL
+    SELECT e.ex_date, 5, N'Expense',
+           CONCAT(ISNULL(c.md_name + N' - ', N''), e.ex_description, ISNULL(N' (' + NULLIF(e.ex_paid_to, N'') + N')', N'')),
+           s.s_name, ISNULL(NULLIF(e.ex_reference, N''), CONCAT(N'Expense #', e.ex_id)), e.ex_amount, 0, NULL, e.ex_id
+    FROM dbo.Expenses e JOIN dbo.Shops s ON s.s_id = e.ex_shop
+    LEFT JOIN dbo.MasterData c ON c.md_id = e.ex_category
+    WHERE e.ex_payment_mode = 'Bank' AND e.ex_account = @account
+
+    UNION ALL
+    SELECT p.pa_date, 6, N'Purchase money',
+           CONCAT(N'Taken for purchase', ISNULL(N' - ' + NULLIF(p.pa_purpose, N''), N''), ISNULL(N' (' + NULLIF(p.pa_person, N'') + N')', N'')),
+           s.s_name, ISNULL(NULLIF(p.pa_bank_reference, N''), CONCAT(N'Purchase Money #', p.pa_id)), p.pa_bank_taken, 0, NULL, p.pa_id
+    FROM dbo.PurchaseAdvances p JOIN dbo.Shops s ON s.s_id = p.pa_shop
+    WHERE p.pa_bank_account = @account AND p.pa_bank_taken > 0
+
+    UNION ALL
+    SELECT p.pa_settle_date, 7, N'Purchase return',
+           CONCAT(N'Balance returned from purchase', ISNULL(N' - ' + NULLIF(p.pa_purpose, N''), N'')),
+           s.s_name, CONCAT(N'Purchase Money #', p.pa_id), 0, p.pa_bank_returned, NULL, p.pa_id
+    FROM dbo.PurchaseAdvances p JOIN dbo.Shops s ON s.s_id = p.pa_shop
+    WHERE p.pa_return_account = @account AND p.pa_status = 'Settled' AND p.pa_bank_returned > 0
+
+    UNION ALL
+    SELECT a.sa_date, 8, N'Salary advance', CONCAT(N'Advance to ', e.e_name, ISNULL(N' - ' + NULLIF(a.sa_remarks, N''), N'')),
+           s.s_name, CONCAT(N'Advance #', a.sa_id), a.sa_amount, 0, NULL, a.sa_id
+    FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
+    LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
+    WHERE a.sa_payment_mode = 'Bank' AND a.sa_account = @account
+
+    UNION ALL
+    SELECT r.sr_paid_date, 8, N'Salary', CONCAT(N'Salary ', FORMAT(r.sr_month, 'MMM yyyy'), N' - ', e.e_name),
+           s.s_name, CONCAT(N'Salary #', r.sr_id), r.sr_net, 0, NULL, r.sr_id
+    FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
+    LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
+    WHERE r.sr_paid_mode = 'Bank' AND r.sr_account = @account AND r.sr_net > 0
+
+    UNION ALL
+    SELECT m.me_date, 11, CAST(m.me_kind AS NVARCHAR(30)),
+           CONCAT(CASE WHEN tp.mp_bank_account = @account THEN N'From ' + ISNULL(fp.mp_name, N'outside') ELSE N'To ' + ISNULL(tp.mp_name, N'outside') END,
+                  ISNULL(N' - ' + NULLIF(m.me_remarks, N''), N'')),
+           s.s_name, CONCAT(N'Money entry #', m.me_id),
+           CASE WHEN fp.mp_bank_account = @account THEN m.me_amount ELSE 0 END,
+           CASE WHEN tp.mp_bank_account = @account THEN m.me_amount ELSE 0 END, NULL, m.me_id
+    FROM dbo.MoneyEntries m
+    LEFT JOIN dbo.MoneyPots fp ON fp.mp_id = m.me_from_pot
+    LEFT JOIN dbo.MoneyPots tp ON tp.mp_id = m.me_to_pot
+    LEFT JOIN dbo.Shops s ON s.s_id = m.me_shop
+    WHERE (fp.mp_bank_account = @account OR tp.mp_bank_account = @account)
+      AND ISNULL(fp.mp_id, 0) <> ISNULL(tp.mp_id, -1)
+
+    UNION ALL
+    SELECT d.dc_date, 9, N'Balance check', N'Closing balance entered in Daily Cash',
+           s.s_name, CONCAT(N'Daily Cash #', d.dc_id), 0, 0, b.dcb_closing_balance, d.dc_id
+    FROM dbo.DailyCashBank b
+    JOIN dbo.DailyCash d ON d.dc_id = b.dcb_daily_cash
+    JOIN dbo.Shops s ON s.s_id = d.dc_shop
+    WHERE b.dcb_account = @account AND b.dcb_closing_balance IS NOT NULL
+);
+GO
+
+-- ─── Movements of one pot (from its opening date) ──────────────────
+-- mv_in / mv_out are from the pot's point of view. For the Owner pot "in" = the shop owes the owner more.
+-- mv_entry = MoneyEntries.me_id (editable rows); mv_source_type + mv_source identify other rows.
+CREATE OR ALTER FUNCTION dbo.fn_moneyMovements (@pot INT)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT x.mv_date, x.mv_sort, x.mv_type, x.mv_description, x.mv_reference,
+           x.mv_in, x.mv_out, x.mv_source_type, x.mv_source,
+           CASE WHEN x.mv_source_type = 'Entry' THEN x.mv_source END AS mv_entry
+    FROM dbo.MoneyPots p
+    CROSS APPLY (
+        -- Bank pots: the bank ledger (without balance checks)
+        SELECT b.mv_date, b.mv_sort, b.mv_type, b.mv_description, b.mv_reference,
+               b.mv_credit AS mv_in, b.mv_debit AS mv_out,
+               CAST(CASE WHEN b.mv_sort = 11 THEN 'Entry' WHEN b.mv_sort = 5 THEN 'Expense'
+                         WHEN b.mv_sort IN (6, 7) THEN 'Purchase' WHEN b.mv_sort = 8 THEN 'Salary'
+                         ELSE 'DailyCash' END AS VARCHAR(20)) AS mv_source_type,
+               b.mv_source
+        FROM dbo.fn_bankMovements(p.mp_bank_account) b
+        WHERE p.mp_type = 'Bank' AND b.mv_sort <> 9
+
+        -- Cash box: Daily Cash
+        UNION ALL
+        SELECT d.dc_date, 1, N'Cash sales', N'Cash sales of the day', CONCAT(N'Daily Cash #', d.dc_id),
+               d.dc_erp_cash, 0, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND d.dc_erp_cash > 0
+        UNION ALL
+        SELECT d.dc_date, 2, N'Cash deposit', CONCAT(N'Deposited to ', ISNULL(b.ba_name, N'bank')), CONCAT(N'Daily Cash #', d.dc_id),
+               0, d.dc_bank_deposit, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d LEFT JOIN dbo.BankAccounts b ON b.ba_id = d.dc_deposit_account
+        WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND d.dc_bank_deposit > 0
+        UNION ALL
+        SELECT d.dc_date, 3, N'Savings', CONCAT(N'Savings to ', ISNULL(b.ba_name, N'savings box')), CONCAT(N'Daily Cash #', d.dc_id),
+               0, d.dc_savings, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d LEFT JOIN dbo.BankAccounts b ON b.ba_id = d.dc_savings_account
+        WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND d.dc_savings_source = 'Cash' AND d.dc_savings > 0
+        UNION ALL
+        SELECT d.dc_date, 9, CASE WHEN d.dc_cash_difference > 0 THEN N'Excess' ELSE N'Shortage' END,
+               N'Counted cash at day close vs expected', CONCAT(N'Daily Cash #', d.dc_id),
+               CASE WHEN d.dc_cash_difference > 0 THEN d.dc_cash_difference ELSE 0 END,
+               CASE WHEN d.dc_cash_difference < 0 THEN -d.dc_cash_difference ELSE 0 END, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d
+        WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND d.dc_status = 'Closed' AND ISNULL(d.dc_cash_difference, 0) <> 0
+
+        -- Savings box: savings put aside without a bank account
+        UNION ALL
+        SELECT d.dc_date, 3, N'Savings', CASE WHEN d.dc_savings_source = 'Bank' THEN N'Savings from collection account'
+                                             ELSE N'Savings from cash box' END,
+               CONCAT(N'Daily Cash #', d.dc_id), d.dc_savings, 0, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d
+        WHERE p.mp_type = 'Savings' AND d.dc_shop = p.mp_shop AND d.dc_savings_account IS NULL AND d.dc_savings > 0
+
+        -- Expenses: cash box (no pot) or the chosen pot (Owner: the owner paid -> owed more)
+        UNION ALL
+        SELECT e.ex_date, 5, N'Expense',
+               CONCAT(ISNULL(c.md_name + N' - ', N''), e.ex_description, ISNULL(N' (' + NULLIF(e.ex_paid_to, N'') + N')', N'')),
+               ISNULL(NULLIF(e.ex_reference, N''), CONCAT(N'Expense #', e.ex_id)),
+               CASE WHEN p.mp_type = 'Owner' THEN e.ex_amount ELSE 0 END,
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE e.ex_amount END, 'Expense', e.ex_id
+        FROM dbo.Expenses e LEFT JOIN dbo.MasterData c ON c.md_id = e.ex_category
+        WHERE e.ex_payment_mode = 'Cash'
+          AND ((p.mp_type = 'Cash' AND e.ex_shop = p.mp_shop AND e.ex_pot IS NULL) OR e.ex_pot = p.mp_id)
+
+        -- Cash box: purchase money
+        UNION ALL
+        SELECT a.pa_date, 6, N'Purchase money',
+               CONCAT(N'Taken for purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N''), ISNULL(N' (' + NULLIF(a.pa_person, N'') + N')', N'')),
+               CONCAT(N'Purchase Money #', a.pa_id), 0, a.pa_cash_taken, 'Purchase', a.pa_id
+        FROM dbo.PurchaseAdvances a WHERE p.mp_type = 'Cash' AND a.pa_shop = p.mp_shop AND a.pa_cash_taken > 0
+        UNION ALL
+        SELECT a.pa_settle_date, 7, N'Purchase return', CONCAT(N'Balance returned from purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N'')),
+               CONCAT(N'Purchase Money #', a.pa_id), a.pa_cash_returned, 0, 'Purchase', a.pa_id
+        FROM dbo.PurchaseAdvances a
+        WHERE p.mp_type = 'Cash' AND a.pa_shop = p.mp_shop AND a.pa_status = 'Settled' AND a.pa_cash_returned > 0
+
+        -- Cash box: salary advances and salary paid in cash (employee's home shop)
+        UNION ALL
+        SELECT a.sa_date, 8, N'Salary advance', CONCAT(N'Advance to ', e.e_name, ISNULL(N' - ' + NULLIF(a.sa_remarks, N''), N'')),
+               CONCAT(N'Advance #', a.sa_id), 0, a.sa_amount, 'Salary', a.sa_id
+        FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
+        WHERE p.mp_type = 'Cash' AND e.e_shop = p.mp_shop AND a.sa_payment_mode = 'Cash'
+        UNION ALL
+        SELECT r.sr_paid_date, 8, N'Salary', CONCAT(N'Salary ', FORMAT(r.sr_month, 'MMM yyyy'), N' - ', e.e_name),
+               CONCAT(N'Salary #', r.sr_id), 0, r.sr_net, 'Salary', r.sr_id
+        FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
+        WHERE p.mp_type = 'Cash' AND e.e_shop = p.mp_shop AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0
+
+        -- Money entries (bank pots get theirs through fn_bankMovements)
+        UNION ALL
+        SELECT m.me_date, 11, CAST(m.me_kind AS NVARCHAR(30)),
+               CONCAT(CASE WHEN m.me_to_pot = p.mp_id THEN ISNULL(N'From ' + fp.mp_name, N'Received')
+                           ELSE ISNULL(N'To ' + tp.mp_name, CASE WHEN p.mp_type = 'Owner' THEN N'Paid by owner' ELSE N'Paid out' END) END,
+                      ISNULL(N' - ' + NULLIF(m.me_remarks, N''), N'')),
+               CONCAT(N'Money entry #', m.me_id),
+               CASE WHEN (m.me_to_pot = p.mp_id AND p.mp_type <> 'Owner') OR (m.me_from_pot = p.mp_id AND p.mp_type = 'Owner')
+                    THEN m.me_amount ELSE 0 END,
+               CASE WHEN (m.me_from_pot = p.mp_id AND p.mp_type <> 'Owner') OR (m.me_to_pot = p.mp_id AND p.mp_type = 'Owner')
+                    THEN m.me_amount ELSE 0 END,
+               'Entry', m.me_id
+        FROM dbo.MoneyEntries m
+        LEFT JOIN dbo.MoneyPots fp ON fp.mp_id = m.me_from_pot
+        LEFT JOIN dbo.MoneyPots tp ON tp.mp_id = m.me_to_pot
+        WHERE p.mp_type <> 'Bank' AND (m.me_from_pot = p.mp_id OR m.me_to_pot = p.mp_id)
+    ) x
+    WHERE p.mp_id = @pot AND x.mv_date >= p.mp_opening_date
+);
+GO
+
+-- ─── Daily Cash helpers: other cash-box / bank movements of a shop on a day ───
+-- Cash box: salary paid in cash (employees of the shop) and money entries in / out of the cash box.
+CREATE OR ALTER FUNCTION dbo.fn_moneyOtherCash (@shop INT, @date DATE)
+RETURNS DECIMAL(14,2)
+AS
+BEGIN
+    IF @date IS NULL OR @date < dbo.fn_moneyBookStart() RETURN 0;
+    DECLARE @pot INT = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash');
+    RETURN
+        - ISNULL((SELECT SUM(a.sa_amount) FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
+                  WHERE e.e_shop = @shop AND a.sa_date = @date AND a.sa_payment_mode = 'Cash'), 0)
+        - ISNULL((SELECT SUM(r.sr_net) FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
+                  WHERE e.e_shop = @shop AND r.sr_paid_date = @date AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0), 0)
+        + ISNULL((SELECT SUM(me_amount) FROM dbo.MoneyEntries WHERE me_date = @date AND me_to_pot = @pot), 0)
+        - ISNULL((SELECT SUM(me_amount) FROM dbo.MoneyEntries WHERE me_date = @date AND me_from_pot = @pot), 0);
+END;
+GO
+
+-- Bank: salary paid from, and money entries in / out of, the accounts tracked that day
+-- (@dc_id > 0: the accounts saved on the Daily Cash record; 0: the shop's active accounts).
+CREATE OR ALTER FUNCTION dbo.fn_moneyOtherBank (@shop INT, @date DATE, @dc_id INT)
+RETURNS DECIMAL(14,2)
+AS
+BEGIN
+    IF @date IS NULL OR @date < dbo.fn_moneyBookStart() RETURN 0;
+    DECLARE @acc TABLE (a INT PRIMARY KEY);
+    IF ISNULL(@dc_id, 0) > 0
+        INSERT INTO @acc SELECT DISTINCT dcb_account FROM dbo.DailyCashBank WHERE dcb_daily_cash = @dc_id;
+    ELSE
+        INSERT INTO @acc SELECT ba_id FROM dbo.BankAccounts WHERE ba_active_yn = 'Y' AND (ba_shop IS NULL OR ba_shop = @shop);
+    RETURN
+        - ISNULL((SELECT SUM(a.sa_amount) FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
+                  WHERE e.e_shop = @shop AND a.sa_date = @date AND a.sa_payment_mode = 'Bank' AND a.sa_account IN (SELECT a FROM @acc)), 0)
+        - ISNULL((SELECT SUM(r.sr_net) FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
+                  WHERE e.e_shop = @shop AND r.sr_paid_date = @date AND r.sr_paid_mode = 'Bank' AND r.sr_net > 0
+                    AND r.sr_account IN (SELECT a FROM @acc)), 0)
+        + ISNULL((SELECT SUM(m.me_amount) FROM dbo.MoneyEntries m JOIN dbo.MoneyPots p ON p.mp_id = m.me_to_pot
+                  WHERE m.me_shop = @shop AND m.me_date = @date AND p.mp_bank_account IN (SELECT a FROM @acc)), 0)
+        - ISNULL((SELECT SUM(m.me_amount) FROM dbo.MoneyEntries m JOIN dbo.MoneyPots p ON p.mp_id = m.me_from_pot
+                  WHERE m.me_shop = @shop AND m.me_date = @date AND p.mp_bank_account IN (SELECT a FROM @acc)), 0);
+END;
+GO
+
+-- ─── recalcDailyCash (money book version) ──────────────────────────
+-- As in create_cash_management.sql, plus: cash expenses paid from another pot are left out,
+-- and dc_other_cash / dc_other_bank (salary, transfers, owner's money) are added to the expected figures.
+CREATE OR ALTER PROCEDURE dbo.recalcDailyCash
+    @dc_id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @date DATE;
+    SELECT @shop = dc_shop, @date = dc_date FROM dbo.DailyCash WHERE dc_id = @dc_id;
+    IF @shop IS NULL RETURN;
+
+    DECLARE @cash_exp DECIMAL(14,2) = ISNULL((SELECT SUM(ex_amount) FROM dbo.Expenses
+        WHERE ex_shop = @shop AND ex_date = @date AND ex_payment_mode = 'Cash' AND ex_pot IS NULL), 0);
+    DECLARE @bank_exp DECIMAL(14,2) = ISNULL((SELECT SUM(e.ex_amount) FROM dbo.Expenses e
+        JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = e.ex_account
+        WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
+
+    DECLARE @pur_cash DECIMAL(14,2) =
+        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
+      - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0);
+    DECLARE @pur_bank DECIMAL(14,2) =
+        ISNULL((SELECT SUM(p.pa_bank_taken) FROM dbo.PurchaseAdvances p
+                JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = p.pa_bank_account
+                WHERE p.pa_shop = @shop AND p.pa_date = @date), 0)
+      - ISNULL((SELECT SUM(p.pa_bank_returned) FROM dbo.PurchaseAdvances p
+                JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = p.pa_return_account
+                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0);
+
+    DECLARE @other_cash DECIMAL(14,2) = dbo.fn_moneyOtherCash(@shop, @date);
+    DECLARE @other_bank DECIMAL(14,2) = dbo.fn_moneyOtherBank(@shop, @date, @dc_id);
+
+    UPDATE d
+    SET dc_expenses      = @cash_exp,
+        dc_bank_expenses = @bank_exp,
+        dc_purchase_cash = @pur_cash,
+        dc_purchase_bank = @pur_bank,
+        dc_other_cash    = @other_cash,
+        dc_other_bank    = @other_bank,
+        dc_bank_opening  = ISNULL(bk.opening, 0),
+        dc_bank_closing  = bk.closing,
+        dc_expected_cash = d.dc_opening_cash + d.dc_erp_cash - @cash_exp - d.dc_bank_deposit - @pur_cash + @other_cash
+                         - CASE WHEN d.dc_savings_source = 'Cash' THEN d.dc_savings ELSE 0 END,
+        dc_expected_bank = ISNULL(bk.opening, 0) + d.dc_erp_bank + d.dc_bank_deposit - @bank_exp - @pur_bank + @other_bank
+                         - CASE WHEN d.dc_savings_source = 'Bank' THEN d.dc_savings ELSE 0 END
+                         + CASE WHEN EXISTS (SELECT 1 FROM dbo.DailyCashBank x
+                                             WHERE x.dcb_daily_cash = d.dc_id AND x.dcb_account = d.dc_savings_account)
+                                THEN d.dc_savings ELSE 0 END
+    FROM dbo.DailyCash d
+    OUTER APPLY (SELECT SUM(dcb_opening_balance) AS opening,
+                        CASE WHEN COUNT(*) > 0 AND COUNT(dcb_closing_balance) = COUNT(*)
+                             THEN SUM(dcb_closing_balance) END AS closing
+                 FROM dbo.DailyCashBank WHERE dcb_daily_cash = d.dc_id) bk
+    WHERE d.dc_id = @dc_id;
+
+    UPDATE dbo.DailyCash
+    SET dc_cash_difference = dc_closing_cash - dc_expected_cash,
+        dc_bank_difference = dc_bank_closing - dc_expected_bank
+    WHERE dc_id = @dc_id;
+END;
+GO
+
+-- ─── getDailyCash (money book version: new-day figures include other movements) ───
+CREATE OR ALTER PROCEDURE dbo.getDailyCash
+    @id   INT,
+    @shop INT  = 0,
+    @date DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @target DECIMAL(14,2) =
+        ISNULL(TRY_CAST((SELECT TOP 1 cn_value FROM dbo.Constants WHERE cn_key = 'DAILY_SAVINGS_TARGET') AS DECIMAL(14,2)), 0);
+
+    IF ISNULL(@id, 0) = 0 AND @shop > 0 AND @date IS NOT NULL
+        SELECT @id = dc_id FROM dbo.DailyCash WHERE dc_shop = @shop AND dc_date = @date;
+
+    IF ISNULL(@id, 0) > 0
+    BEGIN
+        SELECT d.*,
+               s.s_name   AS dc_shop_name,
+               ca.ba_name AS dc_collection_account_name,
+               da.ba_name AS dc_deposit_account_name,
+               sa.ba_name AS dc_savings_account_name,
+               @target    AS dc_savings_target,
+               u.u_name   AS dc_cre_by_name,
+               cu.u_name  AS dc_closed_by_name
+        FROM dbo.DailyCash d
+        JOIN dbo.Shops s              ON s.s_id   = d.dc_shop
+        LEFT JOIN dbo.BankAccounts ca ON ca.ba_id = d.dc_collection_account
+        LEFT JOIN dbo.BankAccounts da ON da.ba_id = d.dc_deposit_account
+        LEFT JOIN dbo.BankAccounts sa ON sa.ba_id = d.dc_savings_account
+        LEFT JOIN dbo.Users u         ON u.u_id   = d.dc_cre_by
+        LEFT JOIN dbo.Users cu        ON cu.u_id  = d.dc_closed_by
+        WHERE d.dc_id = @id;
+        RETURN;
+    END;
+
+    SET @date = ISNULL(@date, CAST(dbo.GetGulfTime() AS DATE));
+
+    DECLARE @prev_denoms NVARCHAR(MAX), @prev_cash DECIMAL(14,2);
+    SELECT TOP 1 @prev_denoms = ISNULL(dc_closing_denoms, dc_opening_denoms),
+                 @prev_cash   = ISNULL(dc_closing_cash, dc_opening_cash)
+    FROM dbo.DailyCash
+    WHERE dc_shop = @shop AND dc_date < @date
+    ORDER BY dc_date DESC;
+
+    DECLARE @collection INT =
+        (SELECT TOP 1 ba_id FROM dbo.BankAccounts
+         WHERE ba_active_yn = 'Y' AND (ba_shop IS NULL OR ba_shop = @shop)
+         ORDER BY CASE WHEN ba_type = 'Current' THEN 0 ELSE 1 END, CASE WHEN ba_shop = @shop THEN 0 ELSE 1 END, ba_id);
+
+    DECLARE @cash_exp DECIMAL(14,2) = ISNULL((SELECT SUM(ex_amount) FROM dbo.Expenses
+        WHERE ex_shop = @shop AND ex_date = @date AND ex_payment_mode = 'Cash' AND ex_pot IS NULL), 0);
+    DECLARE @bank_exp DECIMAL(14,2) = ISNULL((SELECT SUM(e.ex_amount) FROM dbo.Expenses e
+        JOIN dbo.BankAccounts b ON b.ba_id = e.ex_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
+        WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
+
+    DECLARE @pur_cash DECIMAL(14,2) =
+        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
+      - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0);
+    DECLARE @pur_bank DECIMAL(14,2) =
+        ISNULL((SELECT SUM(p.pa_bank_taken) FROM dbo.PurchaseAdvances p
+                JOIN dbo.BankAccounts b ON b.ba_id = p.pa_bank_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
+                WHERE p.pa_shop = @shop AND p.pa_date = @date), 0)
+      - ISNULL((SELECT SUM(p.pa_bank_returned) FROM dbo.PurchaseAdvances p
+                JOIN dbo.BankAccounts b ON b.ba_id = p.pa_return_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
+                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0);
+
+    SELECT 0 AS dc_id, ISNULL(@shop, 0) AS dc_shop, @date AS dc_date, 'Open' AS dc_status,
+           @prev_denoms AS dc_opening_denoms, ISNULL(@prev_cash, 0) AS dc_opening_cash,
+           CAST(NULL AS NVARCHAR(MAX)) AS dc_closing_denoms, CAST(NULL AS DECIMAL(14,2)) AS dc_closing_cash,
+           CAST(0 AS DECIMAL(14,2)) AS dc_erp_cash, CAST(0 AS DECIMAL(14,2)) AS dc_erp_bank,
+           @collection AS dc_collection_account,
+           @cash_exp AS dc_expenses, @bank_exp AS dc_bank_expenses,
+           @pur_cash AS dc_purchase_cash, @pur_bank AS dc_purchase_bank,
+           dbo.fn_moneyOtherCash(@shop, @date) AS dc_other_cash,
+           dbo.fn_moneyOtherBank(@shop, @date, 0) AS dc_other_bank,
+           CAST(0 AS DECIMAL(14,2)) AS dc_bank_deposit, CAST(NULL AS INT) AS dc_deposit_account,
+           @target AS dc_savings, 'Cash' AS dc_savings_source, CAST(NULL AS INT) AS dc_savings_account,
+           CAST(0 AS DECIMAL(14,2)) AS dc_bank_opening, CAST(NULL AS DECIMAL(14,2)) AS dc_bank_closing,
+           CAST(NULL AS DECIMAL(14,2)) AS dc_expected_cash, CAST(NULL AS DECIMAL(14,2)) AS dc_cash_difference,
+           CAST(NULL AS DECIMAL(14,2)) AS dc_expected_bank, CAST(NULL AS DECIMAL(14,2)) AS dc_bank_difference,
+           CAST(NULL AS NVARCHAR(500)) AS dc_remarks,
+           CAST(NULL AS INT) AS dc_cre_by, dbo.GetGulfTime() AS dc_cre_date,
+           CAST(NULL AS INT) AS dc_upd_by, CAST(NULL AS DATETIME) AS dc_upd_date,
+           CAST(NULL AS INT) AS dc_closed_by, CAST(NULL AS DATETIME) AS dc_closed_date,
+           (SELECT s_name FROM dbo.Shops WHERE s_id = @shop) AS dc_shop_name,
+           (SELECT ba_name FROM dbo.BankAccounts WHERE ba_id = @collection) AS dc_collection_account_name,
+           CAST(NULL AS NVARCHAR(100)) AS dc_deposit_account_name,
+           CAST(NULL AS NVARCHAR(100)) AS dc_savings_account_name,
+           @target AS dc_savings_target,
+           CAST(NULL AS NVARCHAR(200)) AS dc_cre_by_name,
+           CAST(NULL AS NVARCHAR(200)) AS dc_closed_by_name;
+END;
+GO
+
+-- ─── Salary advances / payments: keep Daily Cash in step ───────────
+CREATE OR ALTER TRIGGER dbo.trg_SalaryAdvances_DailyCash ON dbo.SalaryAdvances
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @start DATE = dbo.fn_moneyBookStart();
+    DECLARE @k TABLE (shop INT, d DATE);
+    INSERT INTO @k
+    SELECT DISTINCT e.e_shop, x.sa_date
+    FROM (SELECT sa_employee, sa_date FROM inserted UNION SELECT sa_employee, sa_date FROM deleted) x
+    JOIN dbo.Employees e ON e.e_id = x.sa_employee
+    WHERE e.e_shop IS NOT NULL AND x.sa_date >= @start;
+    DECLARE @shop INT, @d DATE;
+    DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT shop, d FROM @k;
+    OPEN c; FETCH NEXT FROM c INTO @shop, @d;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        EXEC dbo.recalcDailyCashFor @shop, @d;
+        FETCH NEXT FROM c INTO @shop, @d;
+    END;
+    CLOSE c; DEALLOCATE c;
+END;
+GO
+
+CREATE OR ALTER TRIGGER dbo.trg_SalaryReleases_DailyCash ON dbo.SalaryReleases
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @start DATE = dbo.fn_moneyBookStart();
+    DECLARE @k TABLE (shop INT, d DATE);
+    INSERT INTO @k
+    SELECT DISTINCT e.e_shop, x.sr_paid_date
+    FROM (SELECT sr_employee, sr_paid_date FROM inserted UNION SELECT sr_employee, sr_paid_date FROM deleted) x
+    JOIN dbo.Employees e ON e.e_id = x.sr_employee
+    WHERE e.e_shop IS NOT NULL AND x.sr_paid_date >= @start;
+    DECLARE @shop INT, @d DATE;
+    DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT shop, d FROM @k;
+    OPEN c; FETCH NEXT FROM c INTO @shop, @d;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        EXEC dbo.recalcDailyCashFor @shop, @d;
+        FETCH NEXT FROM c INTO @shop, @d;
+    END;
+    CLOSE c; DEALLOCATE c;
+END;
+GO
+
+-- ─── Pots ─────────────────────────────────────────────────────────
+-- Pots of a shop (plus shared bank accounts); @shop = 0: all pots. mp_balance = opening + all movements
+-- (Owner: amount owed to the owner).
+CREATE OR ALTER PROCEDURE dbo.getMoneyPots
+    @shop       INT = 0,
+    @active_only CHAR(1) = 'Y'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC dbo.ensureMoneyPots;
+    SELECT p.*, ISNULL(s.s_name, N'All shops') AS mp_shop_name, dbo.fn_potLedger(p.mp_id) AS mp_ledger_name, b.ba_bank_name AS mp_bank_name, b.ba_account_no AS mp_account_no,
+           p.mp_opening_balance + ISNULL(m.net, 0) AS mp_balance,
+           m.last_date AS mp_last_date
+    FROM dbo.MoneyPots p
+    LEFT JOIN dbo.Shops s ON s.s_id = p.mp_shop
+    LEFT JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+    OUTER APPLY (SELECT SUM(x.mv_in - x.mv_out) AS net, MAX(x.mv_date) AS last_date FROM dbo.fn_moneyMovements(p.mp_id) x) m
+    WHERE (@shop = 0 OR p.mp_shop IN (@shop, 0))
+      AND (ISNULL(@active_only, 'Y') <> 'Y' OR (p.mp_active_yn = 'Y' AND ISNULL(b.ba_active_yn, 'Y') = 'Y'))
+    ORDER BY p.mp_shop, p.mp_sort, p.mp_name;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.saveMoneyPot
+    @mp_id              INT,
+    @mp_name            NVARCHAR(100),
+    @mp_opening_balance DECIMAL(14,2),
+    @mp_opening_date    DATE,
+    @mp_active_yn       CHAR(1),
+    @mp_ledger          NVARCHAR(200),
+    @user               INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @type VARCHAR(10) = (SELECT mp_type FROM dbo.MoneyPots WHERE mp_id = @mp_id);
+    IF @type IS NULL
+    BEGIN SELECT 0 AS id, 'Pot not found' AS message; RETURN; END;
+    IF @mp_opening_date IS NULL
+    BEGIN SELECT 0 AS id, 'Please enter the opening date' AS message; RETURN; END;
+    IF @type <> 'Bank' AND NULLIF(LTRIM(RTRIM(@mp_name)), N'') IS NULL
+    BEGIN SELECT 0 AS id, 'Please enter the pot name' AS message; RETURN; END;
+    IF @type = 'Cash' AND ISNULL(@mp_active_yn, 'Y') <> 'Y'
+    BEGIN SELECT 0 AS id, 'The cash box cannot be switched off' AS message; RETURN; END;
+
+    DECLARE @old_date DATE, @shop INT;
+    SELECT @old_date = mp_opening_date, @shop = mp_shop FROM dbo.MoneyPots WHERE mp_id = @mp_id;
+
+    UPDATE dbo.MoneyPots
+    SET mp_name            = CASE WHEN @type = 'Bank' THEN mp_name ELSE LTRIM(RTRIM(@mp_name)) END,
+        mp_opening_balance = ISNULL(@mp_opening_balance, 0),
+        mp_opening_date    = @mp_opening_date,
+        mp_active_yn       = CASE WHEN ISNULL(@mp_active_yn, 'Y') = 'N' THEN 'N' ELSE 'Y' END,
+        mp_ledger          = NULLIF(LTRIM(RTRIM(@mp_ledger)), N''),
+        mp_upd_by          = @user,
+        mp_upd_date        = dbo.GetGulfTime()
+    WHERE mp_id = @mp_id;
+    SELECT @mp_id AS id, 'Pot saved' AS message;
+END;
+GO
+
+-- ─── Money book: pots with period totals + movements with running balance ───
+-- @pot = 0: movements of every pot shown. Result 1 = pots, result 2 = movements.
+CREATE OR ALTER PROCEDURE dbo.getMoneyBook
+    @shop      INT,
+    @pot       INT  = 0,
+    @from_date DATE = NULL,
+    @to_date   DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC dbo.ensureMoneyPots;
+    DECLARE @today DATE = CAST(dbo.GetGulfTime() AS DATE);
+    SET @to_date   = ISNULL(@to_date, @today);
+    SET @from_date = ISNULL(@from_date, DATEFROMPARTS(YEAR(@to_date), MONTH(@to_date), 1));
+    SET @pot = ISNULL(@pot, 0);
+
+    DECLARE @pots TABLE (mp_id INT PRIMARY KEY);
+    INSERT INTO @pots
+    SELECT p.mp_id FROM dbo.MoneyPots p LEFT JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+    WHERE (ISNULL(@shop, 0) = 0 OR p.mp_shop IN (@shop, 0))
+      AND p.mp_active_yn = 'Y' AND ISNULL(b.ba_active_yn, 'Y') = 'Y';
+
+    DECLARE @mv TABLE (mp_id INT, mv_date DATE, mv_sort INT, mv_type NVARCHAR(30), mv_description NVARCHAR(600),
+                       mv_reference NVARCHAR(100), mv_in DECIMAL(14,2), mv_out DECIMAL(14,2),
+                       mv_source_type VARCHAR(20), mv_source INT, mv_entry INT);
+    INSERT INTO @mv
+    SELECT k.mp_id, m.mv_date, m.mv_sort, m.mv_type, m.mv_description, m.mv_reference, m.mv_in, m.mv_out,
+           m.mv_source_type, m.mv_source, m.mv_entry
+    FROM @pots k CROSS APPLY dbo.fn_moneyMovements(k.mp_id) m
+    WHERE m.mv_date <= @to_date;
+
+    SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'All shops') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_bank_account,
+           p.mp_opening_balance, p.mp_opening_date, p.mp_sort,
+           p.mp_opening_balance + ISNULL(t.bf, 0) AS mp_bf,
+           ISNULL(t.inn, 0) AS mp_in, ISNULL(t.outt, 0) AS mp_out,
+           p.mp_opening_balance + ISNULL(t.bf, 0) + ISNULL(t.inn, 0) - ISNULL(t.outt, 0) AS mp_balance
+    FROM @pots k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.mp_id
+    LEFT JOIN dbo.Shops s ON s.s_id = p.mp_shop
+    OUTER APPLY (SELECT SUM(CASE WHEN v.mv_date < @from_date THEN v.mv_in - v.mv_out ELSE 0 END) AS bf,
+                        SUM(CASE WHEN v.mv_date >= @from_date THEN v.mv_in ELSE 0 END) AS inn,
+                        SUM(CASE WHEN v.mv_date >= @from_date THEN v.mv_out ELSE 0 END) AS outt
+                 FROM @mv v WHERE v.mp_id = k.mp_id) t
+    ORDER BY p.mp_shop, p.mp_sort, p.mp_name;
+
+    SELECT v.mp_id, p.mp_name, p.mp_type, v.mv_date, v.mv_sort, v.mv_type, v.mv_description, v.mv_reference,
+           v.mv_in, v.mv_out, v.mv_source_type, v.mv_source, v.mv_entry,
+           p.mp_opening_balance
+             + ISNULL((SELECT SUM(b.mv_in - b.mv_out) FROM @mv b WHERE b.mp_id = v.mp_id AND b.mv_date < @from_date), 0)
+             + SUM(v.mv_in - v.mv_out) OVER (PARTITION BY v.mp_id ORDER BY v.mv_date, v.mv_sort, v.mv_source
+                                             ROWS UNBOUNDED PRECEDING) AS mv_balance
+    FROM @mv v JOIN dbo.MoneyPots p ON p.mp_id = v.mp_id
+    WHERE v.mv_date >= @from_date AND (@pot = 0 OR v.mp_id = @pot)
+    ORDER BY v.mv_date, v.mv_sort, v.mv_source, p.mp_sort;
+END;
+GO
+
+-- ─── Money entries ────────────────────────────────────────────────
+CREATE OR ALTER PROCEDURE dbo.getMoneyEntry
+    @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT m.*, fp.mp_name AS me_from_pot_name, tp.mp_name AS me_to_pot_name, s.s_name AS me_shop_name
+    FROM dbo.MoneyEntries m
+    LEFT JOIN dbo.MoneyPots fp ON fp.mp_id = m.me_from_pot
+    LEFT JOIN dbo.MoneyPots tp ON tp.mp_id = m.me_to_pot
+    LEFT JOIN dbo.Shops s ON s.s_id = m.me_shop
+    WHERE m.me_id = @id;
+END;
+GO
+
+-- Kinds: Transfer (from + to), Money in / Excess (to), Money out / Shortage (from),
+--        Own money in (owner -> to pot), Own money spent (owner paid, no pot), Repay owner (from pot -> owner).
+CREATE OR ALTER PROCEDURE dbo.createOrUpdateMoneyEntry
+    @me_id       INT,
+    @me_shop     INT,
+    @me_date     DATE,
+    @me_kind     VARCHAR(20),
+    @me_from_pot INT,
+    @me_to_pot   INT,
+    @me_amount   DECIMAL(14,2),
+    @me_remarks  NVARCHAR(500),
+    @user        INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @me_id = ISNULL(@me_id, 0);
+    SET @me_from_pot = NULLIF(@me_from_pot, 0);
+    SET @me_to_pot = NULLIF(@me_to_pot, 0);
+    DECLARE @start DATE = dbo.fn_moneyBookStart();
+    EXEC dbo.ensureMoneyPots;
+    DECLARE @owner INT = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @me_shop AND mp_type = 'Owner');
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Shops WHERE s_id = @me_shop)
+    BEGIN SELECT 0 AS id, 'Please select a shop' AS message; RETURN; END;
+    IF @me_date IS NULL
+    BEGIN SELECT 0 AS id, 'Please enter the date' AS message; RETURN; END;
+    IF @me_date < @start
+    BEGIN SELECT 0 AS id, 'The money book starts on ' + FORMAT(@start, 'dd MMM yyyy') AS message; RETURN; END;
+    IF @me_date > CAST(dbo.GetGulfTime() AS DATE)
+    BEGIN SELECT 0 AS id, 'The date cannot be in the future' AS message; RETURN; END;
+    IF ISNULL(@me_amount, 0) <= 0
+    BEGIN SELECT 0 AS id, 'Please enter an amount greater than zero' AS message; RETURN; END;
+
+    IF @me_kind IN ('Own money in', 'Own money spent') SET @me_from_pot = @owner;
+    IF @me_kind = 'Own money spent' SET @me_to_pot = NULL;
+    IF @me_kind = 'Repay owner' SET @me_to_pot = @owner;
+    IF @me_kind IN ('Money in', 'Excess') SET @me_from_pot = NULL;
+    IF @me_kind IN ('Money out', 'Shortage') SET @me_to_pot = NULL;
+
+    IF @me_kind NOT IN ('Transfer', 'Money in', 'Money out', 'Excess', 'Shortage', 'Own money in', 'Own money spent', 'Repay owner')
+    BEGIN SELECT 0 AS id, 'Please choose what kind of entry this is' AS message; RETURN; END;
+    IF @me_kind IN ('Transfer', 'Own money in', 'Repay owner') AND (@me_from_pot IS NULL OR @me_to_pot IS NULL)
+    BEGIN SELECT 0 AS id, 'Please choose where the money comes from and where it goes' AS message; RETURN; END;
+    IF @me_kind IN ('Money in', 'Excess') AND @me_to_pot IS NULL
+    BEGIN SELECT 0 AS id, 'Please choose the pot the money goes into' AS message; RETURN; END;
+    IF @me_kind IN ('Money out', 'Shortage') AND @me_from_pot IS NULL
+    BEGIN SELECT 0 AS id, 'Please choose the pot the money comes from' AS message; RETURN; END;
+    IF @me_from_pot = @me_to_pot
+    BEGIN SELECT 0 AS id, 'From and to must be different pots' AS message; RETURN; END;
+    IF @me_kind IN ('Transfer', 'Money in', 'Money out', 'Excess', 'Shortage')
+       AND @owner IN (ISNULL(@me_from_pot, 0), ISNULL(@me_to_pot, 0))
+    BEGIN SELECT 0 AS id, 'Use Own money in / Own money spent / Repay owner for the owner''s money' AS message; RETURN; END;
+    IF EXISTS (SELECT 1 FROM dbo.MoneyPots p LEFT JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+               WHERE p.mp_id IN (ISNULL(@me_from_pot, 0), ISNULL(@me_to_pot, 0))
+                 AND (p.mp_shop NOT IN (@me_shop, 0) OR p.mp_active_yn <> 'Y' OR ISNULL(b.ba_active_yn, 'Y') <> 'Y'))
+       OR (@me_from_pot IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @me_from_pot))
+       OR (@me_to_pot IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @me_to_pot))
+    BEGIN SELECT 0 AS id, 'Please choose active pots of this shop' AS message; RETURN; END;
+
+    DECLARE @old_shop INT, @old_date DATE;
+    IF @me_id > 0
+    BEGIN
+        SELECT @old_shop = me_shop, @old_date = me_date FROM dbo.MoneyEntries WHERE me_id = @me_id;
+        IF @old_shop IS NULL
+        BEGIN SELECT 0 AS id, 'Entry not found' AS message; RETURN; END;
+        UPDATE dbo.MoneyEntries
+        SET me_shop = @me_shop, me_date = @me_date, me_kind = @me_kind, me_from_pot = @me_from_pot, me_to_pot = @me_to_pot,
+            me_amount = @me_amount, me_remarks = NULLIF(LTRIM(RTRIM(@me_remarks)), N''),
+            me_upd_by = @user, me_upd_date = dbo.GetGulfTime()
+        WHERE me_id = @me_id;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO dbo.MoneyEntries (me_shop, me_date, me_kind, me_from_pot, me_to_pot, me_amount, me_remarks, me_cre_by)
+        VALUES (@me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, NULLIF(LTRIM(RTRIM(@me_remarks)), N''), @user);
+        SET @me_id = CAST(SCOPE_IDENTITY() AS INT);
+    END;
+
+    EXEC dbo.recalcDailyCashFor @me_shop, @me_date;
+    IF @old_shop IS NOT NULL AND (@old_shop <> @me_shop OR @old_date <> @me_date)
+        EXEC dbo.recalcDailyCashFor @old_shop, @old_date;
+    SELECT @me_id AS id, 'Entry saved' AS message;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.deleteMoneyEntry
+    @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @date DATE;
+    SELECT @shop = me_shop, @date = me_date FROM dbo.MoneyEntries WHERE me_id = @id;
+    IF @shop IS NULL
+    BEGIN SELECT 0 AS id, 'Entry not found' AS message; RETURN; END;
+    DELETE FROM dbo.MoneyEntries WHERE me_id = @id;
+    EXEC dbo.recalcDailyCashFor @shop, @date;
+    SELECT @id AS id, 'Entry deleted' AS message;
+END;
+GO
+
+-- ─── Expense paid from a pot (called after createOrUpdateExpense) ──
+-- @pot 0 / the cash box = paid from the cash box (Daily Cash). Only for cash expenses.
+CREATE OR ALTER PROCEDURE dbo.setExpensePot
+    @ex_id INT,
+    @pot   INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @date DATE, @mode VARCHAR(10);
+    SELECT @shop = ex_shop, @date = ex_date, @mode = ex_payment_mode FROM dbo.Expenses WHERE ex_id = @ex_id;
+    IF @shop IS NULL
+    BEGIN SELECT 0 AS id, 'Expense not found' AS message; RETURN; END;
+    SET @pot = NULLIF(@pot, 0);
+    IF @mode <> 'Cash' OR EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @pot AND mp_type IN ('Cash', 'Bank'))
+        SET @pot = NULL;
+    IF @pot IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @pot AND mp_shop = @shop)
+    BEGIN SELECT 0 AS id, 'Please choose a pot of this shop' AS message; RETURN; END;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Expenses WHERE ex_id = @ex_id AND ISNULL(ex_pot, 0) = ISNULL(@pot, 0))
+    BEGIN
+        UPDATE dbo.Expenses SET ex_pot = @pot WHERE ex_id = @ex_id;
+        EXEC dbo.recalcDailyCashFor @shop, @date;
+    END;
+    SELECT @ex_id AS id, 'Saved' AS message;
+END;
+GO
+
+-- ─── Month-end journal for the offline ERP ────────────────────────
+-- One consolidated voucher per kind for the month (dated the last day of the month):
+--   Expenses (Payment per pot; Journal when the owner paid), Salary (Payment per pot),
+--   Contra (deposits, savings, transfers), Owner's money (Receipt / Journal / Payment),
+--   Cash short & excess, Other receipts / payments.
+-- Purchase money has its own journal (Purchase Money page). Sales are already in the till.
+-- Result 1 = voucher lines, result 2 = pot balances at month end (to tick against the offline ERP).
+CREATE OR ALTER PROCEDURE dbo.getMoneyBookJournal
+    @shop  INT,
+    @month DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC dbo.ensureMoneyPots;
+    DECLARE @from DATE = DATEFROMPARTS(YEAR(ISNULL(@month, dbo.GetGulfTime())), MONTH(ISNULL(@month, dbo.GetGulfTime())), 1);
+    DECLARE @to   DATE = EOMONTH(@from);
+    DECLARE @salary   NVARCHAR(200) = dbo.fn_ledgerName('LEDGER_SALARY', N'Salary & Wages');
+    DECLARE @diff     NVARCHAR(200) = dbo.fn_ledgerName('LEDGER_CASH_DIFFERENCE', N'Cash Short & Excess');
+    DECLARE @oth_in   NVARCHAR(200) = dbo.fn_ledgerName('LEDGER_OTHER_RECEIPTS', N'Other Income');
+    DECLARE @oth_out  NVARCHAR(200) = dbo.fn_ledgerName('LEDGER_OTHER_PAYMENTS', N'Other Expenses');
+    DECLARE @purchase NVARCHAR(200) = dbo.fn_ledgerName('LEDGER_PURCHASE_ACCOUNT', N'Purchase Account');
+
+    -- pots of the shop + every bank pot, with ledger and group
+    DECLARE @pl TABLE (pot INT PRIMARY KEY, ptype VARCHAR(10), account INT, ledger NVARCHAR(200), grp NVARCHAR(100), shop INT, sort INT, name NVARCHAR(100));
+    INSERT INTO @pl
+    SELECT p.mp_id, p.mp_type, p.mp_bank_account, dbo.fn_potLedger(p.mp_id),
+           CASE p.mp_type WHEN 'Bank' THEN N'Bank Accounts' WHEN 'Owner' THEN N'Capital Account' ELSE N'Cash-in-Hand' END,
+           p.mp_shop, p.mp_sort, p.mp_name
+    FROM dbo.MoneyPots p WHERE p.mp_shop = @shop OR p.mp_type = 'Bank';
+    DECLARE @cash INT = (SELECT pot FROM @pl WHERE shop = @shop AND ptype = 'Cash');
+    DECLARE @owner INT = (SELECT pot FROM @pl WHERE shop = @shop AND ptype = 'Owner');
+
+    -- one row per movement: debit side, credit side
+    DECLARE @m TABLE (sec INT, section NVARCHAR(40), vtype NVARCHAR(20), vkey NVARCHAR(500),
+                      dr NVARCHAR(200), dr_grp NVARCHAR(100), cr NVARCHAR(200), cr_grp NVARCHAR(100),
+                      amount DECIMAL(14,2), narration NVARCHAR(600));
+
+    -- 1. Expenses (cash box / chosen pot / bank)
+    INSERT INTO @m
+    SELECT 1, N'Expenses', CASE WHEN k.ptype = 'Owner' THEN N'Journal' ELSE N'Payment' END, k.ledger,
+           ISNULL(c.md_name, N'Miscellaneous Expenses'), N'Indirect Expenses', k.ledger, k.grp, e.ex_amount,
+           CONCAT(FORMAT(e.ex_date, 'dd-MM'), N' ', e.ex_description, ISNULL(N' (' + NULLIF(e.ex_paid_to, N'') + N')', N''))
+    FROM dbo.Expenses e
+    LEFT JOIN dbo.MasterData c ON c.md_id = e.ex_category
+    JOIN @pl k ON k.pot = CASE WHEN e.ex_payment_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = e.ex_account)
+                               ELSE ISNULL(e.ex_pot, @cash) END
+    WHERE e.ex_shop = @shop AND e.ex_date BETWEEN @from AND @to AND e.ex_payment_mode IN ('Cash', 'Bank');
+
+    -- 2. Salary advances and salary paid (employees of the shop)
+    INSERT INTO @m
+    SELECT 2, N'Salary', N'Payment', k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, a.sa_amount,
+           CONCAT(FORMAT(a.sa_date, 'dd-MM'), N' advance ', e.e_name)
+    FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
+    JOIN @pl k ON k.pot = CASE WHEN a.sa_payment_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = a.sa_account) ELSE @cash END
+    WHERE e.e_shop = @shop AND a.sa_date BETWEEN @from AND @to;
+    INSERT INTO @m
+    SELECT 2, N'Salary', N'Payment', k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, r.sr_net,
+           CONCAT(FORMAT(r.sr_paid_date, 'dd-MM'), N' salary ', FORMAT(r.sr_month, 'MMM yy'), N' ', e.e_name)
+    FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
+    JOIN @pl k ON k.pot = CASE WHEN r.sr_paid_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = r.sr_account) ELSE @cash END
+    WHERE e.e_shop = @shop AND r.sr_paid_date BETWEEN @from AND @to AND r.sr_net > 0;
+
+    -- 3. Contra: cash deposited, savings put aside, transfers between pots
+    INSERT INTO @m
+    SELECT 3, N'Contra', N'Contra', CONCAT(f.ledger, N'>', t.ledger), t.ledger, t.grp, f.ledger, f.grp, d.dc_bank_deposit,
+           CONCAT(FORMAT(d.dc_date, 'dd-MM'), N' cash deposit')
+    FROM dbo.DailyCash d
+    JOIN @pl f ON f.pot = @cash
+    JOIN @pl t ON t.account = d.dc_deposit_account
+    WHERE d.dc_shop = @shop AND d.dc_date BETWEEN @from AND @to AND d.dc_bank_deposit > 0;
+    INSERT INTO @m
+    SELECT 3, N'Contra', N'Contra', CONCAT(f.ledger, N'>', t.ledger), t.ledger, t.grp, f.ledger, f.grp, d.dc_savings,
+           CONCAT(FORMAT(d.dc_date, 'dd-MM'), N' savings')
+    FROM dbo.DailyCash d
+    JOIN @pl f ON f.pot = CASE WHEN d.dc_savings_source = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = d.dc_collection_account) ELSE @cash END
+    JOIN @pl t ON t.pot = ISNULL((SELECT x.pot FROM @pl x WHERE x.account = d.dc_savings_account),
+                                 (SELECT x.pot FROM @pl x WHERE x.shop = @shop AND x.ptype = 'Savings'))
+    WHERE d.dc_shop = @shop AND d.dc_date BETWEEN @from AND @to AND d.dc_savings > 0 AND f.pot <> t.pot;
+    INSERT INTO @m
+    SELECT 3, N'Contra', N'Contra', CONCAT(f.ledger, N'>', t.ledger), t.ledger, t.grp, f.ledger, f.grp, m.me_amount,
+           CONCAT(FORMAT(m.me_date, 'dd-MM'), N' ', ISNULL(NULLIF(m.me_remarks, N''), N'transfer'))
+    FROM dbo.MoneyEntries m JOIN @pl f ON f.pot = m.me_from_pot JOIN @pl t ON t.pot = m.me_to_pot
+    WHERE m.me_shop = @shop AND m.me_date BETWEEN @from AND @to AND m.me_kind = 'Transfer' AND f.ledger <> t.ledger;
+
+    -- 4. Owner's money
+    INSERT INTO @m
+    SELECT 4, N'Owner''s money',
+           CASE m.me_kind WHEN 'Own money in' THEN N'Receipt' WHEN 'Repay owner' THEN N'Payment' ELSE N'Journal' END,
+           m.me_kind,
+           CASE m.me_kind WHEN 'Own money in' THEN t.ledger WHEN 'Repay owner' THEN o.ledger ELSE @purchase END,
+           CASE m.me_kind WHEN 'Own money in' THEN t.grp WHEN 'Repay owner' THEN o.grp ELSE N'Purchase Accounts' END,
+           CASE m.me_kind WHEN 'Repay owner' THEN f.ledger ELSE o.ledger END,
+           CASE m.me_kind WHEN 'Repay owner' THEN f.grp ELSE o.grp END,
+           m.me_amount, CONCAT(FORMAT(m.me_date, 'dd-MM'), N' ', ISNULL(NULLIF(m.me_remarks, N''), m.me_kind))
+    FROM dbo.MoneyEntries m
+    JOIN @pl o ON o.pot = @owner
+    LEFT JOIN @pl f ON f.pot = m.me_from_pot
+    LEFT JOIN @pl t ON t.pot = m.me_to_pot
+    WHERE m.me_shop = @shop AND m.me_date BETWEEN @from AND @to AND m.me_kind IN ('Own money in', 'Own money spent', 'Repay owner');
+
+    -- 5. Cash short & excess (day close + counted pots)
+    INSERT INTO @m
+    SELECT 5, N'Cash short & excess', N'Journal', N'diff',
+           CASE WHEN d.dc_cash_difference > 0 THEN k.ledger ELSE @diff END,
+           CASE WHEN d.dc_cash_difference > 0 THEN k.grp ELSE N'Indirect Expenses' END,
+           CASE WHEN d.dc_cash_difference > 0 THEN @diff ELSE k.ledger END,
+           CASE WHEN d.dc_cash_difference > 0 THEN N'Indirect Expenses' ELSE k.grp END,
+           ABS(d.dc_cash_difference),
+           CONCAT(FORMAT(d.dc_date, 'dd-MM'), CASE WHEN d.dc_cash_difference > 0 THEN N' excess' ELSE N' short' END)
+    FROM dbo.DailyCash d JOIN @pl k ON k.pot = @cash
+    WHERE d.dc_shop = @shop AND d.dc_date BETWEEN @from AND @to AND d.dc_status = 'Closed' AND ISNULL(d.dc_cash_difference, 0) <> 0;
+    INSERT INTO @m
+    SELECT 5, N'Cash short & excess', N'Journal', N'diff',
+           CASE WHEN m.me_kind = 'Excess' THEN t.ledger ELSE @diff END,
+           CASE WHEN m.me_kind = 'Excess' THEN t.grp ELSE N'Indirect Expenses' END,
+           CASE WHEN m.me_kind = 'Excess' THEN @diff ELSE f.ledger END,
+           CASE WHEN m.me_kind = 'Excess' THEN N'Indirect Expenses' ELSE f.grp END,
+           m.me_amount, CONCAT(FORMAT(m.me_date, 'dd-MM'), N' ', LOWER(m.me_kind), ISNULL(N' ' + NULLIF(m.me_remarks, N''), N''))
+    FROM dbo.MoneyEntries m LEFT JOIN @pl f ON f.pot = m.me_from_pot LEFT JOIN @pl t ON t.pot = m.me_to_pot
+    WHERE m.me_shop = @shop AND m.me_date BETWEEN @from AND @to AND m.me_kind IN ('Excess', 'Shortage');
+
+    -- 6. Other money in / out
+    INSERT INTO @m
+    SELECT 6, N'Other receipts & payments', CASE WHEN m.me_kind = 'Money in' THEN N'Receipt' ELSE N'Payment' END,
+           CONCAT(m.me_kind, N'|', ISNULL(t.ledger, f.ledger)),
+           CASE WHEN m.me_kind = 'Money in' THEN t.ledger ELSE @oth_out END,
+           CASE WHEN m.me_kind = 'Money in' THEN t.grp ELSE N'Indirect Expenses' END,
+           CASE WHEN m.me_kind = 'Money in' THEN @oth_in ELSE f.ledger END,
+           CASE WHEN m.me_kind = 'Money in' THEN N'Indirect Incomes' ELSE f.grp END,
+           m.me_amount, CONCAT(FORMAT(m.me_date, 'dd-MM'), N' ', ISNULL(NULLIF(m.me_remarks, N''), m.me_kind))
+    FROM dbo.MoneyEntries m LEFT JOIN @pl f ON f.pot = m.me_from_pot LEFT JOIN @pl t ON t.pot = m.me_to_pot
+    WHERE m.me_shop = @shop AND m.me_date BETWEEN @from AND @to AND m.me_kind IN ('Money in', 'Money out');
+
+    -- lines: per voucher, debit accounts then credit accounts (net per account)
+    ;WITH v AS (
+        SELECT sec, section, vtype, vkey, DENSE_RANK() OVER (ORDER BY sec, vtype, vkey) AS voucher FROM @m GROUP BY sec, section, vtype, vkey
+    ), l AS (
+        SELECT sec, vtype, vkey, dr AS account, dr_grp AS grp, amount AS dr, CAST(0 AS DECIMAL(14,2)) AS cr, narration FROM @m
+        UNION ALL
+        SELECT sec, vtype, vkey, cr, cr_grp, 0, amount, narration FROM @m
+    ), g AS (
+        SELECT sec, vtype, vkey, account, MAX(grp) AS grp, SUM(dr) - SUM(cr) AS net,
+               LEFT(STRING_AGG(CAST(narration AS NVARCHAR(MAX)), N'; ') WITHIN GROUP (ORDER BY narration), 1000) AS narration
+        FROM l GROUP BY sec, vtype, vkey, account
+    )
+    SELECT v.voucher AS je_voucher, @to AS je_date, v.vtype AS je_voucher_type, v.section AS je_section,
+           CAST(ROW_NUMBER() OVER (PARTITION BY v.voucher ORDER BY CASE WHEN g.net > 0 THEN 0 ELSE 1 END, g.account) AS INT) AS je_line,
+           g.account AS je_account, g.grp AS je_group,
+           CASE WHEN g.net > 0 THEN g.net ELSE 0 END AS je_debit,
+           CASE WHEN g.net < 0 THEN -g.net ELSE 0 END AS je_credit,
+           g.narration AS je_narration
+    FROM g JOIN v ON v.sec = g.sec AND v.vtype = g.vtype AND v.vkey = g.vkey
+    WHERE g.net <> 0
+    ORDER BY v.voucher, je_line;
+
+    -- pot balances at month end
+    SELECT k.pot AS mp_id, k.name AS mp_name, k.ptype AS mp_type, k.ledger AS mp_ledger_name, k.grp AS mp_group,
+           p.mp_opening_balance + ISNULL(x.net, 0) AS mp_balance,
+           ISNULL(x.inn, 0) AS mp_month_in, ISNULL(x.outt, 0) AS mp_month_out
+    FROM @pl k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.pot
+    LEFT JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+    OUTER APPLY (SELECT SUM(m.mv_in - m.mv_out) AS net,
+                        SUM(CASE WHEN m.mv_date >= @from THEN m.mv_in ELSE 0 END) AS inn,
+                        SUM(CASE WHEN m.mv_date >= @from THEN m.mv_out ELSE 0 END) AS outt
+                 FROM dbo.fn_moneyMovements(k.pot) m WHERE m.mv_date <= @to) x
+    WHERE (k.shop IN (@shop, 0)) AND p.mp_active_yn = 'Y' AND ISNULL(b.ba_active_yn, 'Y') = 'Y'
+    ORDER BY k.sort, k.name;
+END;
+GO
+
+-- ─── Menus ────────────────────────────────────────────────────────
+DECLARE @parent INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Accounts' AND m_type = 'Menu');
+IF @parent IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'money-book')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Money Book', 'money-book', 'fa-briefcase', @parent, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu)
+SELECT 1, m.m_id FROM dbo.Menus m
+WHERE m.m_link = 'money-book' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+IF OBJECT_ID('dbo.MobileMenus', 'U') IS NOT NULL
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM dbo.MobileMenus WHERE mm_key = 'money_book')
+        INSERT INTO dbo.MobileMenus (mm_key, mm_name, mm_description, mm_icon, mm_sort)
+        VALUES ('money_book', 'Money Book', 'Cash box, change, petty cash, savings, banks and owner''s money', 'fa-briefcase', 45);
+    IF NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu rm JOIN dbo.MobileMenus m ON m.mm_id = rm.mrm_menu WHERE m.mm_key = 'money_book')
+        INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
+        SELECT 1, m.mm_id, m.mm_sort, 'N' FROM dbo.MobileMenus m WHERE m.mm_key = 'money_book';
+END
+GO

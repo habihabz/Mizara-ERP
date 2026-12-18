@@ -76,4 +76,12 @@ class ApiConstants {
   static const String shopDocumentLinkEndpoint = '/api/Shop/getShopDocumentLink';
   static const String suppliersEndpoint = '/api/Supplier/getSuppliers';
   static const String bankAccountsEndpoint = '/api/BankAccount/getBankAccounts';
+
+  // Money book (cash box, change, petty cash, savings, banks, owner's money)
+  static const String moneyPotsEndpoint = '/api/MoneyBook/getMoneyPots';
+  static const String moneyBookEndpoint = '/api/MoneyBook/getMoneyBook';
+  static const String moneyJournalEndpoint = '/api/MoneyBook/getMoneyBookJournal';
+  static const String moneyEntryEndpoint = '/api/MoneyBook/getMoneyEntry';
+  static const String moneyEntrySaveEndpoint = '/api/MoneyBook/createOrUpdateMoneyEntry';
+  static const String moneyEntryDeleteEndpoint = '/api/MoneyBook/deleteMoneyEntry';
 }

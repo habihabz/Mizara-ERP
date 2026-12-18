@@ -1,0 +1,231 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb mb-bc">
+            <li class="breadcrumb-item"><a>Home</a></li>
+            <li class="breadcrumb-item"><a>Accounts</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Money Book</li>
+            <li class="mb-bc-tools">
+                <div class="btn-group btn-group-sm">
+                    <button type="button" class="btn" [ngClass]="tab === 'book' ? 'btn-info' : 'btn-outline-info'" (click)="setTab('book')">
+                        <i class="fa fa-book"></i> Money book</button>
+                    <button type="button" class="btn" [ngClass]="tab === 'journal' ? 'btn-info' : 'btn-outline-info'" (click)="setTab('journal')">
+                        <i class="fa fa-file-text-o"></i> Month-end journal</button>
+                </div>
+            </li>
+        </ol>
+    </nav>
+
+    <!-- ═══ Money book ═══ -->
+    <div class="x_panel" *ngIf="tab === 'book'">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-3 col-sm-6">
+                    <label for="mbPeriod">Period</label>
+                    <div class="input-group">
+                        <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
+                        <input type="text" id="mbPeriod" class="form-control" appDateRange
+                            [from]="from_date" [to]="to_date" (rangeChanged)="onRangeChange($event)">
+                    </div>
+                </div>
+                <div class="col-md-9 col-sm-6 text-right mb-tools">
+                    <button type="button" class="btn btn-success" (click)="newEntry('Transfer')"><i class="fa fa-exchange"></i> Transfer</button>
+                    <button type="button" class="btn btn-outline-primary" (click)="newEntry('Own money spent')"><i class="fa fa-user"></i> Paid with my money</button>
+                    <button type="button" class="btn btn-outline-secondary" (click)="newEntry('Money in')"><i class="fa fa-plus"></i> Other entry</button>
+                    <button type="button" class="btn btn-outline-secondary" (click)="openSetup()"><i class="fa fa-cog"></i> Pots &amp; opening</button>
+                    <button type="button" class="btn btn-outline-secondary" (click)="exportBook()"><i class="fa fa-file-excel-o"></i> Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="pot-summary">
+                <div class="pot-total">
+                    <small>Money in hand &amp; bank</small>
+                    <b>₹ {{ totalInHand | number:'1.2-2' }}</b>
+                    <span *ngIf="ownerPot as o" class="owed">Shop owes you ₹ {{ o.mp_balance | number:'1.2-2' }}</span>
+                </div>
+                <div class="pot-grid">
+                    <div class="pot-card" *ngFor="let p of pots" [ngClass]="'pt-' + p.mp_type.toLowerCase()"
+                        [class.active]="pot === p.mp_id" (click)="pickPot(p)" title="Show only {{ p.mp_name }}">
+                        <div class="pc-head"><i class="fa" [ngClass]="icons[p.mp_type]"></i> {{ p.mp_name }}
+                            <span class="pc-shared" *ngIf="p.mp_shop === 0">shared</span></div>
+                        <div class="pc-bal" [class.neg]="p.mp_balance < 0">{{ p.mp_balance | number:'1.2-2' }}</div>
+                        <div class="pc-sub">
+                            <span class="in">+{{ (p.mp_in || 0) | number:'1.0-0' }}</span>
+                            <span class="out">−{{ (p.mp_out || 0) | number:'1.0-0' }}</span>
+                            <span class="lbl" *ngIf="p.mp_type === 'Owner'">owed to you</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mb-filter-note" *ngIf="selectedPot as sp">
+                Showing <b>{{ sp.mp_name }}</b> only · brought forward {{ sp.mp_bf | number:'1.2-2' }}
+                <a href="javascript:void(0)" (click)="pickPot(null)">show all pots</a>
+            </div>
+
+            <ag-grid-angular #bookGrid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+                [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef"
+                [pagination]="true" [paginationPageSize]="50" [paginationPageSizeSelector]="[50, 100, 500, 2000]"
+                [enableCellTextSelection]="true" [domLayout]="domLayout"
+                [pinnedBottomRowData]="pinnedRows" [getRowStyle]="getRowStyle"
+                (gridReady)="onGridReady(bookGrid)" (rowClicked)="onRowClicked($event)">
+            </ag-grid-angular>
+            <small class="text-muted d-block mt-2">
+                Movements come from Daily Cash (cash sales, deposits, savings, excess / shortage at day close), expenses,
+                purchase money, salary advances and salary paid, and the entries made here. Click a manual entry to edit it.
+                Balance is per pot. The owner's money shows what the shop owes you.
+            </small>
+        </div>
+    </div>
+
+    <!-- ═══ Month-end journal ═══ -->
+    <div class="x_panel" *ngIf="tab === 'journal'">
+        <div class="x_content" style="display: block;">
+            <div class="row mb-2 align-items-end">
+                <div class="col-md-3 col-sm-6">
+                    <label for="mbMonth">Month</label>
+                    <input type="month" id="mbMonth" class="form-control" [(ngModel)]="month" (change)="loadJournal()">
+                </div>
+                <div class="col-md-9 col-sm-6 text-right">
+                    <span class="text-muted mr-3">{{ voucherCount }} vouchers</span>
+                    <button type="button" class="btn btn-outline-secondary" (click)="openSetup()"><i class="fa fa-cog"></i> Ledger names</button>
+                    <button type="button" class="btn btn-outline-secondary" (click)="exportJournal()" [disabled]="!journal.length">
+                        <i class="fa fa-file-excel-o"></i> Excel</button>
+                </div>
+            </div>
+            <hr class="mt-2 mb-2">
+
+            <div class="alert alert-light border small mb-2">
+                Enter these vouchers in the offline ERP once the month is closed (one voucher per kind, dated the last day of the month).
+                Purchase money has its own journal on the <b>Purchase Money</b> page; sales are already in the till.
+            </div>
+
+            <div *ngIf="!journal.length" class="mb-empty"><i class="fa fa-check-circle-o"></i><div>Nothing to post for this month.</div></div>
+
+            <ag-grid-angular *ngIf="journal.length" #journalGrid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
+                [rowData]="journal" [columnDefs]="journalCols" [defaultColDef]="defaultColDef"
+                [enableCellTextSelection]="true" [domLayout]="domLayout" [tooltipShowDelay]="300"
+                [pinnedBottomRowData]="journalPinned" [getRowStyle]="journalRowStyle"
+                (gridReady)="onGridReady(journalGrid)">
+            </ag-grid-angular>
+
+            <h6 class="mt-4 mb-2"><i class="fa fa-balance-scale"></i> Balances on the last day of the month — tick against the offline ERP</h6>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-bal">
+                    <thead><tr><th>Pot</th><th>Ledger</th><th>Group</th><th class="text-right">In</th><th class="text-right">Out</th><th class="text-right">Balance</th></tr></thead>
+                    <tbody>
+                        <tr *ngFor="let p of journalPots">
+                            <td><i class="fa" [ngClass]="icons[p.mp_type]"></i> {{ p.mp_name }}</td>
+                            <td>{{ p.mp_ledger_name }}</td>
+                            <td class="text-muted">{{ $any(p).mp_group }}</td>
+                            <td class="text-right">{{ $any(p).mp_month_in | number:'1.2-2' }}</td>
+                            <td class="text-right">{{ $any(p).mp_month_out | number:'1.2-2' }}</td>
+                            <td class="text-right font-weight-bold">{{ p.mp_balance | number:'1.2-2' }}
+                                <small class="text-muted">{{ p.mp_type === 'Owner' ? 'Cr (owed)' : 'Dr' }}</small></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ Entry modal ═══ -->
+<div class="modal fade" id="moneyEntryModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa" [ngClass]="kindDef.icon"></i> {{ entry.me_id ? 'Edit entry #' + entry.me_id : 'New money entry' }}</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="kind-grid">
+                    <button type="button" *ngFor="let k of kinds" class="kind-opt" [class.active]="entry.me_kind === k.kind" (click)="setKind(k.kind)">
+                        <i class="fa" [ngClass]="k.icon"></i> {{ k.label }}</button>
+                </div>
+                <div class="kind-hint">{{ kindDef.hint }}</div>
+
+                <div class="form-row">
+                    <div class="form-group col-md-4 col-6">
+                        <label for="me_date">Date <span class="text-danger">*</span></label>
+                        <input type="date" id="me_date" class="form-control" [(ngModel)]="entry.me_date" name="me_date">
+                    </div>
+                    <div class="form-group col-md-4 col-6">
+                        <label for="me_amount">Amount <span class="text-danger">*</span></label>
+                        <input type="number" id="me_amount" class="form-control text-right" min="0" step="0.01"
+                            [(ngModel)]="entry.me_amount" name="me_amount">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-md-6" *ngIf="kindDef.from">
+                        <label for="me_from">From <span class="text-danger">*</span></label>
+                        <select id="me_from" class="form-control" [(ngModel)]="entry.me_from_pot" name="me_from">
+                            <option *ngFor="let p of entryPots" [ngValue]="p.mp_id">{{ p.mp_name }} ({{ p.mp_balance | number:'1.0-0' }})</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-md-6" *ngIf="!kindDef.from && entry.me_kind.startsWith('Own')">
+                        <label>From</label>
+                        <input class="form-control" value="Owner's own money" disabled>
+                    </div>
+                    <div class="form-group col-md-6" *ngIf="kindDef.to">
+                        <label for="me_to">To <span class="text-danger">*</span></label>
+                        <select id="me_to" class="form-control" [(ngModel)]="entry.me_to_pot" name="me_to">
+                            <option *ngFor="let p of entryPots" [ngValue]="p.mp_id" [disabled]="p.mp_id === entry.me_from_pot">{{ p.mp_name }} ({{ p.mp_balance | number:'1.0-0' }})</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-md-6" *ngIf="entry.me_kind === 'Repay owner'">
+                        <label>To</label>
+                        <input class="form-control" value="Owner (pay back)" disabled>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="me_remarks">{{ entry.me_kind === 'Own money spent' ? 'What did you pay for? (supplier, bill no …)' : 'Remarks' }}</label>
+                    <input type="text" id="me_remarks" class="form-control" maxlength="500" [(ngModel)]="entry.me_remarks" name="me_remarks">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-danger mr-auto" *ngIf="entry.me_id" (click)="deleteEntry()"><i class="fa fa-trash"></i> Delete</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" (click)="saveEntry()" [disabled]="saving"><i class="fa fa-check"></i> Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ Pots setup modal ═══ -->
+<div class="modal fade" id="moneyPotsModal" tabindex="-1" role="dialog" aria-hidden="true">
+    <div class="modal-dialog modal-xl" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="fa fa-cog"></i> Pots, ledgers &amp; opening balances</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-2">
+                    Enter what each pot held on its opening date (the money book starts on 1 January 2027).
+                    For the owner's money enter what the shop already owed you. Ledger = name in the offline ERP (blank = default).
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-setup">
+                        <thead><tr><th>Pot</th><th>Name</th><th>Ledger in offline ERP</th><th class="text-right">Opening balance</th><th>Opening date</th><th>Active</th><th></th></tr></thead>
+                        <tbody>
+                            <tr *ngFor="let p of setupPots">
+                                <td class="text-nowrap"><i class="fa" [ngClass]="icons[p.mp_type]"></i> {{ p.mp_type }}
+                                    <small class="text-muted" *ngIf="p.mp_shop === 0"> shared</small></td>
+                                <td><input class="form-control form-control-sm" [(ngModel)]="p.mp_name" [disabled]="p.mp_type === 'Bank'"></td>
+                                <td><input class="form-control form-control-sm" [(ngModel)]="p.mp_ledger" [placeholder]="p.mp_ledger_name || ''"></td>
+                                <td><input type="number" class="form-control form-control-sm text-right" step="0.01" [(ngModel)]="p.mp_opening_balance"></td>
+                                <td><input type="date" class="form-control form-control-sm" [(ngModel)]="p.mp_opening_date"></td>
+                                <td class="text-center"><input type="checkbox" [checked]="p.mp_active_yn !== 'N'" [disabled]="p.mp_type === 'Cash'"
+                                    (change)="p.mp_active_yn = $any($event.target).checked ? 'Y' : 'N'"></td>
+                                <td><button class="btn btn-sm btn-success" (click)="savePot(p)"><i class="fa fa-check"></i></button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="small text-muted mb-0">Bank pots follow the bank accounts (Accounts › Bank Accounts).</p>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>
+        </div>
+    </div>
+</div>
