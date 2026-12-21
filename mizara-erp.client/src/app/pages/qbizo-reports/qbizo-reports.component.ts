@@ -513,7 +513,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
         ...m, growth: i > 0 && a[i - 1].net_sales ? (m.net_sales - a[i - 1].net_sales) * 100 / a[i - 1].net_sales : null,
       }));
     }
-    if (this.tab === 'dashboard') this.loadRecent();   // not tied to the date range: always today and yesterday
+    if (this.tab === 'dashboard') this.loadRecent();   // bills of the chosen period, newest first
     if (this.tab === 'items' || this.tab === 'dashboard') {
       const r = await this.qbizo.report('topItems', { from: this.from, to: this.to, limit: this.tab === 'items' ? this.itemLimit : 10 });
       if (!r.ok) { this.fail(r); return; }
@@ -641,6 +641,13 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   recent: any[] = [];
   recentCount = 0;
   recentTotal = 0;
+  recentGp: number | null = null;
+
+  /** "This month", or "01 Dec – 21 Dec" for a custom range: the period the recent bills are from. */
+  get recentPeriod(): string {
+    if (this.preset !== 'custom') return this.presets.find(p => p.key === this.preset)?.label || '';
+    return this.from === this.to ? this.dayShort(this.from) : `${this.dayShort(this.from)} – ${this.dayShort(this.to)}`;
+  }
   recentLoading = false;
   private recentLimit = 10;
 
@@ -648,11 +655,12 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     this.recentLimit = more ? Math.min(200, this.recentLimit + 10) : Math.max(10, this.recentLimit);
     this.recentLoading = true;
     try {
-      const r = await this.qbizo.report('recentBills', { days: 2, limit: this.recentLimit });
+      const r = await this.qbizo.report('recentBills', { from: this.from, to: this.to, limit: this.recentLimit });
       if (!r.ok) return;   // the rest of the dashboard still shows; Refresh tries again
       this.recent = r.sets![0];
       this.recentCount = r.sets![1]?.[0]?.bills || 0;
       this.recentTotal = r.sets![1]?.[0]?.total || 0;
+      this.recentGp = r.sets![1]?.[0]?.gp_pct ?? null;
     } finally {
       this.recentLoading = false;
     }

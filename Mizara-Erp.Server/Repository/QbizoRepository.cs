@@ -97,6 +97,20 @@ namespace Mizara_Erp.Server.Repository
             return d;
         }
 
+        /// <summary>recentBills: "from" / "to" when given (days = 0), else the last "days" days (older apps).</summary>
+        private static Args RecentBills(Dictionary<string, JsonElement> p)
+        {
+            var limit = Clamp(Num(p, "limit"), 5, 200, 10);
+            if (Str(p, "from") != null || Str(p, "to") != null)
+            {
+                var a = Range(p);
+                a.days = 0;
+                a.limit = limit;
+                return a;
+            }
+            return new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = limit, from = DateTime.Today, to = DateTime.Today };
+        }
+
         private static Args Range(Dictionary<string, JsonElement> p)
         {
             var from = DateParam(p, "from", "from date");
@@ -419,23 +433,34 @@ namespace Mizara_Erp.Server.Repository
                 FROM s ORDER BY s.TransactionDate
                 """),
 
-            // Latest bills of the last "days" days (1–7, default 2 = today and yesterday), newest first; "limit" 5–200 (default 10)
-            // so the page can show 10 and load more. 1. bills  2. count and total of all bills in those days
-            ["recentBills"] = (p => new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = Clamp(Num(p, "limit"), 5, 200, 10) }, $"""
+            // Latest bills, newest first: in the page's period ("from" / "to", same as the other reports) or, from older
+            // apps, the last "days" days (1–7, default 2 = today and yesterday). "limit" 5–200 (default 10) so the page can
+            // show 10 and load more. GP % = profit / line sales (SUM NetTotal), as in "margins".
+            // 1. bills  2. count, total, profit and GP % of all bills in the period, since / until dates
+            ["recentBills"] = (RecentBills, $"""
                 {RU}
-                ;WITH s AS (SELECT * FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= DATEADD(DAY, 1 - @days, CAST(CONVERT(CHAR(8), GETDATE(), 112) AS DATETIME)))
-                SELECT TOP (@limit) s.TransactionID AS id, s.VoucherNumber AS bill_no, CONVERT(CHAR(10), s.TransactionDate, 120) AS date,
-                       CONVERT(CHAR(5), s.TransactionDate, 108) AS time,
-                       (SELECT SUM(x.Quantity) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS qty,
-                       (SELECT COUNT(*) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS lines,
-                       s.TotalDiscount AS discount, s.GrandTotal AS total,
-                       (SELECT SUM(x.Profit) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS profit,
+                DECLARE @today DATETIME = CAST(CONVERT(CHAR(8), GETDATE(), 112) AS DATETIME);
+                DECLARE @f DATETIME = CASE WHEN @days > 0 THEN DATEADD(DAY, 1 - @days, @today) ELSE @from END;
+                DECLARE @t DATETIME = CASE WHEN @days > 0 THEN DATEADD(DAY, 1, @today) ELSE DATEADD(DAY, 1, @to) END;
+                ;WITH s AS (SELECT * FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= @f AND TransactionDate < @t),
+                b AS (SELECT TOP (@limit) s.*, d.qty, d.lines, d.sales, d.profit
+                      FROM s OUTER APPLY (SELECT SUM(x.Quantity) AS qty, COUNT(*) AS lines, SUM(x.NetTotal) AS sales, SUM(x.Profit) AS profit
+                                          FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) d
+                      ORDER BY s.TransactionDate DESC, s.TransactionID DESC)
+                SELECT b.TransactionID AS id, b.VoucherNumber AS bill_no, CONVERT(CHAR(10), b.TransactionDate, 120) AS date,
+                       CONVERT(CHAR(5), b.TransactionDate, 108) AS time, b.qty, b.lines,
+                       b.TotalDiscount AS discount, b.GrandTotal AS total, b.profit,
+                       CAST(CASE WHEN b.sales > 0 THEN b.profit * 100 / b.sales END AS DECIMAL(9,1)) AS gp_pct,
                        STUFF((SELECT DISTINCT ', ' + ISNULL(pm.Name, 'Other') FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
-                              WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
-                       NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
-                FROM s ORDER BY s.TransactionDate DESC, s.TransactionID DESC;
-                SELECT COUNT(*) AS bills, ISNULL(SUM(GrandTotal), 0) AS total, CONVERT(CHAR(10), DATEADD(DAY, 1 - @days, GETDATE()), 120) AS since
-                FROM dbo.SalesHeader WHERE IsActive = 1 AND IsDeleted = 0 AND TransactionDate >= DATEADD(DAY, 1 - @days, CAST(CONVERT(CHAR(8), GETDATE(), 112) AS DATETIME));
+                              WHERE pd.InvoiceTransactionID = b.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
+                       NULLIF(LTRIM(RTRIM(ISNULL(b.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(b.PartyMobile, ''))), '') AS mobile
+                FROM b ORDER BY b.TransactionDate DESC, b.TransactionID DESC;
+                SELECT COUNT(*) AS bills, ISNULL(SUM(s.GrandTotal), 0) AS total, ISNULL(SUM(d.profit), 0) AS profit,
+                       CAST(CASE WHEN SUM(d.sales) > 0 THEN SUM(d.profit) * 100 / SUM(d.sales) END AS DECIMAL(9,1)) AS gp_pct,
+                       CONVERT(CHAR(10), @f, 120) AS since, CONVERT(CHAR(10), DATEADD(DAY, -1, @t), 120) AS until
+                FROM dbo.SalesHeader s
+                OUTER APPLY (SELECT SUM(x.NetTotal) AS sales, SUM(x.Profit) AS profit FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) d
+                WHERE s.IsActive = 1 AND s.IsDeleted = 0 AND s.TransactionDate >= @f AND s.TransactionDate < @t;
                 """),
 
             // Lines of one bill.

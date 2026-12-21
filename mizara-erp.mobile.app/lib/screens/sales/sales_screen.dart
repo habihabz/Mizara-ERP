@@ -62,8 +62,10 @@ class _SalesScreenState extends State<SalesScreen> {
             pinned: true,
             elevation: 0,
             backgroundColor: AppTheme.surface,
-            title: const Text('Shop Sales',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+            title: const Text(
+              'Shop Sales',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
+            ),
             actions: [
               IconButton(
                 tooltip: 'Refresh',
@@ -71,26 +73,30 @@ class _SalesScreenState extends State<SalesScreen> {
                 onPressed: s.isLoading ? null : s.load,
               ),
             ],
-            bottom: PreferredSize(
-              preferredSize: const Size.fromHeight(52),
-              child: _periodChips(s),
-            ),
+            bottom: PreferredSize(preferredSize: const Size.fromHeight(52), child: _periodChips(s)),
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
-                Row(children: [
-                  Expanded(
-                    child: Text(_rangeText(s.range),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _rangeText(s.range),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.textSecondary)),
-                  ),
-                  if (s.isLoading && s.hasData)
-                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                ]),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.textSecondary,
+                        ),
+                      ),
+                    ),
+                    if (s.isLoading && s.hasData)
+                      const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 ..._body(s),
               ]),
@@ -102,53 +108,57 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Widget _periodChips(SalesProvider s) => SizedBox(
-        height: 52,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          children: [
-            for (final p in SalesPeriod.values)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(p.label),
-                  avatar: p == SalesPeriod.custom ? const Icon(Icons.date_range_rounded, size: 16) : null,
-                  selected: s.period == p,
-                  showCheckmark: false,
-                  selectedColor: AppTheme.primary.withValues(alpha: 0.14),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: s.period == p ? AppTheme.primary : AppTheme.textSecondary,
-                  ),
-                  side: BorderSide(color: s.period == p ? AppTheme.primary : AppTheme.border),
-                  onSelected: (_) => _pick(p),
-                ),
+    height: 52,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      children: [
+        for (final p in SalesPeriod.values)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(p.label),
+              avatar: p == SalesPeriod.custom ? const Icon(Icons.date_range_rounded, size: 16) : null,
+              selected: s.period == p,
+              showCheckmark: false,
+              selectedColor: AppTheme.primary.withValues(alpha: 0.14),
+              labelStyle: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: s.period == p ? AppTheme.primary : AppTheme.textSecondary,
               ),
-          ],
-        ),
-      );
+              side: BorderSide(color: s.period == p ? AppTheme.primary : AppTheme.border),
+              onSelected: (_) => _pick(p),
+            ),
+          ),
+      ],
+    ),
+  );
 
   List<Widget> _body(SalesProvider s) {
     if (s.noAccess) {
       return [
-        _message(Icons.lock_outline_rounded,
-            'Shop sales come from the shop till (Qbizo). Ask an admin to give your role the "Qbizo Reports" menu.'),
+        _message(
+          Icons.lock_outline_rounded,
+          'Shop sales come from the shop till (Qbizo). Ask an admin to give your role the "Qbizo Reports" menu.',
+        ),
       ];
     }
     if (!s.hasData) {
       if (s.isLoading) {
-        return [const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))];
+        return [
+          const Padding(
+            padding: EdgeInsets.all(40),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ];
       }
       return [_message(Icons.cloud_off_rounded, s.error ?? 'No data yet. Pull down to refresh.')];
     }
 
     final d = s.summary!;
     return [
-      if (s.error != null) ...[
-        _banner(s.error!),
-        const SizedBox(height: 12),
-      ],
+      if (s.error != null) ...[_banner(s.error!), const SizedBox(height: 12)],
       _hero(s, d),
       const SizedBox(height: 16),
       _kpis(d),
@@ -160,7 +170,18 @@ class _SalesScreenState extends State<SalesScreen> {
             : _BarChart(bars: s.trend, key: ValueKey('${s.period}-${s.range.start}-${s.range.end}')),
       ),
       const SizedBox(height: 18),
-      _section('RECENT BILLS', RecentBills(key: ValueKey(s.loadedAt))),
+      _section(
+        'RECENT BILLS',
+        RecentBills(
+          key: ValueKey('${s.loadedAt}-${s.range.start}-${s.range.end}'),
+          range: s.range,
+          periodLabel: s.period == SalesPeriod.custom
+              ? (s.range.start == s.range.end
+                    ? Fmt.day(s.range.start)
+                    : '${Fmt.day(s.range.start)} – ${Fmt.day(s.range.end)}')
+              : s.period.label,
+        ),
+      ),
       const SizedBox(height: 18),
       _section('PAYMENTS', _payments(s.payments)),
       const SizedBox(height: 18),
@@ -205,14 +226,18 @@ class _SalesScreenState extends State<SalesScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Net sales',
-              style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600)),
+          const Text(
+            'Net sales',
+            style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 6),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(Fmt.money(net, compact: true),
-                style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900)),
+            child: Text(
+              Fmt.money(net, compact: true),
+              style: const TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w900),
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -228,9 +253,7 @@ class _SalesScreenState extends State<SalesScreen> {
               else if (prevNet == 0 && net > 0)
                 _pill('New', const Color(0xFF34D399)),
               Text(
-                prevNet == null
-                    ? '$bills bills'
-                    : '${s.period.compareLabel} (${Fmt.money(prevNet, compact: true)})',
+                prevNet == null ? '$bills bills' : '${s.period.compareLabel} (${Fmt.money(prevNet, compact: true)})',
                 style: const TextStyle(color: Colors.white70, fontSize: 11),
               ),
             ],
@@ -241,10 +264,13 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Widget _pill(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
-        child: Text(text, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800)),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w800),
+    ),
+  );
 
   // ─── KPI cards ───
   Widget _kpis(Map<String, dynamic> d) {
@@ -256,21 +282,44 @@ class _SalesScreenState extends State<SalesScreen> {
     final returnBills = Fmt.toInt(d['return_bills']);
 
     return _grid([
-      _kpi('Bills', '$bills', '${Fmt.toInt(d['days_with_sales'])} trading days', Icons.receipt_long_rounded,
-          AppTheme.info),
-      _kpi('Average bill', Fmt.money(bills > 0 ? sales / bills : 0, compact: true), 'per bill',
-          Icons.shopping_basket_rounded, AppTheme.primary),
-      _kpi('Profit', Fmt.money(profit, compact: true),
-          margin == null ? 'margin –' : 'margin ${margin.toStringAsFixed(1)}%', Icons.trending_up_rounded,
-          profit >= 0 ? AppTheme.success : AppTheme.danger),
+      _kpi(
+        'Bills',
+        '$bills',
+        '${Fmt.toInt(d['days_with_sales'])} trading days',
+        Icons.receipt_long_rounded,
+        AppTheme.info,
+      ),
+      _kpi(
+        'Average bill',
+        Fmt.money(bills > 0 ? sales / bills : 0, compact: true),
+        'per bill',
+        Icons.shopping_basket_rounded,
+        AppTheme.primary,
+      ),
+      _kpi(
+        'Profit',
+        Fmt.money(profit, compact: true),
+        margin == null ? 'margin –' : 'margin ${margin.toStringAsFixed(1)}%',
+        Icons.trending_up_rounded,
+        profit >= 0 ? AppTheme.success : AppTheme.danger,
+      ),
       _kpi('Items sold', _qty(d['qty']), 'quantity', Icons.inventory_2_rounded, AppTheme.accent),
       _kpi('Cash', Fmt.money(d['cash'], compact: true), 'received', Icons.payments_rounded, AppTheme.primaryDark),
-      _kpi('Bank / UPI / Card', Fmt.money(d['bank'], compact: true), 'received', Icons.account_balance_rounded,
-          AppTheme.info),
-      _kpi('Discount', Fmt.money(d['discount'], compact: true), 'given', Icons.local_offer_rounded,
-          AppTheme.warning),
-      _kpi('Returns', Fmt.money(d['returns'], compact: true), '$returnBills return bills',
-          Icons.assignment_return_rounded, returnBills > 0 ? AppTheme.danger : AppTheme.textSecondary),
+      _kpi(
+        'Bank / UPI / Card',
+        Fmt.money(d['bank'], compact: true),
+        'received',
+        Icons.account_balance_rounded,
+        AppTheme.info,
+      ),
+      _kpi('Discount', Fmt.money(d['discount'], compact: true), 'given', Icons.local_offer_rounded, AppTheme.warning),
+      _kpi(
+        'Returns',
+        Fmt.money(d['returns'], compact: true),
+        '$returnBills return bills',
+        Icons.assignment_return_rounded,
+        returnBills > 0 ? AppTheme.danger : AppTheme.textSecondary,
+      ),
     ]);
   }
 
@@ -279,75 +328,91 @@ class _SalesScreenState extends State<SalesScreen> {
     return q == q.roundToDouble() ? NumberFormat.decimalPattern('en_IN').format(q) : q.toStringAsFixed(2);
   }
 
-  Widget _grid(List<Widget> cards) => LayoutBuilder(builder: (ctx, c) {
-        final perRow = c.maxWidth >= 720 ? 4 : 2;
-        final w = (c.maxWidth - 12 * (perRow - 1)) / perRow;
-        return Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: cards.map((k) => SizedBox(width: w, child: k)).toList(),
-        );
-      });
+  Widget _grid(List<Widget> cards) => LayoutBuilder(
+    builder: (ctx, c) {
+      final perRow = c.maxWidth >= 720 ? 4 : 2;
+      final w = (c.maxWidth - 12 * (perRow - 1)) / perRow;
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: cards.map((k) => SizedBox(width: w, child: k)).toList(),
+      );
+    },
+  );
 
   Widget _kpi(String title, String value, String sub, IconData icon, Color color) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppTheme.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: AppTheme.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(children: [
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
-                child: Icon(icon, color: color, size: 16),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
-              ),
-            ]),
-            const SizedBox(height: 10),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(value,
-                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+              child: Icon(icon, color: color, size: 16),
             ),
-            const SizedBox(height: 2),
-            Text(sub,
-                maxLines: 1,
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+              ),
+            ),
           ],
         ),
-      );
+        const SizedBox(height: 10),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          sub,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+        ),
+      ],
+    ),
+  );
 
   // ─── sections ───
   Widget _section(String title, Widget child) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTheme.border),
+    padding: const EdgeInsets.all(14),
+    decoration: BoxDecoration(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppTheme.border),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1,
+            color: AppTheme.textSecondary,
+          ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title,
-                style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1, color: AppTheme.textSecondary)),
-            const SizedBox(height: 12),
-            child,
-          ],
-        ),
-      );
+        const SizedBox(height: 12),
+        child,
+      ],
+    ),
+  );
 
   Widget _payments(List<Map<String, dynamic>> rows) {
     if (rows.isEmpty) return const _Empty('No payments in this period.');
@@ -393,16 +458,19 @@ class _SalesScreenState extends State<SalesScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(name,
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                    if (sub != null)
+                      Text(
+                        sub,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                    if (sub != null)
-                      Text(sub,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                      ),
                   ],
                 ),
               ),
@@ -410,10 +478,14 @@ class _SalesScreenState extends State<SalesScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(Fmt.money(value, compact: true),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-                  Text('${(share * 100).toStringAsFixed(share * 100 < 10 ? 1 : 0)}%',
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                  Text(
+                    Fmt.money(value, compact: true),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                  ),
+                  Text(
+                    '${(share * 100).toStringAsFixed(share * 100 < 10 ? 1 : 0)}%',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                  ),
                 ],
               ),
             ],
@@ -449,22 +521,26 @@ class _SalesScreenState extends State<SalesScreen> {
                   color: i < 3 ? AppTheme.primary.withValues(alpha: 0.12) : AppTheme.surfaceMuted,
                   shape: BoxShape.circle,
                 ),
-                child: Text('${i + 1}',
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: i < 3 ? AppTheme.primary : AppTheme.textSecondary)),
+                child: Text(
+                  '${i + 1}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: i < 3 ? AppTheme.primary : AppTheme.textSecondary,
+                  ),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(Fmt.str(rows[i]['item']),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
+                    Text(
+                      Fmt.str(rows[i]['item']),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
                     Text(
                       [
                         'Qty ${_qty(rows[i]['qty'])}',
@@ -481,10 +557,14 @@ class _SalesScreenState extends State<SalesScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(Fmt.money(rows[i]['sales'], compact: true),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-                  Text('Profit ${Fmt.money(rows[i]['profit'], compact: true)}',
-                      style: const TextStyle(fontSize: 11, color: AppTheme.success)),
+                  Text(
+                    Fmt.money(rows[i]['sales'], compact: true),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                  ),
+                  Text(
+                    'Profit ${Fmt.money(rows[i]['profit'], compact: true)}',
+                    style: const TextStyle(fontSize: 11, color: AppTheme.success),
+                  ),
                 ],
               ),
             ],
@@ -495,31 +575,36 @@ class _SalesScreenState extends State<SalesScreen> {
   }
 
   Widget _message(IconData icon, String text) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
-        child: Column(children: [
-          Icon(icon, color: AppTheme.textMuted, size: 40),
-          const SizedBox(height: 10),
-          Text(text,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4)),
-        ]),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
+    child: Column(
+      children: [
+        Icon(icon, color: AppTheme.textMuted, size: 40),
+        const SizedBox(height: 10),
+        Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: AppTheme.textSecondary, fontSize: 13, height: 1.4),
+        ),
+      ],
+    ),
+  );
 
   Widget _banner(String text) => Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppTheme.warning.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(children: [
-          const Icon(Icons.info_outline_rounded, color: AppTheme.warning, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text('$text Showing the last figures loaded.',
-                style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary)),
+    padding: const EdgeInsets.all(10),
+    decoration: BoxDecoration(color: AppTheme.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+    child: Row(
+      children: [
+        const Icon(Icons.info_outline_rounded, color: AppTheme.warning, size: 18),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            '$text Showing the last figures loaded.',
+            style: const TextStyle(fontSize: 12, color: AppTheme.textPrimary),
           ),
-        ]),
-      );
+        ),
+      ],
+    ),
+  );
 }
 
 class _Empty extends StatelessWidget {
@@ -528,9 +613,9 @@ class _Empty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Text(text, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-      );
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Text(text, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+  );
 }
 
 /// Simple bar chart; tap a bar to see its value. Scrolls sideways when the bars do not fit.
@@ -577,61 +662,63 @@ class _BarChartState extends State<_BarChart> {
                 ),
         ),
         const SizedBox(height: 8),
-        LayoutBuilder(builder: (ctx, c) {
-          const minSlot = 26.0;
-          final slot = math.max(minSlot, c.maxWidth / bars.length);
-          final width = slot * bars.length;
-          final chart = SizedBox(
-            width: width,
-            height: chartH + 20,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var i = 0; i < bars.length; i++)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _selected = _selected == i ? null : i),
-                    child: SizedBox(
-                      width: slot,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 250),
-                            height: maxV <= 0 ? 2 : math.max(2, chartH * bars[i].value / maxV),
-                            margin: EdgeInsets.symmetric(horizontal: math.min(6, slot * 0.18)),
-                            decoration: BoxDecoration(
-                              color: i == sel ? AppTheme.primary : AppTheme.primaryLight.withValues(alpha: 0.45),
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+        LayoutBuilder(
+          builder: (ctx, c) {
+            const minSlot = 26.0;
+            final slot = math.max(minSlot, c.maxWidth / bars.length);
+            final width = slot * bars.length;
+            final chart = SizedBox(
+              width: width,
+              height: chartH + 20,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (var i = 0; i < bars.length; i++)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _selected = _selected == i ? null : i),
+                      child: SizedBox(
+                        width: slot,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 250),
+                              height: maxV <= 0 ? 2 : math.max(2, chartH * bars[i].value / maxV),
+                              margin: EdgeInsets.symmetric(horizontal: math.min(6, slot * 0.18)),
+                              decoration: BoxDecoration(
+                                color: i == sel ? AppTheme.primary : AppTheme.primaryLight.withValues(alpha: 0.45),
+                                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          SizedBox(
-                            height: 16,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                // label every bar when there is room, otherwise every few
-                                (slot >= 30 || i % math.max(1, (30 / slot).ceil()) == 0) ? bars[i].label : '',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: i == sel ? AppTheme.primary : AppTheme.textMuted,
-                                  fontWeight: i == sel ? FontWeight.w700 : FontWeight.w500,
+                            const SizedBox(height: 4),
+                            SizedBox(
+                              height: 16,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  // label every bar when there is room, otherwise every few
+                                  (slot >= 30 || i % math.max(1, (30 / slot).ceil()) == 0) ? bars[i].label : '',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: i == sel ? AppTheme.primary : AppTheme.textMuted,
+                                    fontWeight: i == sel ? FontWeight.w700 : FontWeight.w500,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          );
-          return width > c.maxWidth + 0.5
-              ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true, child: chart)
-              : chart;
-        }),
+                ],
+              ),
+            );
+            return width > c.maxWidth + 0.5
+                ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true, child: chart)
+                : chart;
+          },
+        ),
       ],
     );
   }

@@ -157,12 +157,12 @@
       </div>
       <div class="x_panel">
         <div class="qb-ph">
-          <h2>Recent bills <small>today &amp; yesterday · {{ recentCount | number }} bills · {{ money(recentTotal) }}</small></h2>
+          <h2>Recent bills <small>{{ recentPeriod | lowercase }} · {{ recentCount | number }} bills · {{ money(recentTotal) }}<ng-container *ngIf="recentGp != null"> · GP {{ pct(recentGp) }}</ng-container></small></h2>
           <a href="javascript:;" (click)="loadRecent()" title="Refresh"><i class="fa fa-refresh" [class.fa-spin]="recentLoading"></i></a>
         </div>
         <div class="table-responsive">
           <table class="table table-sm table-hover qb-top qb-recent">
-            <thead><tr><th>Bill</th><th>When</th><th>Customer</th><th class="text-right">Items</th><th>Paid by</th><th class="text-right">Total</th><th class="text-right">Profit</th></tr></thead>
+            <thead><tr><th>Bill</th><th>When</th><th>Customer</th><th class="text-right">Items</th><th>Paid by</th><th class="text-right">Total</th><th class="text-right">Profit</th><th class="text-right" title="Gross profit % = profit / sales">GP %</th></tr></thead>
             <tbody>
               <tr *ngFor="let b of recent" (click)="openRecentBill(b)" title="Click to see the items">
                 <td><b>{{ b.bill_no }}</b></td>
@@ -172,8 +172,9 @@
                 <td>{{ b.paid_by || '—' }}</td>
                 <td class="text-right"><b>{{ money(b.total) }}</b></td>
                 <td class="text-right">{{ money(b.profit) }}</td>
+                <td class="text-right" [class.text-danger]="b.gp_pct < 0">{{ pct(b.gp_pct) }}</td>
               </tr>
-              <tr *ngIf="!recent.length && !recentLoading"><td colspan="7" class="text-muted text-center">No bills today or yesterday</td></tr>
+              <tr *ngIf="!recent.length && !recentLoading"><td colspan="8" class="text-muted text-center">No bills in this period</td></tr>
             </tbody>
           </table>
         </div>
