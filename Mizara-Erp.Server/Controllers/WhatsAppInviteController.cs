@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Mizara_Erp.Server.Middleware;
 using Mizara_Erp.Server.Models;
 using Mizara_Erp.Server.Services;
 
 namespace Mizara_Erp.Server.Controllers
 {
-    /// <summary>Who has been invited to the Mizara WhatsApp community (Offline ERP > Qbizo Customers).</summary>
+    /// <summary>Who has been invited to the Mizara WhatsApp community (Offline ERP > Qbizo Customers; staff app screen qbizo_customers).</summary>
     [Route("api/[controller]")]
     [ApiController]
     public class WhatsAppInviteController : ControllerBase
@@ -21,6 +22,7 @@ namespace Mizara_Erp.Server.Controllers
 
         [HttpPost("getWhatsAppInvites")]
         [Authorize]
+        [MobileMenu("qbizo_customers")]
         public ActionResult<List<WhatsAppInvite>> getWhatsAppInvites()
         {
             try { return Ok(iinvite.getWhatsAppInvites()); }
@@ -33,6 +35,7 @@ namespace Mizara_Erp.Server.Controllers
 
         [HttpPost("createOrUpdateWhatsAppInvite")]
         [Authorize]
+        [MobileMenu("qbizo_customers")]
         public ActionResult<DbResult> createOrUpdateWhatsAppInvite([FromBody] WhatsAppInviteInput input)
         {
             try { return Ok(iinvite.createOrUpdateWhatsAppInvite(input)); }
@@ -45,6 +48,7 @@ namespace Mizara_Erp.Server.Controllers
 
         [HttpPost("deleteWhatsAppInvite")]
         [Authorize]
+        [MobileMenu("qbizo_customers")]
         public ActionResult<DbResult> deleteWhatsAppInvite([FromBody] WhatsAppInviteInput input)
         {
             try { return Ok(iinvite.deleteWhatsAppInvite(input.wi_phone ?? string.Empty)); }

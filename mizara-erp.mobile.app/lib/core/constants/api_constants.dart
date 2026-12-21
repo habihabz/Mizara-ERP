@@ -32,6 +32,12 @@ class ApiConstants {
   // Shop (counter) sales from the offline ERP, Qbizo: named read-only reports
   static const String qbizoReportEndpoint = '/api/Qbizo/getReport';
 
+  // Qbizo customers: WhatsApp community invites (screen qbizo_customers) and settings constants
+  static const String whatsAppInvitesEndpoint = '/api/WhatsAppInvite/getWhatsAppInvites';
+  static const String whatsAppInviteSaveEndpoint = '/api/WhatsAppInvite/createOrUpdateWhatsAppInvite';
+  static const String whatsAppInviteDeleteEndpoint = '/api/WhatsAppInvite/deleteWhatsAppInvite';
+  static const String constantByKeyEndpoint = '/api/Constant/getConstantByKey';
+
   // Purchase entry (Purchase Money)
   static const String purchaseListEndpoint = '/api/PurchaseAdvance/getPurchaseAdvances';
   static const String purchaseGetEndpoint = '/api/PurchaseAdvance/getPurchaseAdvance';
