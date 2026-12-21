@@ -498,6 +498,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.payments = pay.sets![0];
       this.groups = grp.sets![0];
       this.categories = this.byCategory(this.groups);
+      this.catTable = this.buildCatTable();
       await this.loadTab();
     } finally {
       this.loading = false;
@@ -598,8 +599,11 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     return out;
   }
 
-  /** Category table under the donut: the top 8 as in the chart, Others, and the total; margin % = profit / sales. */
-  get catTable(): any[] {
+  /** Category table under the donut: the top 8 as in the chart, Others, and the total; margin % = profit / sales.
+   *  A plain field set once per load: a getter would give *ngFor new rows on every change detection, and the
+   *  re-laid-out table makes the responsive charts resize, which runs change detection again (page freeze). */
+  catTable: any[] = [];
+  private buildCatTable(): any[] {
     const row = (category: string, list: any[], total = false) => {
       const sales = list.reduce((s, c) => s + c.sales, 0), profit = list.reduce((s, c) => s + c.profit, 0);
       return { category, sales, profit, margin: sales > 0 ? profit * 100 / sales : null, total };
