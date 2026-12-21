@@ -35,6 +35,27 @@
 <body>
 <div class="wrap" id="wrap">
 
+  <!-- ═══ Windows (shown on computers, once deploy/publish-desktop.ps1 has uploaded an installer) ═══ -->
+  <div class="card hidden" id="windows">
+    <div class="head">
+      <img src="/app/icon.png" alt="" onerror="this.style.display='none'">
+      <div>
+        <span class="tag">Windows</span>
+        <h1>Mizara ERP for Windows</h1>
+        <div class="ver" id="winVer">Desktop app</div>
+      </div>
+    </div>
+    <a class="btn" id="winDl" href="#" download>Download for Windows</a>
+    <div class="muted" id="winSize"></div>
+    <h3>Install</h3>
+    <ol>
+      <li>Open the downloaded <b>Mizara ERP Setup</b> file.</li>
+      <li>If Windows shows <b>Windows protected your PC</b>, click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Follow the steps, then open <b>Mizara ERP</b> from the Start menu or the desktop and sign in.</li>
+    </ol>
+    <p class="muted">To update, download and run the new version over the old one: your settings (including the Qbizo connection) are kept.</p>
+  </div>
+
   <!-- ═══ Android ═══ -->
   <div class="card" id="android">
     <div class="head">
@@ -108,6 +129,16 @@
     }
   } else if (android) {
     document.getElementById('ios').classList.add('hidden');
+  } else {
+    // a computer: offer the Windows installer when one is published
+    fetch('/app/mizara-erp-desktop.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.url) return;
+      document.getElementById('winVer').textContent = 'Version ' + j.version + (j.date ? ' · ' + j.date : '');
+      document.getElementById('winDl').href = j.url;
+      if (j.size_mb) document.getElementById('winSize').textContent = j.size_mb + ' MB · Windows 10 or 11 (64-bit)';
+      document.getElementById('windows').classList.remove('hidden');
+      document.title = 'Mizara ERP — install the app';
+    }).catch(function () {});
   }
 })();
 fetch('/app/mizara-erp.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {

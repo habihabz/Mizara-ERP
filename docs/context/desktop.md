@@ -59,6 +59,7 @@ Check a build without opening a window: `set MIZARA_SMOKE=1` then run the app; i
 
 ## Releasing a new installer (desktop-only changes)
 1. Bump `"version"` in `package.json`.
-2. `npm run dist`, then give users `dist/Mizara ERP Setup <version>.exe`. Installing over the old version keeps their settings.
+2. `npm run dist` (builds `dist/Mizara ERP Setup <version>.exe`).
+3. `deploy/publish-desktop.ps1 -Server root@<ip>` uploads it to the download page **`https://erp.mizarafancy.com/app/`** as `mizara-erp-desktop-<version>.exe` + `mizara-erp-desktop.json` {version, url, size_mb, date} (last 2 installers kept); on a computer the page shows a **Windows** card with the download and install steps. Installing over the old version keeps their settings. The desktop app does not check for updates itself.
 
 The installer is **not code-signed**, so Windows SmartScreen shows "Windows protected your PC" → **More info → Run anyway**. Buy a code-signing certificate to remove this.
