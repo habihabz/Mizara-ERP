@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -48,18 +49,12 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final auth = context.read<AuthProvider>();
-    final success = await auth.login(
-      _usernameController.text,
-      _passwordController.text,
-      remember: _rememberMe,
-    );
+    final success = await auth.login(_usernameController.text, _passwordController.text, remember: _rememberMe);
 
     if (!mounted) return;
 
     if (success) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const DashboardScreen()),
-      );
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const DashboardScreen()));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -140,7 +135,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   runSpacing: 6,
                   children: [
                     ChoiceChip(
-                      label: const Text('Production (Default)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                      label: const Text(
+                        'Production (Default)',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
                       avatar: Icon(Icons.cloud_done, size: 14, color: isProd ? Colors.white : AppTheme.primary),
                       selected: isProd,
                       selectedColor: AppTheme.primary,
@@ -160,10 +158,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       avatar: Icon(Icons.computer, size: 14, color: isLocal ? Colors.white : AppTheme.textSecondary),
                       selected: isLocal,
                       selectedColor: AppTheme.primaryDark,
-                      labelStyle: TextStyle(
-                        color: isLocal ? Colors.white : AppTheme.textPrimary,
-                        fontSize: 11,
-                      ),
+                      labelStyle: TextStyle(color: isLocal ? Colors.white : AppTheme.textPrimary, fontSize: 11),
                       onSelected: (_) {
                         setDialogState(() {
                           controller.text = ApiConstants.defaultLocalUrl;
@@ -172,13 +167,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     ChoiceChip(
                       label: const Text('Android Emulator (Test)', style: TextStyle(fontSize: 11)),
-                      avatar: Icon(Icons.phone_android, size: 14, color: isEmulator ? Colors.white : AppTheme.textSecondary),
+                      avatar: Icon(
+                        Icons.phone_android,
+                        size: 14,
+                        color: isEmulator ? Colors.white : AppTheme.textSecondary,
+                      ),
                       selected: isEmulator,
                       selectedColor: AppTheme.primaryDark,
-                      labelStyle: TextStyle(
-                        color: isEmulator ? Colors.white : AppTheme.textPrimary,
-                        fontSize: 11,
-                      ),
+                      labelStyle: TextStyle(color: isEmulator ? Colors.white : AppTheme.textPrimary, fontSize: 11),
                       onSelected: (_) {
                         setDialogState(() {
                           controller.text = ApiConstants.defaultAndroidEmulatorUrl;
@@ -198,10 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 },
                 child: const Text('Reset to Default'),
               ),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
-              ),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
               ElevatedButton(
                 onPressed: () async {
                   await auth.setServerUrl(controller.text.trim());
@@ -222,8 +215,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       body: SingleChildScrollView(
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height,
+        child: _MinHeight(
+          minHeight: MediaQuery.of(context).size.height,
           child: Column(
             children: [
               // Header with Curved Gradient
@@ -234,15 +227,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: [
-                      Color(0xFF0F766E),
-                      Color(0xFF115E59),
-                    ],
+                    colors: [Color(0xFF0F766E), Color(0xFF115E59)],
                   ),
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(36),
-                    bottomRight: Radius.circular(36),
-                  ),
+                  borderRadius: BorderRadius.only(bottomLeft: Radius.circular(36), bottomRight: Radius.circular(36)),
                 ),
                 child: Column(
                   children: [
@@ -272,11 +259,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         width: 70,
                         height: 70,
                         fit: BoxFit.contain,
-                        errorBuilder: (_, _, _) => const Icon(
-                          Icons.business_center,
-                          size: 48,
-                          color: AppTheme.primary,
-                        ),
+                        errorBuilder: (_, _, _) => const Icon(Icons.business_center, size: 48, color: AppTheme.primary),
                       ),
                     ),
                     const SizedBox(height: 16),
@@ -292,10 +275,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 4),
                     Text(
                       'Enterprise Resource Planning Mobile Portal',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 12),
                     ),
                   ],
                 ),
@@ -313,19 +293,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 10),
                         const Text(
                           'Sign In',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.textPrimary,
-                          ),
+                          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
                         ),
                         const SizedBox(height: 4),
                         const Text(
                           'Enter your ERP credentials to manage your store',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.textSecondary,
-                          ),
+                          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                         ),
                         const SizedBox(height: 24),
 
@@ -357,9 +330,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             prefixIcon: const Icon(Icons.lock_outline, size: 20),
                             suffixIcon: IconButton(
                               icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
+                                _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
                                 size: 20,
                                 color: AppTheme.textSecondary,
                               ),
@@ -380,47 +351,45 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        // Remember Me
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                SizedBox(
-                                  width: 24,
-                                  height: 24,
-                                  child: Checkbox(
-                                    value: _rememberMe,
-                                    activeColor: AppTheme.primary,
-                                    onChanged: (val) {
-                                      setState(() {
-                                        _rememberMe = val ?? true;
-                                      });
-                                    },
+                        // Remember Me (wraps on very narrow screens)
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: Checkbox(
+                                      value: _rememberMe,
+                                      activeColor: AppTheme.primary,
+                                      onChanged: (val) {
+                                        setState(() {
+                                          _rememberMe = val ?? true;
+                                        });
+                                      },
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
-                                const Text(
-                                  'Remember me',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: AppTheme.textSecondary,
+                                  const SizedBox(width: 8),
+                                  const Text(
+                                    'Remember me',
+                                    style: TextStyle(fontSize: 13, color: AppTheme.textSecondary),
                                   ),
-                                ),
-                              ],
-                            ),
-                            TextButton(
-                              onPressed: _showServerSettingsDialog,
-                              child: const Text(
-                                'Server Settings',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.primary,
-                                  fontWeight: FontWeight.w600,
+                                ],
+                              ),
+                              TextButton(
+                                onPressed: _showServerSettingsDialog,
+                                child: const Text(
+                                  'Server Settings',
+                                  style: TextStyle(fontSize: 12, color: AppTheme.primary, fontWeight: FontWeight.w600),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 24),
 
@@ -434,10 +403,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? const SizedBox(
                                     width: 22,
                                     height: 22,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2.5,
-                                    ),
+                                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                                   )
                                 : const Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
@@ -459,17 +425,31 @@ class _LoginScreenState extends State<LoginScreen> {
                               label: const Text('Open full ERP (desktop view)', style: TextStyle(fontSize: 12)),
                             ),
                           ),
-                          if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)
-                            Center(
-                              child: TextButton.icon(
-                                onPressed: FullSite.androidApp, // /app/ shows the Android APK or the iPhone Home Screen steps
-                                icon: Icon(defaultTargetPlatform == TargetPlatform.iOS ? Icons.add_to_home_screen_rounded : Icons.android_rounded, size: 16),
-                                label: Text(
-                                    defaultTargetPlatform == TargetPlatform.iOS ? 'Add to Home Screen (how to)' : 'Install the Android app',
-                                    style: const TextStyle(fontSize: 12)),
-                              ),
-                            ),
                         ],
+                        const SizedBox(height: 10),
+                        _LinkButton(
+                          icon: Icons.public_rounded,
+                          label: 'Visit our website',
+                          trailing: Icons.open_in_new_rounded,
+                          onTap: () =>
+                              launchUrl(Uri.parse('https://mizarafancy.com'), mode: LaunchMode.externalApplication),
+                        ),
+                        if (kIsWeb) ...[
+                          const SizedBox(height: 10),
+                          // /app/ shows the Android APK or the iPhone Safari Add to Home Screen steps
+                          _LinkButton(
+                            icon: defaultTargetPlatform == TargetPlatform.iOS
+                                ? Icons.add_to_home_screen_rounded
+                                : Icons.install_mobile_rounded,
+                            label: defaultTargetPlatform == TargetPlatform.iOS
+                                ? 'Install on iPhone (Add to Home Screen)'
+                                : defaultTargetPlatform == TargetPlatform.android
+                                ? 'Install the Android app'
+                                : 'Install on Android or iPhone',
+                            onTap: FullSite.androidApp,
+                          ),
+                        ],
+                        const SizedBox(height: 16),
 
                         const Spacer(),
 
@@ -479,8 +459,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(20),
                             onTap: _showServerSettingsDialog,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                               decoration: BoxDecoration(
                                 color: AppTheme.surfaceMuted,
                                 borderRadius: BorderRadius.circular(20),
@@ -493,9 +472,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     width: 8,
                                     height: 8,
                                     decoration: BoxDecoration(
-                                      color: auth.isProduction
-                                          ? AppTheme.success
-                                          : AppTheme.warning,
+                                      color: auth.isProduction ? AppTheme.success : AppTheme.warning,
                                       shape: BoxShape.circle,
                                     ),
                                   ),
@@ -503,17 +480,11 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ConstrainedBox(
                                     constraints: const BoxConstraints(maxWidth: 260),
                                     child: Text(
-                                      auth.isProduction
-                                          ? 'Production server'
-                                          : 'Test: ${auth.serverUrl}',
+                                      auth.isProduction ? 'Production server' : 'Test: ${auth.serverUrl}',
                                       style: TextStyle(
                                         fontSize: 10,
-                                        fontWeight: auth.isProduction
-                                            ? FontWeight.w500
-                                            : FontWeight.w700,
-                                        color: auth.isProduction
-                                            ? AppTheme.textSecondary
-                                            : AppTheme.warning,
+                                        fontWeight: auth.isProduction ? FontWeight.w500 : FontWeight.w700,
+                                        color: auth.isProduction ? AppTheme.textSecondary : AppTheme.warning,
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
@@ -533,6 +504,62 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// At least [minHeight] tall (so the Spacer pushes the server badge down), taller when the content needs it
+/// (small phones scroll instead of overflowing).
+class _MinHeight extends StatelessWidget {
+  final double minHeight;
+  final Widget child;
+  const _MinHeight({required this.minHeight, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(minHeight: minHeight),
+    child: IntrinsicHeight(child: child),
+  );
+}
+
+/// Cream / gold outlined link button, same look as the web login page ("Visit our website").
+class _LinkButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final IconData? trailing;
+  final VoidCallback onTap;
+  const _LinkButton({required this.icon, required this.label, required this.onTap, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    const green = Color(0xFF07533D);
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: green,
+          backgroundColor: const Color(0xFFFBF8F1),
+          side: const BorderSide(color: Color(0xFFCFA86E), width: 1.5),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 6), Icon(trailing, size: 13)],
+          ],
         ),
       ),
     );
