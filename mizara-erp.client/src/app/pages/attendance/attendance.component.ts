@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { ColDef, DomLayoutType, GridReadyEvent, ModelUpdatedEvent } from 'ag-grid-community';
+import { CellValueChangedEvent, ColDef, DomLayoutType, GridReadyEvent, ModelUpdatedEvent } from 'ag-grid-community';
 import { AgGridAngular } from 'ag-grid-angular';
 import { format } from 'date-fns';
 import Swal from 'sweetalert2';
@@ -44,6 +44,11 @@ export class AttendanceComponent implements OnInit, OnDestroy {
   totalAmount: number = 0;
   recordCount: number = 0;
 
+  /** Tabs: daily entry (today board, managers only) and the records grid with inline editing. */
+  tab: 'entry' | 'records' = localStorage.getItem('mizara.attendanceTab') === 'entry' ? 'entry' : 'records';
+  /** Inline edits on the daily entry list, per staff member: start, end, note. */
+  boardEdit: { [e_id: number]: { start: string; end: string; note: string; saving?: boolean } } = {};
+
   // today board (attendance managers / supervisors / admin; hidden for others)
   shops: Shop[] = [];
   boardDate: string = format(new Date(), 'yyyy-MM-dd');
@@ -81,9 +86,23 @@ export class AttendanceComponent implements OnInit, OnDestroy {
     { headerName: "Date", field: "a_date", valueFormatter: (p) => this.formatDate(p.value), sort: 'desc' },
     { headerName: "Code", field: "a_employee_code" },
     { headerName: "Employee", field: "a_employee_name" },
-    { headerName: "Shop", field: "a_shop_name" },
-    { headerName: "Start", field: "a_start_time", valueFormatter: (p) => this.formatTime(p.value) },
-    { headerName: "End", field: "a_end_time", valueFormatter: (p) => this.formatTime(p.value) },
+    {
+      headerName: "Shop", field: "a_shop_name", editable: true, cellClass: 'att-editable',
+      cellEditor: 'agSelectCellEditor', cellEditorParams: () => ({ values: this.shops.map(s => s.s_name) }),
+      valueSetter: (p) => {
+        const s = this.shops.find(x => x.s_name === p.newValue);
+        if (!s || s.s_id === p.data.a_shop) return false;
+        p.data.a_shop = s.s_id; p.data.a_shop_name = s.s_name; return true;
+      }
+    },
+    {
+      headerName: "Start", field: "a_start_time", editable: true, cellClass: 'att-editable',
+      valueFormatter: (p) => this.formatTime(p.value), valueParser: (p) => this.parseTime(p.newValue, p.oldValue)
+    },
+    {
+      headerName: "End", field: "a_end_time", editable: true, cellClass: 'att-editable',
+      valueFormatter: (p) => this.formatTime(p.value), valueParser: (p) => this.parseTime(p.newValue, p.oldValue, true)
+    },
     {
       headerName: "Hours", field: "a_hours",
       valueFormatter: (p) => p.value != null ? Number(p.value).toFixed(2) : '-',
@@ -109,7 +128,7 @@ export class AttendanceComponent implements OnInit, OnDestroy {
         return '';
       }
     },
-    { headerName: "Remarks", field: "a_remarks" },
+    { headerName: "Remarks", field: "a_remarks", editable: true, cellClass: 'att-editable', cellEditor: 'agTextCellEditor', cellEditorParams: { maxLength: 500 } },
     { headerName: "Recorded By", field: "a_cre_by_name" },
     {
       headerName: 'Edit', cellRenderer: 'actionRenderer', cellRendererParams: {
@@ -148,12 +167,124 @@ export class AttendanceComponent implements OnInit, OnDestroy {
   }
 
   // ───────── today board ─────────
+  setTab(t: 'entry' | 'records'): void {
+    this.tab = t;
+    localStorage.setItem('mizara.attendanceTab', t);
+    if (t === 'records') setTimeout(() => this.attendanceGrid?.api?.sizeColumnsToFit(), 50);
+  }
+
   loadBoard(): void {
     this.boardLoading = true;
     this.iattendanceService.getAttendanceBoard(this.boardDate || null, this.boardShop).subscribe(
-      (b: AttendanceBoard) => { this.board = b; this.boardLoading = false; },
+      (b: AttendanceBoard) => {
+        this.board = b;
+        this.boardLoading = false;
+        this.boardEdit = {};
+        for (const s of b?.staff || []) {
+          this.boardEdit[s.e_id] = { start: this.toInputTime(s.a_start_time) || '', end: this.toInputTime(s.a_end_time) || '', note: s.a_remarks || '' };
+        }
+        if (!b && this.tab === 'entry') this.tab = 'records';
+      },
       (error: any) => { this.boardLoading = false; this.board = null; if (error?.status !== 403) this.log('getAttendanceBoard', error); }
     );
+  }
+
+  // ───────── inline editing: daily entry list ─────────
+  get boardIsToday(): boolean { return this.boardDate === format(new Date(), 'yyyy-MM-dd'); }
+
+  boardDirty(s: any): boolean {
+    const e = this.boardEdit[s.e_id];
+    if (!e) return false;
+    return e.start !== (this.toInputTime(s.a_start_time) || '') || e.end !== (this.toInputTime(s.a_end_time) || '')
+      || e.note !== (s.a_remarks || '');
+  }
+
+  /** Start / End now: fills the current time (today only) and saves. */
+  boardNow(s: any, which: 'start' | 'end'): void {
+    this.boardEdit[s.e_id][which] = format(new Date(), 'HH:mm');
+    this.saveBoardRow(s);
+  }
+
+  boardReset(s: any): void {
+    this.boardEdit[s.e_id] = { start: this.toInputTime(s.a_start_time) || '', end: this.toInputTime(s.a_end_time) || '', note: s.a_remarks || '' };
+  }
+
+  saveBoardRow(s: any): void {
+    const e = this.boardEdit[s.e_id];
+    if (!e.start) { this.snackBarService.showError(`Enter the start time for ${s.e_name}`); return; }
+    if (e.end && e.end <= e.start) { this.snackBarService.showError('End time must be after start time'); return; }
+    const save = (a: Attendance) => {
+      a.a_start_time = e.start;
+      a.a_end_time = e.end || null;
+      a.a_remarks = e.note;
+      a.a_cre_by = this.currentUser.u_id;
+      e.saving = true;
+      this.iattendanceService.createOrUpdateAttendance(a).subscribe(
+        (r: DbResult) => {
+          e.saving = false;
+          if (r.message === 'Success') {
+            this.snackBarService.showSuccess(`${s.e_name}: saved`);
+            this.iattendanceService.refresh();
+          } else this.snackBarService.showError(r.message);
+        },
+        (err: any) => { e.saving = false; this.snackBarService.showError('Could not save'); this.log('createOrUpdateAttendance', err); }
+      );
+    };
+    if (s.a_id) {
+      // keep the shop and other details of the saved record
+      this.iattendanceService.getAttendance(s.a_id).subscribe(
+        (a: Attendance) => { a.a_date = this.toInputDate(a.a_date); save(a); },
+        (err: any) => this.log('getAttendance', err)
+      );
+    } else {
+      const a = new Attendance();
+      a.a_employee = s.e_id;
+      a.a_date = this.boardDate;
+      a.a_shop = this.boardShop || 0;   // 0 = home shop
+      save(a);
+    }
+  }
+
+  // ───────── inline editing: records grid ─────────
+  onCellValueChanged(ev: CellValueChangedEvent): void {
+    const d: Attendance = ev.data;
+    if (ev.oldValue === ev.newValue) return;
+    if (!d.a_start_time) { this.snackBarService.showError('Start time is required'); this.loadAttendances(); return; }
+    const start = this.toInputTime(d.a_start_time) || '';
+    const end = this.toInputTime(d.a_end_time);
+    if (end && end <= start) { this.snackBarService.showError('End time must be after start time'); this.loadAttendances(); return; }
+    const a = new Attendance();
+    a.a_id = d.a_id;
+    a.a_employee = d.a_employee;
+    a.a_date = this.toInputDate(d.a_date);
+    a.a_shop = d.a_shop || 0;
+    a.a_start_time = start;
+    a.a_end_time = end;
+    a.a_remarks = d.a_remarks || '';
+    a.a_cre_by = this.currentUser.u_id;
+    this.iattendanceService.createOrUpdateAttendance(a).subscribe(
+      (r: DbResult) => {
+        if (r.message === 'Success') {
+          this.snackBarService.showSuccess(`${d.a_employee_name}: ${ev.colDef.headerName} updated`);
+          this.iattendanceService.refresh();   // reloads hours, amount and the correction note
+        } else { this.snackBarService.showError(r.message); this.loadAttendances(); }
+      },
+      (err: any) => { this.snackBarService.showError('Could not save'); this.log('createOrUpdateAttendance', err); this.loadAttendances(); }
+    );
+  }
+
+  /** Typed time (9:30, 930, 9.30 pm, 21:30) → HH:mm; empty end clears it; anything else keeps the old value. */
+  private parseTime(v: any, old: any, allowEmpty = false): string | null {
+    const s = String(v ?? '').trim().toLowerCase();
+    if (!s) return allowEmpty ? null : old;
+    const m = s.replace(/\s+/g, '').match(/^(\d{1,2})(?:[:.]?(\d{2}))?(am|pm|a|p)?$/);
+    if (!m) { this.snackBarService.showError('Type the time like 09:30 or 9:30 pm'); return old; }
+    let h = +m[1];
+    const min = m[2] ? +m[2] : 0;
+    if (m[3]?.startsWith('p') && h < 12) h += 12;
+    if (m[3]?.startsWith('a') && h === 12) h = 0;
+    if (h > 23 || min > 59) { this.snackBarService.showError('Type the time like 09:30 or 9:30 pm'); return old; }
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
   }
 
   boardCount(status: string): number { return this.board?.staff.filter(s => s.status === status).length || 0; }

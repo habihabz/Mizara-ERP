@@ -6,8 +6,14 @@
             <li class="breadcrumb-item active" aria-current="page">Attendance</li>
         </ol>
     </nav>
-    <!-- Today board (attendance managers / supervisors / admin) -->
-    <div class="x_panel att-board" *ngIf="board">
+    <!-- Tabs: Daily entry (managers only) | Records -->
+    <ul class="nav nav-tabs att-tabs mb-2" *ngIf="board">
+        <li class="nav-item"><a class="nav-link" [class.active]="tab === 'entry'" (click)="setTab('entry')"><i class="fa fa-calendar-check-o"></i> Daily entry</a></li>
+        <li class="nav-item"><a class="nav-link" [class.active]="tab === 'records' || !board" (click)="setTab('records')"><i class="fa fa-list"></i> Records</a></li>
+    </ul>
+
+    <!-- Daily entry: type start / end / note on each row and save -->
+    <div class="x_panel att-board" *ngIf="board && tab === 'entry'">
         <div class="form-row align-items-end mb-2">
             <div class="col-auto"><h5 class="mb-1"><i class="fa fa-calendar-check-o"></i> Staff on</h5></div>
             <div class="col-auto"><input type="date" class="form-control form-control-sm" [(ngModel)]="boardDate" (change)="loadBoard()"></div>
@@ -33,16 +39,31 @@
                         <td><b>{{ s.e_name }}</b> <small class="text-muted">{{ s.e_code }}</small></td>
                         <td>{{ s.shop_name }}<small class="text-muted" *ngIf="s.a_id && s.shop_name !== s.home_shop_name"> (home {{ s.home_shop_name }})</small></td>
                         <td><span class="att-pill" [class.working]="s.status === 'Working'" [class.done]="s.status === 'Finished'" [class.none]="s.status === 'Not started'">{{ s.status }}</span></td>
-                        <td>{{ s.a_start_time || '' }}</td>
-                        <td>{{ s.a_end_time || '' }}</td>
+                        <td class="att-time">
+                            <div class="input-group input-group-sm" *ngIf="boardEdit[s.e_id] as e">
+                                <input type="time" class="form-control" [(ngModel)]="e.start" (keyup.enter)="saveBoardRow(s)">
+                                <div class="input-group-append" *ngIf="boardIsToday && !e.start"><button class="btn btn-outline-success" title="Start now" (click)="boardNow(s, 'start')"><i class="fa fa-sign-in"></i></button></div>
+                            </div>
+                        </td>
+                        <td class="att-time">
+                            <div class="input-group input-group-sm" *ngIf="boardEdit[s.e_id] as e">
+                                <input type="time" class="form-control" [(ngModel)]="e.end" (keyup.enter)="saveBoardRow(s)">
+                                <div class="input-group-append" *ngIf="boardIsToday && e.start && !e.end && s.a_id"><button class="btn btn-outline-danger" title="End now" (click)="boardNow(s, 'end')"><i class="fa fa-sign-out"></i></button></div>
+                            </div>
+                        </td>
                         <td class="text-right">{{ s.a_hours != null ? (+s.a_hours).toFixed(2) : '' }}</td>
                         <td>{{ methodText(s) }}</td>
-                        <td class="text-warning small">
-                            <span *ngIf="s.a_corrected_yn === 'Y'">corrected (was {{ s.a_orig_start }}–{{ s.a_orig_end || 'no end' }})</span>
-                            <span class="text-muted" *ngIf="s.a_remarks"> {{ s.a_remarks }}</span>
+                        <td class="att-note">
+                            <input *ngIf="boardEdit[s.e_id] as e" type="text" class="form-control form-control-sm" maxlength="500" placeholder="Note" [(ngModel)]="e.note" (keyup.enter)="saveBoardRow(s)">
+                            <small class="text-warning" *ngIf="s.a_corrected_yn === 'Y'">corrected (was {{ s.a_orig_start }}–{{ s.a_orig_end || 'no end' }})</small>
                         </td>
-                        <td class="text-right"><button class="btn btn-info btn-xs" (click)="fixBoard(s)">
-                            <i class="fa" [class.fa-edit]="s.a_id" [class.fa-plus]="!s.a_id"></i> {{ s.a_id ? 'Fix' : 'Add' }}</button></td>
+                        <td class="text-right text-nowrap">
+                            <ng-container *ngIf="boardDirty(s)">
+                                <button class="btn btn-success btn-xs" (click)="saveBoardRow(s)" [disabled]="boardEdit[s.e_id].saving"><i class="fa" [class.fa-check]="!boardEdit[s.e_id].saving" [class.fa-spinner]="boardEdit[s.e_id].saving" [class.fa-spin]="boardEdit[s.e_id].saving"></i> Save</button>
+                                <button class="btn btn-default btn-xs" title="Undo changes" (click)="boardReset(s)"><i class="fa fa-undo"></i></button>
+                            </ng-container>
+                            <button class="btn btn-info btn-xs" title="Open the full form (shop, date)" (click)="fixBoard(s)"><i class="fa fa-ellipsis-h"></i></button>
+                        </td>
                     </tr>
                 </tbody>
             </table>
@@ -70,8 +91,10 @@
         </div>
     </div>
 
-    <div class="x_panel">
+    <!-- Records: kept in the page (hidden, not removed) so the grid keeps its state -->
+    <div class="x_panel" [hidden]="board && tab !== 'records'">
         <div class="x_title">
+            <span class="att-hint float-right"><i class="fa fa-pencil"></i> Double-click Shop, Start, End or Remarks to edit in the grid</span>
             <button class="btn btn-warning" (click)="createAttendance()"><i class="fa fa-plus"></i> Record
                 Attendance</button>
             <button class="btn btn-success" (click)="openImport()"><i class="fa fa-file-excel-o"></i> Import from Excel</button>
@@ -137,6 +160,7 @@
                         [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
                         [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
                         [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        [stopEditingWhenCellsLoseFocus]="true" (cellValueChanged)="onCellValueChanged($event)"
                         (modelUpdated)="onGridModelUpdated($event)" (gridReady)="onGridReady($event)">
                     </ag-grid-angular>
                 </div>
