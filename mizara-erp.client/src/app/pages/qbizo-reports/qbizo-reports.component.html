@@ -123,6 +123,18 @@
             <div class="qb-ph"><h2>Sales by category</h2>
               <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('cat', 'qbizo-categories')" title="Download PNG"><i class="fa fa-download"></i></button></div>
             <div class="qb-chart"><canvas id="qb-cat"></canvas></div>
+            <table class="table table-sm qb-top qb-cat-table mt-2 mb-0" *ngIf="categories.length">
+              <thead><tr><th>Category</th><th class="text-right">Sales</th><th class="text-right">Profit</th>
+                <th class="text-right" title="Margin % = profit / sales">Margin</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let c of catTable" [class.qb-cat-total]="c.total">
+                  <td>{{ c.category }}</td>
+                  <td class="text-right">{{ money(c.sales) }}</td>
+                  <td class="text-right">{{ money(c.profit) }}</td>
+                  <td class="text-right" [class.text-danger]="c.margin < 0">{{ pct(c.margin) }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
         <div class="col-lg-4">

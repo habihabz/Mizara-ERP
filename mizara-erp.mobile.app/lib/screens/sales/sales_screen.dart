@@ -187,7 +187,7 @@ class _SalesScreenState extends State<SalesScreen> {
       const SizedBox(height: 18),
       _section('TOP ITEMS', _topItems(s.topItems)),
       const SizedBox(height: 18),
-      _section('CATEGORIES', _categories(s.categories)),
+      _section('CATEGORIES', _categories(s.categories, s.categoryProfit)),
       const SizedBox(height: 12),
       Text(
         [
@@ -280,6 +280,9 @@ class _SalesScreenState extends State<SalesScreen> {
     final lineSales = Fmt.toDouble(d['line_sales']);
     final margin = lineSales > 0 ? profit * 100 / lineSales : null;
     final returnBills = Fmt.toInt(d['return_bills']);
+    // same as the web "Per selling day": net sales / days with at least one bill
+    final days = Fmt.toInt(d['days_with_sales']);
+    final perDay = days > 0 ? (sales - Fmt.toDouble(d['returns'])) / days : 0.0;
 
     return _grid([
       _kpi(
@@ -295,6 +298,13 @@ class _SalesScreenState extends State<SalesScreen> {
         'per bill',
         Icons.shopping_basket_rounded,
         AppTheme.primary,
+      ),
+      _kpi(
+        'Per selling day',
+        Fmt.money(perDay, compact: true),
+        'average net sales · $days day${days == 1 ? '' : 's'}',
+        Icons.calendar_today_rounded,
+        AppTheme.accent,
       ),
       _kpi(
         'Profit',
@@ -431,15 +441,25 @@ class _SalesScreenState extends State<SalesScreen> {
     );
   }
 
-  Widget _categories(List<MapEntry<String, double>> rows) {
+  /// Sales share per category, with profit and margin % (profit / sales) under each name.
+  Widget _categories(List<MapEntry<String, double>> rows, Map<String, double> profit) {
     if (rows.isEmpty) return const _Empty('No sales in this period.');
     final total = rows.fold<double>(0, (a, r) => a + r.value);
     final shown = rows.take(8).toList();
     final rest = rows.skip(8).fold<double>(0, (a, r) => a + r.value);
+    final restProfit = rows.skip(8).fold<double>(0, (a, r) => a + (profit[r.key] ?? 0));
+    final allProfit = rows.fold<double>(0, (a, r) => a + (profit[r.key] ?? 0));
+    String sub(double p, double sales) =>
+        'Profit ${Fmt.money(p, compact: true)} · margin ${sales > 0 ? (p * 100 / sales).toStringAsFixed(1) : '0'}%';
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final r in shown) _shareRow(r.key, null, r.value, total, AppTheme.accent),
-        if (rest > 0) _shareRow('Others (${rows.length - 8})', null, rest, total, AppTheme.textMuted),
+        for (final r in shown) _shareRow(r.key, sub(profit[r.key] ?? 0, r.value), r.value, total, AppTheme.accent),
+        if (rest > 0) _shareRow('Others (${rows.length - 8})', sub(restProfit, rest), rest, total, AppTheme.textMuted),
+        Text(
+          'All categories: ${sub(allProfit, total)}',
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textSecondary),
+        ),
       ],
     );
   }

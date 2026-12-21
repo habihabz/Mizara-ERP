@@ -598,6 +598,17 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     return out;
   }
 
+  /** Category table under the donut: the top 8 as in the chart, Others, and the total; margin % = profit / sales. */
+  get catTable(): any[] {
+    const row = (category: string, list: any[], total = false) => {
+      const sales = list.reduce((s, c) => s + c.sales, 0), profit = list.reduce((s, c) => s + c.profit, 0);
+      return { category, sales, profit, margin: sales > 0 ? profit * 100 / sales : null, total };
+    };
+    const top = this.categories.slice(0, 8).map(c => row(c.category, [c]));
+    const rest = this.categories.slice(8);
+    return [...top, ...(rest.length ? [row(`Others (${rest.length})`, rest)] : []), row('Total', this.categories, true)];
+  }
+
   private byCategory(groups: any[]): any[] {
     const m = new Map<string, any>();
     groups.forEach(g => {

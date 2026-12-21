@@ -7,23 +7,23 @@ enum SalesPeriod { today, yesterday, last7, thisMonth, lastMonth, custom }
 
 extension SalesPeriodLabel on SalesPeriod {
   String get label => switch (this) {
-        SalesPeriod.today => 'Today',
-        SalesPeriod.yesterday => 'Yesterday',
-        SalesPeriod.last7 => 'Last 7 days',
-        SalesPeriod.thisMonth => 'This month',
-        SalesPeriod.lastMonth => 'Last month',
-        SalesPeriod.custom => 'Custom',
-      };
+    SalesPeriod.today => 'Today',
+    SalesPeriod.yesterday => 'Yesterday',
+    SalesPeriod.last7 => 'Last 7 days',
+    SalesPeriod.thisMonth => 'This month',
+    SalesPeriod.lastMonth => 'Last month',
+    SalesPeriod.custom => 'Custom',
+  };
 
   /// What the comparison is against, e.g. "vs yesterday".
   String get compareLabel => switch (this) {
-        SalesPeriod.today => 'vs yesterday',
-        SalesPeriod.yesterday => 'vs day before',
-        SalesPeriod.last7 => 'vs previous 7 days',
-        SalesPeriod.thisMonth => 'vs same days last month',
-        SalesPeriod.lastMonth => 'vs month before',
-        SalesPeriod.custom => 'vs previous period',
-      };
+    SalesPeriod.today => 'vs yesterday',
+    SalesPeriod.yesterday => 'vs day before',
+    SalesPeriod.last7 => 'vs previous 7 days',
+    SalesPeriod.thisMonth => 'vs same days last month',
+    SalesPeriod.lastMonth => 'vs month before',
+    SalesPeriod.custom => 'vs previous period',
+  };
 }
 
 /// One bar of the trend chart (an hour of one day, or a day of a range).
@@ -54,6 +54,7 @@ class SalesProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _payments = [];
   List<Map<String, dynamic>> _topItems = [];
   List<MapEntry<String, double>> _categories = [];
+  Map<String, double> _categoryProfit = {};
 
   SalesPeriod get period => _period;
   DateTimeRange? get customRange => _custom;
@@ -68,6 +69,9 @@ class SalesProvider extends ChangeNotifier {
   List<Map<String, dynamic>> get payments => _payments;
   List<Map<String, dynamic>> get topItems => _topItems;
   List<MapEntry<String, double>> get categories => _categories;
+
+  /// Profit per category (same keys as [categories]); margin % = profit / sales.
+  Map<String, double> get categoryProfit => _categoryProfit;
   bool get hasData => _summary != null;
 
   DateTimeRange get range => rangeFor(_period, DateTime.now(), _custom);
@@ -94,7 +98,10 @@ class SalesProvider extends ChangeNotifier {
       case SalesPeriod.thisMonth:
         return DateTimeRange(start: DateTime(today.year, today.month, 1), end: today);
       case SalesPeriod.lastMonth:
-        return DateTimeRange(start: DateTime(today.year, today.month - 1, 1), end: DateTime(today.year, today.month, 0));
+        return DateTimeRange(
+          start: DateTime(today.year, today.month - 1, 1),
+          end: DateTime(today.year, today.month, 0),
+        );
       case SalesPeriod.custom:
         final c = custom ?? DateTimeRange(start: today, end: today);
         return DateTimeRange(start: _d(c.start), end: _d(c.end));
@@ -158,16 +165,24 @@ class SalesProvider extends ChangeNotifier {
           final hours = byHour.keys.toList()..sort();
           _trend = [
             for (var h = hours.first; h <= hours.last; h++)
-              SalesBar(_hourLabel(h), '${_hourLabel(h)} – ${_hourLabel(h + 1)}', Fmt.toDouble(byHour[h]?['sales']),
-                  Fmt.toInt(byHour[h]?['bills'])),
+              SalesBar(
+                _hourLabel(h),
+                '${_hourLabel(h)} – ${_hourLabel(h + 1)}',
+                Fmt.toDouble(byHour[h]?['sales']),
+                Fmt.toInt(byHour[h]?['bills']),
+              ),
           ];
         }
       } else {
         _trend = _first(results[2]).map((d) {
           final day = Fmt.date(d['day']);
           final short = day == null ? Fmt.str(d['day']) : '${day.day}';
-          return SalesBar(short, '${Fmt.day(d['day'])} · ${Fmt.str(d['weekday'])}', Fmt.toDouble(d['net_sales']),
-              Fmt.toInt(d['bills']));
+          return SalesBar(
+            short,
+            '${Fmt.day(d['day'])} · ${Fmt.str(d['weekday'])}',
+            Fmt.toDouble(d['net_sales']),
+            Fmt.toInt(d['bills']),
+          );
         }).toList();
       }
 
@@ -175,10 +190,13 @@ class SalesProvider extends ChangeNotifier {
       _topItems = _first(results[4]);
 
       final cats = <String, double>{};
+      final profit = <String, double>{};
       for (final g in _first(results[5])) {
         final c = Fmt.str(g['category']).trim().isEmpty ? 'Other' : Fmt.str(g['category']).trim();
         cats[c] = (cats[c] ?? 0) + Fmt.toDouble(g['sales']);
+        profit[c] = (profit[c] ?? 0) + Fmt.toDouble(g['profit']);
       }
+      _categoryProfit = profit;
       _categories = cats.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 
       _noAccess = false;
@@ -214,6 +232,7 @@ class SalesProvider extends ChangeNotifier {
     _payments = [];
     _topItems = [];
     _categories = [];
+    _categoryProfit = {};
     _loadedAt = null;
     _error = null;
     _noAccess = false;
@@ -221,4 +240,3 @@ class SalesProvider extends ChangeNotifier {
     notifyListeners();
   }
 }
-
