@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSContactsUsageDescription</key>
+	<string>Save shop customers to your contacts so you can add them to the Mizara WhatsApp community.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Checks that you are inside the shop when you start your working day.</string>
 	<key>NSCameraUsageDescription</key>

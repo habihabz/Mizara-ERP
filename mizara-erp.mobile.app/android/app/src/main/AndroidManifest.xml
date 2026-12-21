@@ -3,6 +3,9 @@
     <!-- Staff start their day only inside the shop (My Attendance & Pay) -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Customers screen: save customers to the contact list for the WhatsApp community -->
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
     <application
         android:label="Mizara ERP"
         android:name="${applicationName}"

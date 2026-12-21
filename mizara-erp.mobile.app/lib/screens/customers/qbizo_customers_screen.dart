@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/constants/api_constants.dart';
 import '../../core/services/api_service.dart';
+import '../../core/services/contact_saver.dart';
 import '../../core/services/qbizo_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -51,7 +52,8 @@ class QbizoCustomer {
 /// Offline ERP customers (Qbizo report "customers") and their WhatsApp community invites — same data as the web
 /// page Offline ERP > Qbizo Customers. WhatsApp cannot add people to a Community by API, so Invite opens WhatsApp
 /// with the invite message ready (press Send there) and records the invite so nobody is messaged twice.
-/// "Invite next" walks through the customers not invited yet, one tap each.
+/// "Invite next" walks through the customers not invited yet, one tap each. Invite also saves the customer to the
+/// phone's contact list (installed app only), so they can be picked when adding members to the community.
 class QbizoCustomersScreen extends StatefulWidget {
   const QbizoCustomersScreen({super.key});
 
@@ -69,6 +71,7 @@ class _QbizoCustomersScreenState extends State<QbizoCustomersScreen> {
   String _search = '';
   String _filter = 'none'; // all | none | Invited | Joined | Declined | nophone
   final Set<String> _busy = {};
+  bool _savingContacts = false;
   final _searchCtrl = TextEditingController();
 
   @override
@@ -171,13 +174,88 @@ class _QbizoCustomersScreenState extends State<QbizoCustomersScreen> {
       _showNoLink();
       return;
     }
+    // save to the phone's contacts first: the permission prompt shows here, before WhatsApp opens
+    final contact = await ContactSaver.save(c.name, c.wa!);
+    if (!mounted) return;
     final uri = Uri.parse('https://wa.me/${c.wa}?text=${Uri.encodeComponent(_textFor(c))}');
     final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!opened) {
-      _toast('Could not open WhatsApp', error: true);
+      _toast('Could not open WhatsApp${_contactNote(contact)}', error: true);
       return;
     }
-    await _save(c, 'Invited', 'Invite to ${c.name} recorded — press Send in WhatsApp');
+    await _save(c, 'Invited', 'Invite to ${c.name} recorded${_contactNote(contact)} — press Send in WhatsApp');
+  }
+
+  String _contactNote(ContactSaveResult r) => switch (r) {
+    ContactSaveResult.saved => ', saved to contacts',
+    ContactSaveResult.exists => ', already in contacts',
+    ContactSaveResult.denied => ' (contacts not allowed)',
+    ContactSaveResult.failed => ' (could not save contact)',
+    ContactSaveResult.unsupported => '',
+  };
+
+  Future<void> _saveContact(QbizoCustomer c) async {
+    final r = await ContactSaver.save(c.name, c.wa!);
+    if (!mounted) return;
+    switch (r) {
+      case ContactSaveResult.saved:
+        _toast('${c.name} saved to contacts');
+      case ContactSaveResult.exists:
+        _toast('${c.name} is already in your contacts');
+      case ContactSaveResult.denied:
+        _toast('Allow Contacts for Mizara ERP in the phone settings', error: true);
+      case ContactSaveResult.unsupported:
+        _toast('Saving contacts works in the installed app only', error: true);
+      case ContactSaveResult.failed:
+        _toast('Could not save the contact', error: true);
+    }
+  }
+
+  /// Saves every customer in the current list (with a phone) to the phone's contacts, skipping ones already there.
+  Future<void> _saveListToContacts() async {
+    if (!ContactSaver.supported) {
+      _toast('Saving contacts works in the installed app only', error: true);
+      return;
+    }
+    final people = [
+      for (final c in _view)
+        if (c.wa != null) (c.name, c.wa!),
+    ];
+    if (people.isEmpty) {
+      _toast('No phone numbers in this list', error: true);
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Save ${people.length} customers to contacts?'),
+        content: const Text(
+          'They are saved with company "${ContactSaver.company}". Numbers already in your contacts are skipped.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _savingContacts = true);
+    (int, int)? r;
+    String? err;
+    try {
+      r = await ContactSaver.saveAll(people);
+    } catch (e) {
+      err = 'Could not save contacts';
+    }
+    if (!mounted) return;
+    setState(() => _savingContacts = false);
+    if (err != null) {
+      _toast(err, error: true);
+    } else if (r == null) {
+      _toast('Allow Contacts for Mizara ERP in the phone settings', error: true);
+    } else {
+      _toast('${r.$1} saved to contacts${r.$2 > 0 ? ', ${r.$2} already there' : ''}');
+    }
   }
 
   /// First customer in the current list who has a phone and was not invited yet.
@@ -309,6 +387,14 @@ class _QbizoCustomersScreenState extends State<QbizoCustomersScreen> {
         title: const Text('Customers'),
         actions: [
           IconButton(tooltip: 'Copy community link', icon: const Icon(Icons.link_rounded), onPressed: _copyLink),
+          if (ContactSaver.supported)
+            IconButton(
+              tooltip: 'Save this list to contacts',
+              icon: _savingContacts
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.person_add_alt_1_rounded),
+              onPressed: _loading || _savingContacts ? null : _saveListToContacts,
+            ),
           IconButton(
             tooltip: 'Copy numbers in this list',
             icon: const Icon(Icons.copy_all_rounded),
@@ -576,6 +662,8 @@ class _QbizoCustomersScreenState extends State<QbizoCustomersScreen> {
                         switch (v) {
                           case 'call':
                             await launchUrl(Uri.parse('tel:+${c.wa}'));
+                          case 'contact':
+                            await _saveContact(c);
                           case 'copy':
                             await Clipboard.setData(ClipboardData(text: '+${c.wa}'));
                             _toast('Number copied');
@@ -587,6 +675,8 @@ class _QbizoCustomersScreenState extends State<QbizoCustomersScreen> {
                       },
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'call', child: Text('Call')),
+                        if (ContactSaver.supported)
+                          const PopupMenuItem(value: 'contact', child: Text('Save to contacts')),
                         const PopupMenuItem(value: 'copy', child: Text('Copy number')),
                         if (c.status != 'Declined')
                           const PopupMenuItem(value: 'declined', child: Text('Mark as declined')),

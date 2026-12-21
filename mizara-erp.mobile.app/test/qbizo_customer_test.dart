@@ -1,3 +1,4 @@
+import 'package:erp_mobile_app/core/services/contact_saver.dart';
 import 'package:erp_mobile_app/screens/customers/qbizo_customers_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,5 +12,14 @@ void main() {
       expect(QbizoCustomer.toWhatsApp('12345'), isNull);
       expect(QbizoCustomer.toWhatsApp(''), isNull);
     });
+  });
+
+  group('ContactSaver.key matches the same number written differently', () {
+    test('+91, 0 and plain are equal', () {
+      expect(ContactSaver.key('+91 95620 98483'), '9562098483');
+      expect(ContactSaver.key('09562098483'), '9562098483');
+      expect(ContactSaver.key('9562098483'), '9562098483');
+    });
+    test('short numbers stay as they are', () => expect(ContactSaver.key('12345'), '12345'));
   });
 }
