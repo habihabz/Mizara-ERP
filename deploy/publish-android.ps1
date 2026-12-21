@@ -6,13 +6,15 @@
     /app/mizara-erp-<ver>+<build>.apk   same file, versioned (what the app downloads when it updates)
     /app/mizara-erp.json          { version, build, min_build, url, size_mb, date, notes }
   The app reads mizara-erp.json each time it opens after sign-in: a higher build asks to update; below
-  min_build it must update (default: every new build is required, -Optional makes it a choice).
+  min_build it must update. Default: the update is optional (min_build stays what the server already has, so
+  apps below an earlier required build still must update); -Required makes this build a must-install.
 
   Bump `version:` in mizara-erp.mobile.app/pubspec.yaml first (e.g. 1.0.1+2 -> 1.0.2+3): the +build number decides.
   Updates only install over the old app when both are signed with the same key â€” always build on the same PC
   (release currently uses the debug key in %USERPROFILE%\.android\debug.keystore; keep a copy of it).
 
-  .\deploy\publish-android.ps1 -Server root@203.0.113.10                      # build + upload
+  .\deploy\publish-android.ps1 -Server root@203.0.113.10                      # build + upload (optional update)
+  .\deploy\publish-android.ps1 -Server root@203.0.113.10 -Required            # everyone must install this build
   Release notes (-Notes) are stored in the version file only: the page and the app do not show them
   (staff see different screens by role).
   .\deploy\publish-android.ps1 -Server root@203.0.113.10 -SkipBuild            # upload the APK already built
@@ -20,7 +22,7 @@
 param(
     [string]$Server,
     [string]$Notes = '',
-    [switch]$Optional,
+    [switch]$Required,
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Continue'   # flutter writes progress to stderr; native calls are checked with $LASTEXITCODE
@@ -55,10 +57,22 @@ Copy-Item (Join-Path $PSScriptRoot 'app-download\index.html') (Join-Path $out 'i
 $icon = Join-Path $app 'assets\images\app_icon.png'
 if (Test-Path $icon) { Copy-Item $icon (Join-Path $out 'icon.png') }
 
+# Optional update: keep the required minimum already published (0 if none yet).
+$minBuild = $build
+if (-not $Required) {
+    $minBuild = 0
+    $current = ssh $Server 'cat /var/www/mizara-app/mizara-erp.json 2>/dev/null'
+    if ($LASTEXITCODE -eq 0 -and $current) {
+        try { $minBuild = [int](($current -join "`n") | ConvertFrom-Json).min_build } catch { $minBuild = 0 }
+    }
+    if ($minBuild -gt $build) { $minBuild = $build }
+}
+Write-Host ">> Update for $version+${build}: $(if ($minBuild -ge $build) { 'required' } else { "optional (apps below build $minBuild must update)" })" -ForegroundColor Cyan
+
 $info = [ordered]@{
     version   = $version
     build     = $build
-    min_build = $(if ($Optional) { 0 } else { $build })
+    min_build = $minBuild
     url       = "/app/$name"
     size_mb   = [math]::Round((Get-Item $apk).Length / 1MB, 1)
     date      = (Get-Date -Format 'dd MMM yyyy')
