@@ -24,13 +24,15 @@ INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
 SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
 WHERE m.m_link = 'qbizo-reports' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
 
--- Item Margins & Stock: the margins report on its own page (same component, route data tab = 'margins')
+-- Item Margins & Stock: the margins report on its own page (same component, route data tab = 'margins').
+-- Given to role 1 and the Owner role.
 IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-margins')
     INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
     VALUES ('Item Margins & Stock', 'qbizo-margins', '', @menuId, 'MenuItem', 1, dbo.GetGulfTime());
 INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
-SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
-WHERE m.m_link = 'qbizo-margins' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+SELECT x.role_id, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+CROSS JOIN (SELECT 1 AS role_id UNION SELECT r_id FROM dbo.Roles WHERE r_name = 'Owner') x
+WHERE m.m_link = 'qbizo-margins' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
 
 -- Purchase Forecast: sales pace -> days the stock lasts -> suggested quantity (same component, route data tab = 'forecast').
 -- Given to role 1 and the Owner role.
