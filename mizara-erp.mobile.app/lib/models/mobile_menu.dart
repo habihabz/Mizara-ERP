@@ -26,6 +26,7 @@ class MobileScreen {
     'money_book',
     'reorder',
     'stock_ageing',
+    'weekly_offers',
     'attendance',
     'staff_salary',
     'shop_sales',

@@ -35,7 +35,7 @@
 
   <ng-container *ngIf="qbizo.available && qb.configured">
     <!-- date filter (not on the forecast page, which has its own averaging period) -->
-    <div class="x_panel qb-filter" *ngIf="single !== 'forecast'">
+    <div class="x_panel qb-filter" *ngIf="single !== 'forecast' && single !== 'offers'">
       <div class="qb-presets">
         <button type="button" *ngFor="let p of presets" [class.on]="preset === p.key" (click)="applyPreset(p.key)">{{ p.label }}</button>
       </div>
@@ -560,6 +560,99 @@
       </div>
     </ng-container>
 
+    <!-- ═════════════ WEEKLY OFFER PICKER ═════════════ -->
+    <ng-container *ngIf="tab === 'offers'">
+
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label>This week's offer</label>
+            <div class="input-group input-group-sm">
+              <input type="number" min="1" max="90" class="form-control" [(ngModel)]="offPct" (change)="offPctChanged()">
+              <div class="input-group-append"><span class="input-group-text">% off</span></div>
+            </div>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label title="Profit left after the offer, as % of the offer price. 0 = may sell at purchase price">Keep at least</label>
+            <div class="input-group input-group-sm">
+              <input type="number" min="0" max="50" class="form-control" [(ngModel)]="offKeep" (change)="applyOffers()">
+              <div class="input-group-append"><span class="input-group-text">% profit</span></div>
+            </div>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label title="Items whose margin allows this bigger offer are left out this week and kept for that offer">Leave for a bigger offer</label>
+            <select class="form-control form-control-sm" [(ngModel)]="offUpTo" (ngModelChange)="applyOffers()">
+              <option [ngValue]="0">No – show them too</option>
+              <ng-container *ngFor="let u of offUpToOptions"><option *ngIf="u > offPct" [ngValue]="u">{{ u }}% and more</option></ng-container>
+            </select>
+          </div>
+          <div class="form-group col-lg-1 col-md-2 col-sm-4">
+            <label>Per group</label>
+            <input type="number" min="1" max="20" class="form-control form-control-sm" [(ngModel)]="offPerGroup" (change)="applyOffers()">
+          </div>
+          <div class="form-group col-lg-2 col-md-4 col-sm-8">
+            <label title="Average age of the stock in hand">Stock older than</label>
+            <select class="form-control form-control-sm" [(ngModel)]="offMinAge" (ngModelChange)="applyOffers()">
+              <option [ngValue]="0">Any age</option>
+              <option *ngFor="let d of [15, 30, 45, 60, 90, 180]" [ngValue]="d">{{ d }} days</option>
+            </select>
+          </div>
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="offCat" (change)="applyOffers()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of offCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg col-md-8 col-sm-6">
+            <label>Search</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="offSearch" (input)="applyOffers()" placeholder="item, code or group">
+          </div>
+        </div>
+        <div class="qb-seg qb-off-show">
+          <button type="button" [class.on]="offShow === 'picks'" (click)="offShow = 'picks'; applyOffers()">★ Picks ({{ ok2.picks }})</button>
+          <button type="button" [class.on]="offShow === 'eligible'" (click)="offShow = 'eligible'; applyOffers()">All that can take {{ offPct }}% ({{ ok2.eligible }})</button>
+          <button type="button" [class.on]="offShow === 'lower'" (click)="offShow = 'lower'; applyOffers()">Only a smaller offer ({{ ok2.lower }})</button>
+          <button type="button" *ngIf="offUpTo > offPct" [class.on]="offShow === 'bigger'" (click)="offShow = 'bigger'; applyOffers()">Kept for {{ offUpTo }}%+ ({{ ok2.bigger }})</button>
+        </div>
+      </div>
+
+      <ng-template #offExtra>
+        <button type="button" class="btn btn-light btn-sm" (click)="copyOffers()" title="Copy the picked items as text"><i class="fa fa-copy"></i> Copy list</button>
+      </ng-template>
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: offExtra, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>Picked for {{ offPct }}% off</small><b>{{ ok2.picks | number }} items</b>
+            <span class="chg">from {{ ok2.groups | number }} groups · {{ ok2.eligible | number }} items can take it</span></div>
+          <div class="kpi"><small>Picked stock at cost</small><b>{{ money(ok2.cost) }}</b><span class="sub">money tied up in these items</span></div>
+          <div class="kpi"><small>At offer price</small><b>{{ money(ok2.offerValue) }}</b><span class="sub">if all of it sells</span></div>
+          <div class="kpi gold"><small>Profit at offer price</small><b>{{ money(ok2.profit) }}</b>
+            <span class="sub">{{ pctOf(ok2.profit, ok2.offerValue) || '0%' }} margin</span></div>
+          <div class="kpi"><small>Can take only a smaller offer</small><b>{{ ok2.lower | number }}</b>
+            <span class="sub"><a href="javascript:;" (click)="offShow = 'lower'; applyOffers(); setView('table')">show them →</a></span></div>
+        </div>
+      </div>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-12">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Picked stock by group <small>at cost</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('offgroups', 'qbizo-offer-groups')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-offgroups"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>{{ offShow === 'picks' ? 'Picks for ' + offPct + '% off' : offShow === 'eligible' ? 'Every item that suits ' + offPct + '% off' : offShow === 'bigger' ? 'Kept for a ' + offUpTo + '%+ offer' : 'Old stock that can take only a smaller offer' }}
+          <small>{{ offView.length | number }} items · offer price keeps at least {{ offKeep }}% profit{{ offUpTo > offPct ? ' · items that can take ' + offUpTo + '%+ are kept for that offer' : '' }}</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(offGrid, 'qbizo-offer-' + offPct + '-pct')"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #offGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
+          [rowData]="offView" [columnDefs]="offCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="offTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
+      </div>
+    </ng-container>
+
     <!-- ═════════════ PURCHASE FORECAST ═════════════ -->
     <ng-container *ngIf="tab === 'forecast'">
 
@@ -756,7 +849,20 @@
           </ul>
         </ng-container>
 
+        <ng-container *ngIf="tab === 'offers'">
+          <h6>Weekly offer picker</h6>
+          <ul>
+            <li><b>Offer price</b> = selling price × (1 − offer %). An item <b>can take the offer</b> when the offer price is still above the purchase price by at least the <b>Keep at least</b> % (of the offer price). 0% = may go down to the purchase price, never below.</li>
+            <li><b>Max off</b> = the biggest offer, in 5% steps, that keeps that profit.</li>
+            <li>Only items in stock, with a purchase and selling price, and whose stock is on average older than the age you pick (FIFO, as on today).</li>
+            <li><b>Score</b> (0–100) = age of the stock 35 (180+ days = full) + slow selling 25 (no sale in 30 days, or stock lasting 180+ days = full) + stock value compared with the biggest in its group 20 + margin close to the offer 20 (uses the margin best without going below cost).</li>
+            <li><b>Leave for a bigger offer</b> (default: offer + 20): when you run 30% this week and 50% another week, items whose margin allows 50% are not offered at 30% — they are kept for the 50% week (list "Kept for 50%+"). So 30% shows the items that can take 30% but not 50%; choose 50% to see those. "No" shows every item that can take the offer.</li>
+            <li><b>Picks</b> = the best-scored items in each group, up to <b>Per group</b>. <b>Only a smaller offer</b> = old stock whose margin is too small for this week's % but can take 5% or more.</li>
+          </ul>
+        </ng-container>
+
         <ng-container *ngIf="tab === 'mix'">
+
           <h6>Sales by category, group and brand</h6>
           <ul>
             <li><b>Sales</b> = bill line totals after discounts in the chosen dates; <b>Profit</b> = Qbizo's profit on those lines. Returns are not taken off.</li>

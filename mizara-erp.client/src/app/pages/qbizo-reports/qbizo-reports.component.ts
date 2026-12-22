@@ -6,9 +6,10 @@ import Chart from 'chart.js/auto';
 import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
+import { SnackBarService } from '../../services/isnackbar.service';
 declare var $: any;
 
-type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast' | 'mix';
+type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast' | 'mix' | 'offers';
 
 const GREEN = '#07533D', GREEN_DEEP = '#043325', GOLD = '#CFA86E', GOLD_DARK = '#A9844A', TEAL = '#669999';
 const PALETTE = ['#07533D', '#CFA86E', '#669999', '#A9844A', '#2e8b6e', '#E8CF9F', '#4f6d7a', '#c97b63', '#8fb9a8', '#d4a5a5', '#7a6c5d', '#b5c99a'];
@@ -489,6 +490,145 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     });
   }
 
+  // ───────── weekly offer picker (stock ageing data → items per group that can take this week's offer) ─────────
+  offRows: any[] = [];          // ageing rows (all stock in hand)
+  offPct = 30;                  // this week's offer %
+  /** Items that could take this bigger offer are left out (kept for that week); 0 = no limit. Default: offer + 20. */
+  offUpTo = 50;
+  readonly offUpToOptions = [20, 25, 30, 40, 50, 60, 70, 80];
+  offKeep = 5;                  // profit to keep after the offer, % of the offer price
+  offPerGroup = 3;              // picks per group
+  offMinAge = 30;               // only stock at least this old (avg age, days)
+  offCat = '';
+  offShow: 'picks' | 'eligible' | 'lower' | 'bigger' = 'picks';
+  offSearch = '';
+  offCats: string[] = [];
+  offAll: any[] = [];           // every scored item (eligible or not)
+  offView: any[] = [];
+  offTotal: any[] = [];
+  ok2 = { picks: 0, groups: 0, eligible: 0, lower: 0, bigger: 0, cost: 0, offerValue: 0, profit: 0 };
+
+  /** A new offer %: the "leave for a bigger offer" level moves to offer + 20 (none above 80). */
+  offPctChanged() {
+    const p = Number(this.offPct) || 0;
+    this.offUpTo = p + 20 <= 80 ? p + 20 : 0;
+    if (this.offShow === 'bigger' && !this.offUpTo) this.offShow = 'picks';
+    this.applyOffers();
+  }
+  @ViewChild('offGrid') offGrid?: AgGridAngular;
+
+  private async loadOffers() {
+    const r = await this.qbizo.report('ageing', {});
+    if (!r.ok) { this.fail(r); return; }
+    this.offRows = r.sets![0];
+    this.offCats = [...new Set(this.offRows.map(m => m.category || 'Other'))].sort();
+    this.applyOffers();
+  }
+
+  /** Scores the stock for this week's offer. Offer price = selling × (1 − offer %); an item qualifies when the offer
+   *  price still keeps offKeep % profit over the purchase price. Per group the best-scored ones are the picks. */
+  applyOffers() {
+    const d = Math.min(Math.max(Number(this.offPct) || 0, 1), 90) / 100;
+    const up = Number(this.offUpTo) > Number(this.offPct) ? Number(this.offUpTo) / 100 : 0;   // 0 = no upper limit
+    const k = Math.min(Math.max(Number(this.offKeep) || 0, 0), 50) / 100;
+    const q = this.offSearch.trim().toLowerCase();
+    const items = this.offRows.filter(r => {
+      const cost = Number(r.purchase_price) || 0, sell = Number(r.sell_price) || 0;
+      if (cost <= 0 || sell <= cost || !(Number(r.stock) > 0)) return false;
+      if ((Number(r.avg_age) || 0) < (Number(this.offMinAge) || 0)) return false;
+      if (this.offCat && (r.category || 'Other') !== this.offCat) return false;
+      return !q || `${r.item} ${r.code} ${r.item_group}`.toLowerCase().includes(q);
+    });
+    // biggest stock value per group, to compare items of the same group
+    const maxCost = new Map<string, number>();
+    for (const r of items) { const g = r.item_group || 'Other'; maxCost.set(g, Math.max(maxCost.get(g) || 0, Number(r.stock_cost) || 0)); }
+    const scored = items.map(r => {
+      const cost = Number(r.purchase_price), sell = Number(r.sell_price), g = r.item_group || 'Other';
+      const offer = Math.round(sell * (1 - d) * 100) / 100;
+      const after = offer - cost;
+      const maxOff = Math.max(0, 1 - cost / (sell * (1 - k)));          // the most this item can take keeping k
+      const age = Math.min((Number(r.avg_age) || 0) / 180, 1);
+      const slow = !(Number(r.sold30) > 0) ? 1 : Math.min((Number(r.days_cover) || 0) / 180, 1);
+      const value = (maxCost.get(g) || 0) > 0 ? (Number(r.stock_cost) || 0) / maxCost.get(g)! : 0;
+      const fit = maxOff >= d ? 1 - Math.min((maxOff - d) / 0.3, 1) : 0;   // margin just above the offer = best use of it
+      return {
+        ...r, item_group: g, offer_price: offer, profit_after: after, margin_after: offer ? after * 100 / offer : null,
+        gp: sell ? (sell - cost) * 100 / sell : null, max_off: Math.floor(maxOff * 20) * 5,
+        max_off_exact: maxOff, eligible: maxOff >= d && (!up || maxOff < up), bigger: !!up && maxOff >= up, score: Math.round(age * 35 + slow * 25 + value * 20 + fit * 20),
+        offer_stock: offer * (Number(r.stock) || 0), profit_stock: after * (Number(r.stock) || 0), pick: 0,
+      };
+    });
+    const byGroup = new Map<string, any[]>();
+    for (const r of scored) if (r.eligible) (byGroup.get(r.item_group) || byGroup.set(r.item_group, []).get(r.item_group)!).push(r);
+    const per = Math.max(1, Number(this.offPerGroup) || 3);
+    for (const list of byGroup.values()) list.sort((a, b) => b.score - a.score).forEach((r, i) => r.pick = i < per ? i + 1 : 0);
+    this.offAll = scored;
+    const picks = scored.filter(r => r.pick > 0), eligible = scored.filter(r => r.eligible);
+    const lower = scored.filter(r => r.max_off_exact < d && r.max_off >= 5);
+    const bigger = scored.filter(r => r.bigger);
+    const view = this.offShow === 'picks' ? picks : this.offShow === 'eligible' ? eligible : this.offShow === 'bigger' ? bigger : lower;
+    view.sort((a, b) => a.item_group.localeCompare(b.item_group) || (a.pick || 99) - (b.pick || 99) || b.score - a.score);
+    this.offView = view;
+    const s = (f: string) => this.sum(view, f);
+    this.offTotal = [{ item: '', stock: s('stock'), stock_cost: s('stock_cost'), offer_stock: s('offer_stock'), profit_stock: s('profit_stock') }];
+    this.ok2 = { picks: picks.length, groups: new Set(picks.map(r => r.item_group)).size, eligible: eligible.length, lower: lower.length, bigger: bigger.length,
+      cost: this.sum(picks, 'stock_cost'), offerValue: this.sum(picks, 'offer_stock'), profit: this.sum(picks, 'profit_stock') };
+    setTimeout(() => this.drawCharts(), 50);
+  }
+
+  offCols: ColDef[] = [
+    { headerName: '#', field: 'pick', width: 60, pinned: 'left', valueFormatter: (p: any) => p.node?.rowPinned ? '' : p.value ? '★ ' + p.value : '',
+      cellStyle: (p: any) => p.value ? { color: GOLD_DARK, fontWeight: 'bold' } : null as any, headerTooltip: 'Pick number within its group' },
+    { headerName: 'Item', field: 'item', pinned: 'left', minWidth: 210, flex: 1, cellStyle: { fontWeight: 'bold' }, valueFormatter: (p: any) => p.node?.rowPinned ? 'Total' : p.value },
+    { headerName: 'Code', field: 'code', width: 90 },
+    { headerName: 'Group', field: 'item_group', width: 130 },
+    { headerName: 'Category', field: 'category', width: 115 },
+    { headerName: 'Stock', field: 'stock', width: 75, type: 'rightAligned', valueFormatter: (p: any) => this.num(p.value) },
+    { headerName: 'Cost', field: 'purchase_price', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value) },
+    { headerName: 'Price', field: 'sell_price', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value) },
+    { headerName: 'GP %', field: 'gp', width: 75, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : p.value.toFixed(1) + '%' },
+    { headerName: 'Offer price', field: 'offer_price', width: 100, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value),
+      cellStyle: { fontWeight: 'bold', color: GREEN }, headerTooltip: 'Price after this week\'s offer %' },
+    { headerName: 'Profit / pc', field: 'profit_after', width: 95, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value),
+      cellStyle: (p: any) => p.value < 0 ? { color: '#d9534f', fontWeight: 'bold' } : null as any, headerTooltip: 'Offer price − purchase price' },
+    { headerName: 'Margin after', field: 'margin_after', width: 100, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : p.value.toFixed(1) + '%',
+      cellStyle: (p: any) => p.value == null || p.node?.rowPinned ? null as any : { color: p.value < 0 ? '#d9534f' : p.value < 10 ? '#c27c0e' : GREEN, fontWeight: 'bold' } },
+    { headerName: 'Max off', field: 'max_off', width: 80, type: 'rightAligned', valueFormatter: (p: any) => p.node?.rowPinned ? '' : p.value + '%',
+      headerTooltip: 'Biggest offer (5% steps) that still keeps the profit you set' },
+    { headerName: 'Avg age', field: 'avg_age', width: 85, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : p.value + ' d', cellStyle: this.ageCell },
+    { headerName: 'Days no sale', field: 'days_no_sale', width: 105, type: 'rightAligned', cellStyle: this.ageCell },
+    { headerName: 'Sold 30 d', field: 'sold30', width: 85, type: 'rightAligned', valueFormatter: (p: any) => p.value ? this.num(p.value) : '' },
+    { headerName: 'Stock at cost', field: 'stock_cost', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+    { headerName: 'Stock at offer', field: 'offer_stock', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value),
+      headerTooltip: 'Takings if the whole stock sells at the offer price' },
+    { headerName: 'Profit on stock', field: 'profit_stock', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+    { headerName: 'Score', field: 'score', width: 75, type: 'rightAligned', headerTooltip: 'Age 35 + slow selling 25 + stock value in the group 20 + margin close to the offer 20' },
+  ];
+
+  /** Plain-text offer list (picks), for WhatsApp or the shop team. */
+  async copyOffers() {
+    const picks = this.offAll.filter(r => r.pick > 0).sort((a, b) => a.item_group.localeCompare(b.item_group) || a.pick - b.pick);
+    let text = `Offer ${this.offPct}% off — ${picks.length} items\n`, g = '';
+    for (const r of picks) {
+      if (r.item_group !== g) { g = r.item_group; text += `\n${g}\n`; }
+      text += `• ${String(r.item).trim()} (${r.code}) ${this.money2(r.sell_price)} → ${this.money2(r.offer_price)} · stock ${this.num(r.stock)}\n`;
+    }
+    try { await navigator.clipboard.writeText(text.trim()); this.snack.showSuccess('Offer list copied'); }
+    catch { this.snack.showError('Could not copy the list'); }
+  }
+
+  private drawOfferCharts() {
+    const groups = new Map<string, number>();
+    for (const r of this.offAll) if (r.pick > 0) groups.set(r.item_group, (groups.get(r.item_group) || 0) + (Number(r.stock_cost) || 0));
+    const top = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
+    this.draw('offgroups', {
+      type: 'bar',
+      data: { labels: top.map(t => this.cut(t[0], 22)), datasets: [{ label: 'Picked stock at cost', data: top.map(t => t[1]), backgroundColor: GOLD, borderRadius: 4 }] },
+      options: { indexAxis: 'y', plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => ` ${this.money(c.raw)}` } } },
+        scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } } },
+    });
+  }
+
   // ───────── purchase forecast (sales pace → days the stock lasts → what to buy) ─────────
   forecast: any[] = [];
   fcBase: any[] = [];
@@ -605,7 +745,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     { headerName: 'Customer', field: 'customer', flex: 1, minWidth: 120, valueGetter: p => [p.data?.customer, p.data?.mobile].filter(x => x).join(' · ') },
   ];
 
-  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService, private host: ElementRef<HTMLElement>) {
+  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService, private host: ElementRef<HTMLElement>, private snack: SnackBarService) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) this.router.navigate(['login']);
   }
@@ -733,6 +873,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.applyAgeFilter();
     }
     if (this.tab === 'mix') await this.loadMix();
+    if (this.tab === 'offers') await this.loadOffers();
     if (this.tab === 'forecast') {
       const r = await this.qbizo.report('forecast', { days: this.fcDays });
       if (!r.ok) { this.fail(r); return; }
@@ -755,7 +896,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
    *  Grids stay alive while hidden (column filters and sorting survive); chart canvases exist only in graph view. */
   view: 'summary' | 'table' | 'graph' = 'table';
   /** Reports with KPI cards get a third "Summary" view for them (and their help note). */
-  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix'];
+  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix', 'offers'];
   private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays'];
   setView(v: 'summary' | 'table' | 'graph') {
     if (this.view === v) return;
@@ -1001,6 +1142,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     if (this.tab === 'margins') this.drawMarginCharts();
     if (this.tab === 'ageing') this.drawAgeCharts();
     if (this.tab === 'mix') this.drawMixCharts();
+    if (this.tab === 'offers') this.drawOfferCharts();
     if (this.tab === 'forecast') this.drawForecastCharts();
     if (this.tab === 'items') {
       const top = this.items.slice(0, 15);

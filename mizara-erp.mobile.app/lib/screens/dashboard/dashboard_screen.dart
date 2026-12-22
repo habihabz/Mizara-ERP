@@ -24,6 +24,7 @@ import '../customers/qbizo_customers_screen.dart';
 import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../stock/stock_ageing_screen.dart';
+import '../stock/weekly_offers_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
 import '../shops/shop_documents_screen.dart';
@@ -462,6 +463,14 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       Icons.hourglass_bottom_rounded,
       const Color(0xFFB45309),
       () => _push(const StockAgeingScreen()),
+    ),
+    'weekly_offers': _AppScreen(
+      'Weekly Offers',
+      'Pick offer items',
+      Icons.local_offer_rounded,
+      const Color(0xFFBE185D),
+      () => _push(const WeeklyOffersScreen()),
+      drawer: 'Weekly Offer Picker',
     ),
     'attendance': _AppScreen(
       'Attendance',
