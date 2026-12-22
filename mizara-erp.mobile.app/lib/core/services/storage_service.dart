@@ -109,10 +109,33 @@ class StorageService {
     }
   }
 
+  /// The signed-in user's allocated app screens (getMyMobileMenus), so the app opens with the right screens
+  /// before the server answers, and offline. Kept per user id; removed on sign-out.
+  static const String _keyScreens = 'auth_mobile_screens';
+
+  static Future<void> saveScreens(int userId, List<Map<String, dynamic>> screens) async {
+    final p = await _prefs;
+    await p.setString(_keyScreens, jsonEncode({'user': userId, 'screens': screens}));
+  }
+
+  static Future<List<Map<String, dynamic>>?> getScreens(int userId) async {
+    final p = await _prefs;
+    final data = p.getString(_keyScreens);
+    if (data == null || data.isEmpty) return null;
+    try {
+      final j = jsonDecode(data);
+      if (j is! Map || j['user'] != userId || j['screens'] is! List) return null;
+      return (j['screens'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> clearAuth() async {
     final p = await _prefs;
     await p.remove(_keyToken);
     await p.remove(_keyUser);
+    await p.remove(_keyScreens);
     await saveRefreshToken(null);
   }
 }

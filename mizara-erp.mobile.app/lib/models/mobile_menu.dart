@@ -7,11 +7,13 @@ class MobileScreen {
   const MobileScreen(this.key, this.name, {this.sort = 0, this.home = true});
 
   factory MobileScreen.fromJson(Map<String, dynamic> j) => MobileScreen(
-        j['mm_key']?.toString() ?? '',
-        j['mm_name']?.toString() ?? '',
-        sort: int.tryParse(j['sort']?.toString() ?? '') ?? 0,
-        home: j['home_yn']?.toString() != 'N',
-      );
+    j['mm_key']?.toString() ?? '',
+    j['mm_name']?.toString() ?? '',
+    sort: int.tryParse(j['sort']?.toString() ?? '') ?? 0,
+    home: j['home_yn']?.toString() != 'N',
+  );
+
+  Map<String, dynamic> toJson() => {'mm_key': key, 'mm_name': name, 'sort': sort, 'home_yn': home ? 'Y' : 'N'};
 
   /// Screen keys known to this app version, in default order (used until the server answers, or when it is an older
   /// server without allocation).

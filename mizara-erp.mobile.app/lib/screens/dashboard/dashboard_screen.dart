@@ -573,6 +573,27 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
             onTap: defs[s.key]!.onTap,
           ),
     ];
+    if (!auth.screensKnown) {
+      // the role's screens are not known yet: never show every screen meanwhile
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: auth.screensLoading
+              ? const [
+                  SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  SizedBox(width: 10),
+                  Text('Loading your screens…', style: TextStyle(color: AppTheme.textSecondary)),
+                ]
+              : [
+                  const Flexible(
+                    child: Text('Could not load your screens.', style: TextStyle(color: AppTheme.textSecondary)),
+                  ),
+                  TextButton(onPressed: auth.loadMobileMenus, child: const Text('Retry')),
+                ],
+        ),
+      );
+    }
     if (tiles.isEmpty) return const SizedBox();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

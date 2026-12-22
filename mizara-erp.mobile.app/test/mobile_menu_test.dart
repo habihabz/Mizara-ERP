@@ -10,6 +10,12 @@ void main() {
     expect(MobileScreen.fromJson({'mm_key': 'items', 'sort': '10'}).home, isTrue);
   });
 
+  test('saved screen reads back the same', () {
+    const s = MobileScreen('reorder', 'Reorder', sort: 20, home: false);
+    final r = MobileScreen.fromJson(s.toJson());
+    expect([r.key, r.name, r.sort, r.home], ['reorder', 'Reorder', 20, false]);
+  });
+
   test('app knows every seeded screen key', () {
     expect(MobileScreen.allKeys, containsAll(['cash_bank', 'reorder', 'attendance', 'staff_salary', 'shop_sales', 'items',
       'new_purchase', 'purchases', 'add_expense', 'expenses', 'online_orders', 'ai_assistant', 'all_menus']));

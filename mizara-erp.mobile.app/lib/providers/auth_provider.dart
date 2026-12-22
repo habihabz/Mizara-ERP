@@ -18,8 +18,11 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   bool _remembered = false; // a refresh token is stored ("remember me")
   List<MenuWrapper> _menus = [];
-  /// Allowed app screens in order; null = not known (older server or not loaded): every screen is shown.
+
+  /// Allowed app screens in order; null = not known yet (no screen is shown until the server, or the copy saved at the
+  /// last sign-in, says which ones the role has).
   List<MobileScreen>? _screens;
+  bool _screensLoading = false;
   String _serverUrl = ApiConstants.defaultProductionUrl;
 
   AuthProvider() {
@@ -50,10 +53,13 @@ class AuthProvider extends ChangeNotifier {
       (_remembered || !JwtHelper.isTokenExpired(_token));
   List<MenuWrapper> get menus => _menus;
 
-  /// Screens the user may open, in order (all screens until the allocation is known).
-  List<MobileScreen> get screens =>
-      (_screens ?? MobileScreen.allKeys.map((k) => MobileScreen(k, k)).toList()).where((s) => _supervisorOk(s.key)).toList();
-  bool can(String key) => _supervisorOk(key) && (_screens == null || _screens!.any((s) => s.key == key));
+  /// Screens the user may open, in order: only the role's allocation (none until it is known, never "all").
+  List<MobileScreen> get screens => (_screens ?? const <MobileScreen>[]).where((s) => _supervisorOk(s.key)).toList();
+  bool can(String key) => _screens != null && _supervisorOk(key) && _screens!.any((s) => s.key == key);
+
+  /// False until the role's screens are known (the home page shows "Loading your screens" with a retry).
+  bool get screensKnown => _screens != null;
+  bool get screensLoading => _screensLoading;
 
   /// Admin or StaffSupervisor option: may see / enter every staff member's attendance and salary (null = not known yet).
   bool? _supervisor;
@@ -63,10 +69,12 @@ class AuthProvider extends ChangeNotifier {
   bool? _attendanceManager;
   bool get canManageAttendance => _attendanceManager ?? isStaffSupervisor;
 
+  /// Staff-wide screens need the supervisor / attendance answer from the server first (hidden until then).
   bool _supervisorOk(String key) {
-    if (key == 'attendance') return (_attendanceManager ?? _supervisor) != false;
-    return _supervisor != false || !MobileScreen.supervisorKeys.contains(key);
+    if (key == 'attendance') return (_attendanceManager ?? _supervisor) == true;
+    return _supervisor == true || !MobileScreen.supervisorKeys.contains(key);
   }
+
   bool canAny(List<String> keys) => keys.any(can);
   String get serverUrl => _serverUrl;
   bool get isProduction => _serverUrl == ApiConstants.defaultProductionUrl;
@@ -99,6 +107,9 @@ class AuthProvider extends ChangeNotifier {
     }
 
     if (isAuthenticated) {
+      // the screens saved at the last sign-in show at once; the server's answer replaces them
+      final saved = await StorageService.getScreens(_currentUser!.id);
+      if (saved != null) _screens = _parseScreens(saved);
       // Refresh menus in background
       loadMenus();
       loadMobileMenus();
@@ -150,17 +161,17 @@ class AuthProvider extends ChangeNotifier {
           await StorageService.saveUser(_currentUser!);
           await StorageService.saveUsername(username.trim());
 
+          // the role's screens first, so the home page never opens with screens the role does not have
+          _screens = null;
+          await loadMobileMenus();
           _isLoading = false;
           notifyListeners();
 
           // Fetch menus for the user's role
           await loadMenus();
-          await loadMobileMenus();
           return true;
         } else {
-          _errorMessage = creds.message.isNotEmpty
-              ? creds.message
-              : 'Invalid response from server.';
+          _errorMessage = creds.message.isNotEmpty ? creds.message : 'Invalid response from server.';
         }
       } else if (response.statusCode == 401) {
         try {
@@ -177,13 +188,13 @@ class AuthProvider extends ChangeNotifier {
       if (errStr.contains('Failed to fetch') || errStr.contains('XMLHttpRequest')) {
         // Browsers report every unreachable server this way (wrong URL, server down, untrusted
         // certificate, or a real CORS block), so name the server and the usual causes.
-        _errorMessage = 'Could not reach the server at $_serverUrl.\n'
+        _errorMessage =
+            'Could not reach the server at $_serverUrl.\n'
             '• Check the address in Server Settings and that the server is running.\n'
             '• Local https://localhost:7299 in a browser: trust the dev certificate '
             '(dotnet dev-certs https --trust).';
       } else {
-        _errorMessage =
-            'Connection failed: ${e.toString().replaceAll('Exception:', '').trim()}';
+        _errorMessage = 'Connection failed: ${e.toString().replaceAll('Exception:', '').trim()}';
       }
     }
 
@@ -212,22 +223,41 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Screens of the user's role (getMyMobileMenus). An older server without the endpoint keeps every screen.
+  static List<MobileScreen> _parseScreens(List data) =>
+      data.map((e) => MobileScreen.fromJson(Map<String, dynamic>.from(e as Map))).toList()
+        ..sort((a, b) => a.sort.compareTo(b.sort));
+
+  /// Screens of the user's role (getMyMobileMenus), saved on the phone for the next start. Tried up to 3 times;
+  /// when it still fails, the last saved screens stay (or none, with a retry on the home page).
   Future<void> loadMobileMenus() async {
-    if (_currentUser == null) return;
-    loadSupervisor();
+    final user = _currentUser;
+    if (user == null || _screensLoading) return;
+    _screensLoading = true;
+    notifyListeners();
     try {
-      final res = await ApiService.post(ApiConstants.myMobileMenusEndpoint, body: {});
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data is List) {
-          _screens = data.map((e) => MobileScreen.fromJson(Map<String, dynamic>.from(e as Map))).toList()
-            ..sort((a, b) => a.sort.compareTo(b.sort));
-          notifyListeners();
+      final supervisor = loadSupervisor();
+      for (var attempt = 0; attempt < 3 && _currentUser == user; attempt++) {
+        if (attempt > 0) await Future.delayed(Duration(seconds: 2 * attempt));
+        try {
+          final res = await ApiService.post(ApiConstants.myMobileMenusEndpoint, body: {});
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            if (data is List) {
+              if (_currentUser != user) return;
+              _screens = _parseScreens(data);
+              await StorageService.saveScreens(user.id, _screens!.map((s) => s.toJson()).toList());
+              break;
+            }
+          }
+          if (res.statusCode == 401 || res.statusCode == 403) break;
+        } catch (_) {
+          // offline or timed out: try again
         }
       }
-    } catch (_) {
-      // offline: keep what we have
+      await supervisor;
+    } finally {
+      _screensLoading = false;
+      notifyListeners();
     }
   }
 
