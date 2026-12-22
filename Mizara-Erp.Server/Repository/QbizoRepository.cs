@@ -124,6 +124,15 @@ namespace Mizara_Erp.Server.Repository
             return new Args { from = from, to = to, days = min, maxdays = max };
         }
 
+        /// <summary>salesMix: the period plus "split" total / day / week / month (days 0 / 1 / 2 / 3). Same as mixParams in qbizo.js.</summary>
+        private static Args SalesMix(Dictionary<string, JsonElement> p)
+        {
+            var a = Range(p);
+            a.days = (Str(p, "split") ?? "total") switch { "day" => 1, "week" => 2, "month" => 3, _ => 0 };
+            if (a.days == 1 && (a.to!.Value - a.from!.Value).TotalDays > 120) throw new BadParams("Split by day: choose at most about 4 months");
+            return a;
+        }
+
         private static Args Range(Dictionary<string, JsonElement> p)
         {
             var from = DateParam(p, "from", "from date");
@@ -269,6 +278,29 @@ namespace Mizara_Erp.Server.Repository
                 LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
                 LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
                 GROUP BY pc.CategoryName, pg.GroupName ORDER BY sales DESC
+                """),
+
+            // Sales by category, group and brand (brand = ItemBatches.BrandID -> GeneralMaster, MasterType 2; "GENERAL" = no brand),
+            // per period when split (day; week = Monday it starts; month yyyy-MM). Sales = line NetTotal, so GP % = profit / sales
+            // like the margins and categories reports; returns are not taken off.
+            ["salesMix"] = (SalesMix, $"""
+                {RU}
+                ;WITH {S},
+                l AS (SELECT CASE @days WHEN 1 THEN CONVERT(CHAR(10), CAST(s.TransactionDate AS DATE), 120)
+                                        WHEN 2 THEN CONVERT(CHAR(10), DATEADD(DAY, -((DATEPART(WEEKDAY, s.TransactionDate) + @@DATEFIRST - 2) % 7), CAST(s.TransactionDate AS DATE)), 120)
+                                        WHEN 3 THEN CONVERT(CHAR(7), s.TransactionDate, 120) ELSE '' END AS period,
+                             ISNULL(pc.CategoryName, 'Other') AS category, ISNULL(pg.GroupName, 'Other') AS item_group,
+                             ISNULL(NULLIF(LTRIM(RTRIM(gm.Name)), ''), 'GENERAL') AS brand,
+                             x.TransactionID, x.Quantity, x.NetTotal, x.Profit
+                      FROM s JOIN dbo.SalesDetails x ON x.TransactionID = s.TransactionID
+                      LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
+                      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                      LEFT JOIN dbo.ItemBatches b ON b.ItemBatchID = x.ItemBatchID
+                      LEFT JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID)
+                SELECT period, category, item_group, brand, SUM(Quantity) AS qty, SUM(NetTotal) AS sales, SUM(Profit) AS profit,
+                       COUNT(DISTINCT TransactionID) AS bills
+                FROM l GROUP BY period, category, item_group, brand ORDER BY period, sales DESC
                 """),
 
             // Payment methods.

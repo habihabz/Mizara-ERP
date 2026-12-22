@@ -8,7 +8,7 @@ import { IuserService } from '../../services/iuser.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
 declare var $: any;
 
-type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast';
+type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast' | 'mix';
 
 const GREEN = '#07533D', GREEN_DEEP = '#043325', GOLD = '#CFA86E', GOLD_DARK = '#A9844A', TEAL = '#669999';
 const PALETTE = ['#07533D', '#CFA86E', '#669999', '#A9844A', '#2e8b6e', '#E8CF9F', '#4f6d7a', '#c97b63', '#8fb9a8', '#d4a5a5', '#7a6c5d', '#b5c99a'];
@@ -330,6 +330,165 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     });
   }
 
+  // ───────── sales by category / group / brand, per period, with GP % ─────────
+  mixRows: any[] = [];         // salesMix rows: period, category, item_group, brand, qty, sales, profit
+  mixPrevRows: any[] = [];     // the same for the period just before (split = total)
+  mixBy: 'category' | 'item_group' | 'brand' = 'category';
+  mixSplit: 'total' | 'month' | 'week' | 'day' = 'total';
+  mixCompare = true;
+  mixCat = '';
+  mixBrand = '';
+  mixSearch = '';
+  mixCats: string[] = [];
+  mixBrands: string[] = [];
+  mixPeriods: string[] = [];
+  mixView: any[] = [];
+  mixTop: any[] = [];   // top 3 for the summary cards (a field: no new array per change detection)
+  mixTotal: any[] = [];
+  mixCols: ColDef[] = [];
+  mk2 = { sales: 0, profit: 0, gp: null as number | null, prevSales: 0, prevGp: null as number | null, rows: 0 };
+  @ViewChild('mixGrid') mixGrid?: AgGridAngular;
+  readonly mixByOptions = [{ key: 'category', label: 'Category' }, { key: 'item_group', label: 'Group' }, { key: 'brand', label: 'Brand' }];
+  readonly mixSplitOptions = [{ key: 'total', label: 'Whole period' }, { key: 'month', label: 'By month' }, { key: 'week', label: 'By week' }, { key: 'day', label: 'By day' }];
+
+  /** Label of the chosen grouping, for headings. */
+  get mixByLabel(): string { return this.mixByOptions.find(o => o.key === this.mixBy)?.label || ''; }
+
+  private async loadMix() {
+    const range = { from: this.from, to: this.to };
+    const [cur, prev] = await Promise.all([
+      this.qbizo.report('salesMix', { ...range, split: this.mixSplit }),
+      this.mixCompare ? this.qbizo.report('salesMix', { ...this.prevRange(), split: 'total' }) : Promise.resolve(null),
+    ]);
+    if (!cur.ok) { this.fail(cur); return; }
+    this.mixRows = cur.sets![0];
+    this.mixPrevRows = prev?.ok ? prev.sets![0] : [];
+    this.mixCats = [...new Set(this.mixRows.map(r => r.category))].sort();
+    this.mixBrands = [...new Set(this.mixRows.map(r => r.brand))].sort();
+    this.mixPeriods = [...new Set(this.mixRows.map(r => r.period as string))].filter(p => p).sort();
+    this.applyMix();
+  }
+
+  private gp(profit: number, sales: number): number | null { return sales ? profit * 100 / sales : null; }
+
+  applyMix() {
+    const q = this.mixSearch.trim().toLowerCase(), by = this.mixBy;
+    const keep = (r: any) => (!this.mixCat || r.category === this.mixCat) && (!this.mixBrand || r.brand === this.mixBrand);
+    const key = (r: any) => by === 'item_group' ? `${r.category}\u0001${r.item_group}` : r[by];
+    const map = new Map<string, any>();
+    for (const r of this.mixRows) {
+      if (!keep(r)) continue;
+      const k = key(r);
+      let g = map.get(k);
+      if (!g) map.set(k, g = { name: r[by], category: r.category, qty: 0, sales: 0, profit: 0, prev_sales: 0, prev_profit: 0 });
+      const s = Number(r.sales) || 0, p = Number(r.profit) || 0;
+      g.qty += Number(r.qty) || 0; g.sales += s; g.profit += p;
+      if (r.period) { g['s_' + r.period] = (g['s_' + r.period] || 0) + s; g['p_' + r.period] = (g['p_' + r.period] || 0) + p; }
+    }
+    for (const r of this.mixPrevRows) {
+      if (!keep(r)) continue;
+      const g = map.get(key(r));
+      if (g) { g.prev_sales += Number(r.sales) || 0; g.prev_profit += Number(r.profit) || 0; }
+    }
+    let rows = [...map.values()];
+    if (q) rows = rows.filter(g => `${g.name} ${g.category}`.toLowerCase().includes(q));
+    const total = rows.reduce((t, g) => t + g.sales, 0);
+    for (const g of rows) {
+      g.gp = this.gp(g.profit, g.sales);
+      g.share = total ? g.sales * 100 / total : null;
+      g.prev_gp = this.gp(g.prev_profit, g.prev_sales);
+      g.growth = g.prev_sales ? (g.sales - g.prev_sales) * 100 / g.prev_sales : null;
+      g.gp_change = g.gp != null && g.prev_gp != null ? g.gp - g.prev_gp : null;
+      for (const p of this.mixPeriods) g['g_' + p] = this.gp(g['p_' + p] || 0, g['s_' + p] || 0);
+    }
+    rows.sort((a, b) => b.sales - a.sales);
+    this.mixView = rows;
+    this.mixTop = rows.slice(0, 3);
+    const t: any = { name: '', category: '', qty: this.sum(rows, 'qty'), sales: total, profit: this.sum(rows, 'profit'), share: 100,
+      prev_sales: this.sum(rows, 'prev_sales'), prev_profit: this.sum(rows, 'prev_profit') };
+    t.gp = this.gp(t.profit, t.sales); t.prev_gp = this.gp(t.prev_profit, t.prev_sales);
+    t.growth = t.prev_sales ? (t.sales - t.prev_sales) * 100 / t.prev_sales : null;
+    t.gp_change = t.gp != null && t.prev_gp != null ? t.gp - t.prev_gp : null;
+    for (const p of this.mixPeriods) { t['s_' + p] = this.sum(rows, 's_' + p); t['p_' + p] = this.sum(rows, 'p_' + p); t['g_' + p] = this.gp(t['p_' + p], t['s_' + p]); }
+    this.mixTotal = [t];
+    this.mk2 = { sales: t.sales, profit: t.profit, gp: t.gp, prevSales: t.prev_sales, prevGp: t.prev_gp, rows: rows.length };
+    this.mixCols = this.buildMixCols();
+    setTimeout(() => this.drawCharts(), 50);
+  }
+
+  private gpText = (v: any) => v == null ? '' : Number(v).toFixed(1) + '%';
+  private mixGpStyle = (p: any) => p.value == null || p.node?.rowPinned ? null as any
+    : ({ fontWeight: 'bold', color: p.value < 10 ? '#d9534f' : p.value < 25 ? '#c27c0e' : GREEN });
+  private chgStyle = (p: any) => p.value == null || p.node?.rowPinned ? null as any : ({ color: p.value < 0 ? '#d9534f' : GREEN });
+  /** "Dec 2026", "w/c 30 Nov" or "22 Dec" for a period key. */
+  mixPeriodLabel(p: string): string {
+    if (this.mixSplit === 'month') { const d = new Date(p + '-01T00:00:00'); return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }); }
+    return (this.mixSplit === 'week' ? 'w/c ' : '') + this.dayShort(p);
+  }
+
+  private buildMixCols(): ColDef[] {
+    const cols: ColDef[] = [
+      { headerName: this.mixByLabel, field: 'name', pinned: 'left', minWidth: 180, flex: 1, cellStyle: { fontWeight: 'bold' },
+        valueFormatter: (p: any) => p.node?.rowPinned ? 'Total' : p.value },
+    ];
+    if (this.mixBy === 'item_group') cols.push({ headerName: 'Category', field: 'category', width: 130 });
+    cols.push(
+      { headerName: 'Qty', field: 'qty', width: 80, type: 'rightAligned', valueFormatter: (p: any) => this.num(p.value) },
+      { headerName: 'Sales', field: 'sales', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value), cellStyle: { fontWeight: 'bold' } },
+      { headerName: 'Share', field: 'share', width: 80, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value) },
+      { headerName: 'Profit', field: 'profit', width: 110, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+      { headerName: 'GP %', field: 'gp', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), cellStyle: this.mixGpStyle,
+        headerTooltip: 'Profit ÷ sales × 100 (sales after discounts)' },
+    );
+    if (this.mixCompare) cols.push({ headerName: 'Previous period', children: [
+      { headerName: 'Sales', field: 'prev_sales', width: 110, type: 'rightAligned', valueFormatter: (p: any) => p.value ? this.money(p.value) : '' },
+      { headerName: 'Change', field: 'growth', width: 90, type: 'rightAligned', cellStyle: this.chgStyle,
+        valueFormatter: (p: any) => p.value == null ? '' : (p.value > 0 ? '+' : '') + p.value.toFixed(1) + '%' },
+      { headerName: 'GP %', field: 'prev_gp', width: 80, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value) },
+      { headerName: 'GP change', field: 'gp_change', width: 95, type: 'rightAligned', cellStyle: this.chgStyle, headerTooltip: 'GP % now − GP % in the previous period (points)',
+        valueFormatter: (p: any) => p.value == null ? '' : (p.value > 0 ? '+' : '') + p.value.toFixed(1) + ' pts' },
+    ] } as any);
+    for (const per of this.mixPeriods) cols.push({ headerName: this.mixPeriodLabel(per), children: [
+      { headerName: 'Sales', field: 's_' + per, width: 105, type: 'rightAligned', valueFormatter: (p: any) => p.value ? this.money(p.value) : '' },
+      { headerName: 'GP %', field: 'g_' + per, width: 75, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), cellStyle: this.mixGpStyle },
+    ] } as any);
+    return cols;
+  }
+
+  private drawMixCharts() {
+    const top = this.mixView.slice(0, 15);
+    this.draw('mixbar', {
+      type: 'bar',
+      data: {
+        labels: top.map(g => this.cut(g.name, 20)),
+        datasets: [
+          { type: 'bar', label: 'Sales', data: top.map(g => g.sales), backgroundColor: GREEN, borderRadius: 4, order: 2, yAxisID: 'y' },
+          ...(this.mixCompare ? [{ type: 'bar', label: 'Previous period', data: top.map(g => g.prev_sales), backgroundColor: '#c9d8d3', borderRadius: 4, order: 3, yAxisID: 'y' }] : []),
+          { type: 'line', label: 'GP %', data: top.map(g => g.gp), borderColor: GOLD, backgroundColor: GOLD, pointRadius: 4, showLine: false, order: 1, yAxisID: 'y2' },
+        ],
+      },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => c.dataset.yAxisID === 'y2' ? ` GP: ${this.gpText(c.raw)}` : ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
+        scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, y2: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: (v: any) => v + '%' } }, x: { grid: { display: false } } },
+      },
+    });
+    if (!this.mixPeriods.length) return;
+    const lines = this.mixView.slice(0, 6);
+    this.draw('mixtrend', {
+      type: 'line',
+      data: {
+        labels: this.mixPeriods.map(p => this.mixPeriodLabel(p)),
+        datasets: lines.map((g, i) => ({ label: this.cut(g.name, 20), data: this.mixPeriods.map(p => g['g_' + p]), borderColor: PALETTE[i], backgroundColor: PALETTE[i], tension: .3, spanGaps: true })),
+      },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.gpText(c.raw)} GP · ${this.money(lines[c.datasetIndex]['s_' + this.mixPeriods[c.dataIndex]] || 0)}` } } },
+        scales: { y: { ticks: { callback: (v: any) => v + '%' } }, x: { grid: { display: false } } },
+      },
+    });
+  }
+
   // ───────── purchase forecast (sales pace → days the stock lasts → what to buy) ─────────
   forecast: any[] = [];
   fcBase: any[] = [];
@@ -573,6 +732,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.ageCats = [...new Set(this.ageing.map(m => m.category || 'Other'))].sort();
       this.applyAgeFilter();
     }
+    if (this.tab === 'mix') await this.loadMix();
     if (this.tab === 'forecast') {
       const r = await this.qbizo.report('forecast', { days: this.fcDays });
       if (!r.ok) { this.fail(r); return; }
@@ -595,7 +755,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
    *  Grids stay alive while hidden (column filters and sorting survive); chart canvases exist only in graph view. */
   view: 'summary' | 'table' | 'graph' = 'table';
   /** Reports with KPI cards get a third "Summary" view for them (and their help note). */
-  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast'];
+  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix'];
   private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays'];
   setView(v: 'summary' | 'table' | 'graph') {
     if (this.view === v) return;
@@ -840,6 +1000,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     }
     if (this.tab === 'margins') this.drawMarginCharts();
     if (this.tab === 'ageing') this.drawAgeCharts();
+    if (this.tab === 'mix') this.drawMixCharts();
     if (this.tab === 'forecast') this.drawForecastCharts();
     if (this.tab === 'items') {
       const top = this.items.slice(0, 15);

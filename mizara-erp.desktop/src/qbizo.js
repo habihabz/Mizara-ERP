@@ -92,6 +92,14 @@ function range(p) {
 }
 const int = (v, min, max, def) => { const n = parseInt(v, 10); return isNaN(n) ? def : Math.min(max, Math.max(min, n)); };
 
+// Sales by category / group / brand: the period plus split total / day / week / month (days 0..3); same as SalesMix in QbizoRepository.cs.
+function mixParams(p) {
+  const a = range(p);
+  a.days = { day: 1, week: 2, month: 3 }[p.split] || 0;
+  if (a.days === 1 && (a.to - a.from) / 86400000 > 120) throw new Error('Split by day: choose at most about 4 months');
+  return a;
+}
+
 // Stock ageing: optional from / to (the day the stock came in; no 2-year limit, missing = all stock) and ageing days
 // minAge .. maxAge (0–36500); same as Ageing in QbizoRepository.cs.
 function ageingParams(p) {
@@ -236,6 +244,29 @@ const REPORTS = {
       LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
       LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
       GROUP BY pc.CategoryName, pg.GroupName ORDER BY sales DESC`,
+  },
+
+  /** Sales by category, group and brand (brand = ItemBatches.BrandID -> GeneralMaster; "GENERAL" = no brand), per period
+   *  when split (day, week starting Monday, month). Same as the server. */
+  salesMix: {
+    params: mixParams,
+    sql: `${RU}
+      ;WITH ${S},
+      l AS (SELECT CASE @days WHEN 1 THEN CONVERT(CHAR(10), CAST(s.TransactionDate AS DATE), 120)
+                              WHEN 2 THEN CONVERT(CHAR(10), DATEADD(DAY, -((DATEPART(WEEKDAY, s.TransactionDate) + @@DATEFIRST - 2) % 7), CAST(s.TransactionDate AS DATE)), 120)
+                              WHEN 3 THEN CONVERT(CHAR(7), s.TransactionDate, 120) ELSE '' END AS period,
+                   ISNULL(pc.CategoryName, 'Other') AS category, ISNULL(pg.GroupName, 'Other') AS item_group,
+                   ISNULL(NULLIF(LTRIM(RTRIM(gm.Name)), ''), 'GENERAL') AS brand,
+                   x.TransactionID, x.Quantity, x.NetTotal, x.Profit
+            FROM s JOIN dbo.SalesDetails x ON x.TransactionID = s.TransactionID
+            LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
+            LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+            LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+            LEFT JOIN dbo.ItemBatches b ON b.ItemBatchID = x.ItemBatchID
+            LEFT JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID)
+      SELECT period, category, item_group, brand, SUM(Quantity) AS qty, SUM(NetTotal) AS sales, SUM(Profit) AS profit,
+             COUNT(DISTINCT TransactionID) AS bills
+      FROM l GROUP BY period, category, item_group, brand ORDER BY period, sales DESC`,
   },
 
   /** Payment methods. */

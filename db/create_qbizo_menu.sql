@@ -51,7 +51,18 @@ FROM dbo.Menus m
 CROSS JOIN (SELECT 1 AS role_id UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link = 'qbizo-margins') x
 WHERE m.m_link = 'qbizo-ageing' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
 
-SELECT m_id, m_name, m_link, m_parrent FROM dbo.Menus WHERE m_id = @menuId OR m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-ageing');
+-- Sales by Category, Group & Brand: sales, profit and GP % per category / group / brand, per month / week / day, against the
+-- previous period (same component, route data tab = 'mix'). Given to role 1 and every role that has Qbizo Sales Reports.
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-sales-mix')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Sales by Category & Brand', 'qbizo-sales-mix', '', @menuId, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT x.role_id, m.m_id, 1, dbo.GetGulfTime()
+FROM dbo.Menus m
+CROSS JOIN (SELECT 1 AS role_id UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link = 'qbizo-reports') x
+WHERE m.m_link = 'qbizo-sales-mix' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
+
+SELECT m_id, m_name, m_link, m_parrent FROM dbo.Menus WHERE m_id = @menuId OR m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-ageing', 'qbizo-sales-mix');
 GO
 
 /* Who may read Qbizo through the server API: an active admin, or an active user whose role has the qbizo-reports, qbizo-margins, qbizo-forecast, qbizo-customers or qbizo-items menu. */

@@ -479,6 +479,87 @@
       </div>
     </ng-container>
 
+    <!-- ═════════════ SALES BY CATEGORY / GROUP / BRAND ═════════════ -->
+    <ng-container *ngIf="tab === 'mix'">
+
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-lg-3 col-md-6">
+            <label>Sales by</label>
+            <div class="qb-seg">
+              <button type="button" *ngFor="let o of mixByOptions" [class.on]="mixBy === o.key" (click)="mixBy = $any(o.key); applyMix()">{{ o.label }}</button>
+            </div>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label title="Show the sales and GP % of each month, week or day of the chosen dates">Periods</label>
+            <select class="form-control form-control-sm" [(ngModel)]="mixSplit" (change)="loadTab()">
+              <option *ngFor="let o of mixSplitOptions" [value]="o.key">{{ o.label }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="mixCat" (change)="applyMix()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of mixCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label>Brand</label>
+            <select class="form-control form-control-sm" [(ngModel)]="mixBrand" (change)="applyMix()">
+              <option value="">All brands</option>
+              <option *ngFor="let b of mixBrands" [value]="b">{{ b }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg col-md-6 col-sm-6">
+            <label>Search</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="mixSearch" (input)="applyMix()" placeholder="name">
+          </div>
+          <div class="form-group col-lg-auto col-md-3 col-sm-6 qb-check">
+            <label><input type="checkbox" [(ngModel)]="mixCompare" (change)="loadTab()"> Compare with previous period</label>
+          </div>
+        </div>
+      </div>
+
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>Sales (line totals)</small><b>{{ money(mk2.sales) }}</b>
+            <span class="chg" *ngIf="mixCompare && change(mk2.sales, mk2.prevSales) as c" [class.dn]="c < 0">{{ arrow(c) }} <em>vs {{ money(mk2.prevSales) }} before</em></span></div>
+          <div class="kpi gold"><small>Profit</small><b>{{ money(mk2.profit) }}</b>
+            <span class="sub">GP {{ mk2.gp == null ? '–' : (mk2.gp | number:'1.1-1') + '%' }}<ng-container *ngIf="mixCompare && mk2.prevGp != null"> · before {{ mk2.prevGp | number:'1.1-1' }}%</ng-container></span></div>
+          <div class="kpi"><small>{{ mixByLabel }}s sold</small><b>{{ mk2.rows | number }}</b>
+            <span class="sub">{{ mixCat || 'all categories' }} · {{ mixBrand || 'all brands' }}</span></div>
+          <div class="kpi" *ngFor="let g of mixTop; let i = index"><small>#{{ i + 1 }} {{ mixByLabel | lowercase }}</small>
+            <b style="font-size:18px">{{ cut(g.name, 22) }}</b>
+            <span class="sub">{{ money(g.sales) }} · GP {{ g.gp == null ? '–' : (g.gp | number:'1.1-1') + '%' }}</span></div>
+        </div>
+      </div>
+      <div class="row" *ngIf="view === 'graph'">
+        <div [class.col-lg-7]="mixPeriods.length" [class.col-lg-12]="!mixPeriods.length">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Top {{ mixByLabel | lowercase }}s <small>sales and GP %</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('mixbar', 'qbizo-sales-by-' + mixBy)" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-mixbar"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-5" *ngIf="mixPeriods.length">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>GP % by period <small>top 6</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('mixtrend', 'qbizo-gp-by-period')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-mixtrend"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Sales by {{ mixByLabel | lowercase }} <small>{{ mk2.rows | number }} rows{{ mixCat ? ' · ' + mixCat : '' }}{{ mixBrand ? ' · ' + mixBrand : '' }} · GP {{ mk2.gp == null ? '–' : (mk2.gp | number:'1.1-1') + '%' }}</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(mixGrid, 'qbizo-sales-by-' + mixBy)"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #mixGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
+          [rowData]="mixView" [columnDefs]="mixCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="mixTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300"></ag-grid-angular>
+      </div>
+    </ng-container>
+
     <!-- ═════════════ PURCHASE FORECAST ═════════════ -->
     <ng-container *ngIf="tab === 'forecast'">
 
@@ -672,6 +753,17 @@
             <li><b>From / To</b> pick the stock by the day it came in (purchase or return date; opening stock = item created). <b>All stock</b> = every piece in hand. Ages are counted up to <b>today</b>.</li>
             <li><b>Ageing days</b> keeps only pieces that old, e.g. "Over 90 days" = pieces in the shop for more than 90 days. <b>Stock</b>, value and bands count only those pieces; <b>All stock</b> is the item's whole stock.</li>
             <li><b>Ageing days</b> column = age of the oldest piece still in hand.</li>
+          </ul>
+        </ng-container>
+
+        <ng-container *ngIf="tab === 'mix'">
+          <h6>Sales by category, group and brand</h6>
+          <ul>
+            <li><b>Sales</b> = bill line totals after discounts in the chosen dates; <b>Profit</b> = Qbizo's profit on those lines. Returns are not taken off.</li>
+            <li><b>GP %</b> = profit ÷ sales × 100. <span class="g-red">Red</span> = under 10%, <span class="g-amber">amber</span> = under 25%.</li>
+            <li><b>Brand</b> is the brand on the item's batch in Qbizo; <b>GENERAL</b> = no brand set.</li>
+            <li><b>Periods</b> adds sales and GP % for each month, week (starting Monday) or day of the chosen dates (by day: up to about 4 months).</li>
+            <li><b>Previous period</b> = the same length of time just before the chosen dates (the month before for This month / Last month). <b>GP change</b> is in percentage points.</li>
           </ul>
         </ng-container>
 
