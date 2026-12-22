@@ -24,7 +24,7 @@ Mizara-ERP/
 | API (prod) | Ubuntu VPS: Nginx + Let's Encrypt → Kestrel `127.0.0.1:5000` (systemd `mizara-erp`) + local SQL Server 2022. Kit and steps are in `deploy/` (`README.md`, `setup-vps.sh`, `restore-db.sh`, `publish.ps1`). Prod settings are env vars in `/etc/mizara/mizara.env` (`Jwt__Key`, `ConnectionStrings__ConnectionStr`, ...). Set `environment.prod.ts` `serverHostAddress` and mobile `ApiConstants.defaultProductionUrl` to the domain. Note: `dotnet publish` alone does not include the SPA, so always use `publish.ps1` |
 | DB (dev) | `Server=localhost;Database=Mizara-ERP` (Windows auth) — `ConnectionStrings:DevelopmentConnectionStr` |
 | Swagger | `/swagger` |
-| Currency / VAT / TZ | AED · `environment.vatRate = 5` · Gulf (UTC+4), SQL `dbo.GetGulfTime()` |
+| Currency / VAT / TZ | AED · `environment.vatRate = 5` · India time (IST, UTC+5:30): SQL `dbo.GetGulfTime()` (legacy name) = `dbo.GetIndiaTime()` (`db/set_india_time.sql`); C# `Services/IndiaTime.cs` (`IndiaTime.Now`, model `*_cre_date` defaults); Angular / Flutter use the device clock |
 
 ## Configuration (`appsettings.json`)
 | Key | Purpose |

@@ -35,7 +35,7 @@ namespace Mizara_Erp.Server.Models
 
         [Display(Name = "Created On")]
         [DataType(DataType.Date)]
-        public DateTime m_cre_date { get; set; } = DateTime.Now;
+        public DateTime m_cre_date { get; set; } = Mizara_Erp.Server.Services.IndiaTime.Now;
 
         public List<Menu> m_menu_items { get; set; } =new List<Menu>();
     }

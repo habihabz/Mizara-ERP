@@ -24,7 +24,7 @@ namespace Mizara_Erp.Server.Models
 
         [Display(Name = "Created On")]
         [DataType(DataType.Date)]
-        public DateTime  s_cre_date { get; set; } = DateTime.Now;
+        public DateTime  s_cre_date { get; set; } = Mizara_Erp.Server.Services.IndiaTime.Now;
 
         [Display(Name = "Tax Type")]
         public string? s_tax_type { get; set; } = string.Empty;

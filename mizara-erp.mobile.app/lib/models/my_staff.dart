@@ -9,7 +9,7 @@ class MyStaffHome {
   final String shop;
   final String payType;
   final double rate;
-  final String today; // yyyy-MM-dd (Gulf)
+  final String today; // yyyy-MM-dd (India time, server clock)
   final bool supervisor;
   final bool shopLocationSet;
   final int? todayId;

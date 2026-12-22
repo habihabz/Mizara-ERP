@@ -94,7 +94,7 @@ SPs: `getWhatsAppInvites`; `createOrUpdateWhatsAppInvite(@wi_phone, @wi_name, @w
 ## Functions
 | Name | Kind | Purpose |
 | :--- | :--- | :--- |
-| `GetGulfTime()` | scalar | The only "now" (UTC+4) |
+| `GetGulfTime()` / `GetIndiaTime()` | scalar | The only "now": India time, UTC+5:30 (legacy name; `set_india_time.sql`) |
 | `fn_hasOption(@user, @key)` | scalar | `'Y'/'N'` — role has Option permission |
 | `fn_checkOptionAllocatedByValue` | inline TVF | Row-set version of the above |
 | `fn_bankMovements(@account)` | inline TVF | Single source of bank-account movements (ledger) |

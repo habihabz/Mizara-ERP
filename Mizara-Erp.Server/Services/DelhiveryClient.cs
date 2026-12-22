@@ -12,7 +12,7 @@ namespace Mizara_Erp.Server.Services
     ///   Delhivery__Token   API token from Delhivery One > Settings > API setup
     ///   Delhivery__BaseUrl https://track.delhivery.com (live, default) or https://staging-express.dlv.delhivery.com (test)
     /// The pickup location name, shipping mode and seller name are ERP Constants (DELHIVERY_*, SHOP_SELLER_NAME).
-    /// Times from Delhivery are India time; they are converted to the ERP clock (dbo.GetGulfTime, UTC+4).
+    /// Times from Delhivery are India time, the same as the ERP clock (dbo.GetIndiaTime / dbo.GetGulfTime, UTC+5:30).
     /// </summary>
     public class DelhiveryClient
     {
@@ -23,7 +23,7 @@ namespace Mizara_Erp.Server.Services
         public bool IsConfigured => token.Length > 0;
         public bool IsStaging => BaseUrl.Contains("staging", StringComparison.OrdinalIgnoreCase);
 
-        private static readonly TimeSpan IstToErp = TimeSpan.FromMinutes(-90);
+        private static readonly TimeSpan IstToErp = TimeSpan.Zero;   // ERP clock is India time too
         private readonly ConcurrentDictionary<string, (DateTime at, PinInfo info)> pinCache = new();
 
         public record PinInfo(bool Serviceable, bool Cod, bool Prepaid);

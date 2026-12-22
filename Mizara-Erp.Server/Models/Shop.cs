@@ -43,7 +43,7 @@ namespace Mizara_Erp.Server.Models
 
         public int? s_cre_by { get; set; }
         public string? s_cre_by_name { get; set; } = string.Empty;
-        public DateTime s_cre_date { get; set; } = DateTime.Now;
+        public DateTime s_cre_date { get; set; } = Mizara_Erp.Server.Services.IndiaTime.Now;
     }
 
     /// <summary>A legal document attached to a shop (ShopDocuments). sd_status: Expired / Expiring / Valid / No expiry.</summary>

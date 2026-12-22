@@ -27,7 +27,7 @@ Pick a **unique prefix** for new tables (`s_` is already shared by Shops and Sup
 ## Mandatory rules
 | Rule | Detail |
 | :--- | :--- |
-| Current time | `dbo.GetGulfTime()` only — never `GETDATE()` (also in defaults). |
+| Current time | `dbo.GetGulfTime()` only — never `GETDATE()` (also in defaults). Despite the name it returns **India time** (UTC+5:30, from `GETUTCDATE()`); `dbo.GetIndiaTime()` is the same. Defaults block `ALTER FUNCTION`: `db/set_india_time.sql` drops and restores them. |
 | Optional joins | `LEFT JOIN` / `OUTER APPLY` for lookups and optional stock rows. |
 | String splitting | `dbo.SplitString(REPLACE(REPLACE(REPLACE(@str, CHAR(13), ','), CHAR(10), ','), CHAR(9), ','))`, then `LTRIM(RTRIM(Item))`. `STRING_SPLIT` is also fine. |
 | Write result | One row `SELECT <id> AS id, '<message>' AS message` (`id > 0` ok, `0` fail) → `DbResult`. Validation: `SELECT 0 AS id, 'reason' AS message; RETURN;` |

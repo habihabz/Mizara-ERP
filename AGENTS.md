@@ -40,7 +40,7 @@ When working on any requirement, bug fix, or feature addition in this repository
 - **Error Handling**: Use `try/catch` blocks returning consistent JSON responses or `ActionResult` (`Ok()`, `BadRequest()`).
 
 ### Database (SQL Server — `db/`)
-- **Current Time**: Always use `dbo.GetGulfTime()`, NEVER `GETDATE()`.
+- **Current Time**: Always use `dbo.GetGulfTime()` (legacy name: it returns **India time**, IST UTC+5:30, same as `dbo.GetIndiaTime()`), NEVER `GETDATE()`. In C# use `IndiaTime.Now` / `IndiaTime.Today`, never `DateTime.Now`.
 - **Optional Joins**: Use `LEFT JOIN` / `OUTER APPLY` for lookups and optional stock rows so records are never dropped.
 - **Naming**: Tables PascalCase plural, columns `<prefix>_<snake_case>`, PK `<prefix>_id IDENTITY`, flags `*_yn` `'Y'/'N'`, SPs camelCase verb-first (`getX`, `createOrUpdateX`, `deleteX`), functions `fn_x`. Keep legacy names (`m_parrent`).
 - **Write SP Result**: Return one row `SELECT <id> AS id, '<message>' AS message` (`id > 0` success, `0` failure) — maps to `DbResult`. Deletes of sales/returns go through JSON-snapshot history tables so they can be recovered.

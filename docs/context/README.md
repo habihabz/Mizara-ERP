@@ -1,6 +1,6 @@
 # Mizara ERP — Context Index (read this first, then ONLY the file you need)
 
-Mizara ERP = .NET 10 API + Angular 18 SPA + Flutter app + SQL Server, for a jewellery / cosmetics / perfume store (AED, VAT 5 %, Gulf time). Built: users/menus, master data, partners, HR, accounts (cash, bank, expenses, purchase money), AI assistant. Catalog (products, variants, stock ledger) built; not built yet: online shop orders, purchasing, POS.
+Mizara ERP = .NET 10 API + Angular 18 SPA + Flutter app + SQL Server, for a jewellery / cosmetics / perfume store (AED, VAT 5 %, India time — shops are in India). Built: users/menus, master data, partners, HR, accounts (cash, bank, expenses, purchase money), AI assistant. Catalog (products, variants, stock ledger) built; not built yet: online shop orders, purchasing, POS.
 
 | If the task is about… | Read |
 | :--- | :--- |

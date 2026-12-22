@@ -13,7 +13,7 @@ namespace Mizara_Erp.Server.Models
 
     public class AttendanceBoardFilter
     {
-        /// <summary>Day to show; null = today (Gulf).</summary>
+        /// <summary>Day to show; null = today (India time).</summary>
         public DateTime? date { get; set; }
         public int shop { get; set; }
     }

@@ -11,7 +11,7 @@
 - **Shell**: `LayoutComponent` puts the sidebar state class on the real `<body>` (`nav-md` = wide, `nav-sm` = 70px icons; the top-bar ☰ swaps them). Never add `<html>`/`<body>` tags inside a component template. The home page (`dashboard`) is blank. The AI Assistant is a chat-bot popup in the layout (`<app-chat [compact]="true">`), opened by the top-bar **Ask AI** button through `ChatPanelService`. It stays alive once opened, so the conversation survives page changes, and Esc closes it.
 - **Interceptors**: `services/auth.interceptor.ts` (adds Bearer from `localStorage.token`; 401 → `/login`; server errors → `/server-error`) and `LoadingInterceptor` (global spinner). Never bypass with `fetch`/XHR.
 - **Session**: JWT in `localStorage.token`; user in `sessionStorage.user` via `IuserService.getCurrentUser()`.
-- **Shared services**: `IReportService`, `IExcelService` (formatted xlsx), `GridService` (column sizing), `ICommonService` (Gulf time), `SnackBarService`, `ErrorLogService`.
+- **Shared services**: `IReportService`, `IExcelService` (formatted xlsx), `GridService` (column sizing), `ICommonService` (`convertToGulfTime` formats in India time), `SnackBarService`, `ErrorLogService`.
 - Branding (`public/images/`, made from the brand logo; green `#07533D`, gold `#CFA86E`): `mizara-logo.png` full colour for light backgrounds (login, forgot pages), `mizara-logo-light.png` white + gold for dark backgrounds (sidebar), `mizara-icon.png` square 512 px, `favicon.ico`. Title "Mizara ERP".
 
 ## Service template

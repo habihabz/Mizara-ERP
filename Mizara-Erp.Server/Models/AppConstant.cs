@@ -30,7 +30,7 @@ namespace Mizara_Erp.Server.Models
         public string? cn_cre_by_name { get; set; } = string.Empty;
 
         [Display(Name = "Created On")]
-        public DateTime cn_cre_date { get; set; } = DateTime.Now;
+        public DateTime cn_cre_date { get; set; } = Mizara_Erp.Server.Services.IndiaTime.Now;
 
         [Display(Name = "Updated By")]
         public int? cn_upd_by { get; set; }

@@ -24,7 +24,7 @@ namespace Mizara_Erp.Server.Models
         [Display(Name = "Created On")]
         [DataType(DataType.DateTime)]
         [DisplayFormat(DataFormatString = "{0:yyyy-MM-dd HH:mm:ss}", ApplyFormatInEditMode = true)]
-        public DateTime cc_cre_date { get; set; } = DateTime.Now;
+        public DateTime cc_cre_date { get; set; } = Mizara_Erp.Server.Services.IndiaTime.Now;
     }
 
 }

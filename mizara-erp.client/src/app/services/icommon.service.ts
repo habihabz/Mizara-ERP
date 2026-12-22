@@ -9,6 +9,7 @@ import { environment } from '../../environments/environment';
 export class ICommonService {
 
 
+  /** Formats a date in India time (the ERP clock, IST). Name kept from the template. */
   convertToGulfTime(date: Date | string | number): string {
     let dateObj: Date;
 
@@ -21,13 +22,9 @@ export class ICommonService {
       throw new Error('Invalid date format');
     }
 
-    // Add 4 hours to convert to Gulf Standard Time (UTC+4)
-    const gulfTime = new Date(dateObj);
-    gulfTime.setHours(gulfTime.getHours() + 4);
-
-    // Return the date as a string in Gulf Standard Time format
-    return gulfTime.toLocaleString('en-US', {
-      timeZone: 'Asia/Dubai',  // Use Dubai's time zone for GST
+    // Shown in India time (IST, UTC+5:30)
+    return dateObj.toLocaleString('en-US', {
+      timeZone: 'Asia/Kolkata',
       hour12: false,           // 24-hour format
       year: 'numeric',
       month: '2-digit',

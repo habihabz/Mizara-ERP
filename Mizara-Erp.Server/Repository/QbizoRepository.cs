@@ -108,7 +108,7 @@ namespace Mizara_Erp.Server.Repository
                 a.limit = limit;
                 return a;
             }
-            return new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = limit, from = DateTime.Today, to = DateTime.Today };
+            return new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = limit, from = IndiaTime.Today, to = IndiaTime.Today };
         }
 
         /// <summary>Stock ageing: optional "from" / "to" (the day the stock came in; no 2-year limit, missing = all stock)
