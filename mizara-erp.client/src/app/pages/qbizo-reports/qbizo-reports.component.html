@@ -580,6 +580,13 @@
             </div>
           </div>
           <div class="form-group col-lg-2 col-md-3 col-sm-6">
+            <label>Pick from each</label>
+            <div class="qb-seg">
+              <button type="button" [class.on]="offBy === 'category'" (click)="setOffBy('category')">Category</button>
+              <button type="button" [class.on]="offBy === 'item_group'" (click)="setOffBy('item_group')">Group</button>
+            </div>
+          </div>
+          <div class="form-group col-lg-2 col-md-3 col-sm-6">
             <label title="Items whose margin allows this bigger offer are left out this week and kept for that offer">Leave for a bigger offer</label>
             <select class="form-control form-control-sm" [(ngModel)]="offUpTo" (ngModelChange)="applyOffers()">
               <option [ngValue]="0">No – show them too</option>
@@ -587,8 +594,8 @@
             </select>
           </div>
           <div class="form-group col-lg-1 col-md-2 col-sm-4">
-            <label>Per group</label>
-            <input type="number" min="1" max="20" class="form-control form-control-sm" [(ngModel)]="offPerGroup" (change)="applyOffers()">
+            <label>Per {{ offByLabel }}</label>
+            <input type="number" min="1" max="50" class="form-control form-control-sm" [(ngModel)]="offPerGroup" (change)="applyOffers()">
           </div>
           <div class="form-group col-lg-2 col-md-4 col-sm-8">
             <label title="Average age of the stock in hand">Stock older than</label>
@@ -624,7 +631,7 @@
       <div *ngIf="view === 'summary'">
         <div class="qb-kpis">
           <div class="kpi main"><small>Picked for {{ offPct }}% off</small><b>{{ ok2.picks | number }} items</b>
-            <span class="chg">from {{ ok2.groups | number }} groups · {{ ok2.eligible | number }} items can take it</span></div>
+            <span class="chg">from {{ ok2.groups | number }} {{ offByLabel === 'category' ? 'categories' : 'groups' }} · {{ ok2.eligible | number }} items can take it</span></div>
           <div class="kpi"><small>Picked stock at cost</small><b>{{ money(ok2.cost) }}</b><span class="sub">money tied up in these items</span></div>
           <div class="kpi"><small>At offer price</small><b>{{ money(ok2.offerValue) }}</b><span class="sub">if all of it sells</span></div>
           <div class="kpi gold"><small>Profit at offer price</small><b>{{ money(ok2.profit) }}</b>
@@ -636,7 +643,7 @@
       <div class="row" *ngIf="view === 'graph'">
         <div class="col-lg-12">
           <div class="x_panel">
-            <div class="qb-ph"><h2>Picked stock by group <small>at cost</small></h2>
+            <div class="qb-ph"><h2>Picked stock by {{ offByLabel }} <small>at cost</small></h2>
               <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('offgroups', 'qbizo-offer-groups')" title="Download PNG"><i class="fa fa-download"></i></button></div>
             <div class="qb-chart xtall"><canvas id="qb-offgroups"></canvas></div>
           </div>
@@ -855,9 +862,9 @@
             <li><b>Offer price</b> = selling price × (1 − offer %). An item <b>can take the offer</b> when the offer price is still above the purchase price by at least the <b>Keep at least</b> % (of the offer price). 0% = may go down to the purchase price, never below.</li>
             <li><b>Max off</b> = the biggest offer, in 5% steps, that keeps that profit.</li>
             <li>Only items in stock, with a purchase and selling price, and whose stock is on average older than the age you pick (FIFO, as on today).</li>
-            <li><b>Score</b> (0–100) = age of the stock 35 (180+ days = full) + slow selling 25 (no sale in 30 days, or stock lasting 180+ days = full) + stock value compared with the biggest in its group 20 + margin close to the offer 20 (uses the margin best without going below cost).</li>
+            <li><b>Score</b> (0–100) = age of the stock 35 (180+ days = full) + slow selling 25 (no sale in 30 days, or stock lasting 180+ days = full) + stock value compared with the biggest in its category (or group) 20 + margin close to the offer 20 (uses the margin best without going below cost).</li>
             <li><b>Leave for a bigger offer</b> (default: offer + 20): when you run 30% this week and 50% another week, items whose margin allows 50% are not offered at 30% — they are kept for the 50% week (list "Kept for 50%+"). So 30% shows the items that can take 30% but not 50%; choose 50% to see those. "No" shows every item that can take the offer.</li>
-            <li><b>Picks</b> = the best-scored items in each group, up to <b>Per group</b>. <b>Only a smaller offer</b> = old stock whose margin is too small for this week's % but can take 5% or more.</li>
+            <li><b>Picks</b> = the best-scored items in each category (or each group, if you choose <b>Pick from each: Group</b>), up to the number you set.</li><li> <b>Only a smaller offer</b> = old stock whose margin is too small for this week's % but can take 5% or more.</li>
           </ul>
         </ng-container>
 

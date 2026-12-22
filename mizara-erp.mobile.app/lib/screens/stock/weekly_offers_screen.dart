@@ -20,7 +20,8 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
   double _pct = 30;
   double _keep = 5;
   double _upTo = 50; // leave items that can take this bigger offer for that week (0 = no)
-  int _perGroup = 3;
+  int _perGroup = 10;
+  bool _byCategory = true; // pick the best of each category (else of each item group)
   int _minAge = 30;
   String _category = '';
   String _show = 'picks'; // picks | eligible | lower
@@ -65,6 +66,7 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
     keepPct: _keep,
     upTo: _upTo,
     perGroup: _perGroup,
+    byCategory: _byCategory,
     minAge: _minAge,
     category: _category,
   );
@@ -223,6 +225,24 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _chipRow('Pick from each', [
+          ChoiceChip(
+            label: const Text('Category'),
+            selected: _byCategory,
+            onSelected: (_) => _set(() {
+              _byCategory = true;
+              _perGroup = 10;
+            }),
+          ),
+          ChoiceChip(
+            label: const Text('Group'),
+            selected: !_byCategory,
+            onSelected: (_) => _set(() {
+              _byCategory = false;
+              _perGroup = 3;
+            }),
+          ),
+        ]),
         _chipRow('This week\'s offer', [
           for (final p in pcts)
             ChoiceChip(
@@ -290,7 +310,10 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            const Text('Per group', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            Text(
+              _byCategory ? 'Per category' : 'Per group',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+            ),
             IconButton(
               visualDensity: VisualDensity.compact,
               onPressed: _perGroup > 1 ? () => _set(() => _perGroup--) : null,
@@ -299,7 +322,7 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
             Text('$_perGroup', style: const TextStyle(fontWeight: FontWeight.w800)),
             IconButton(
               visualDensity: VisualDensity.compact,
-              onPressed: _perGroup < 20 ? () => _set(() => _perGroup++) : null,
+              onPressed: _perGroup < 50 ? () => _set(() => _perGroup++) : null,
               icon: const Icon(Icons.add_circle_outline_rounded),
             ),
           ],
@@ -389,7 +412,7 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
                   style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  'from $groups groups · stock at cost ${Fmt.money(cost, compact: true)}',
+                  'from $groups ${_byCategory ? 'categories' : 'groups'} · stock at cost ${Fmt.money(cost, compact: true)}',
                   style: const TextStyle(color: Colors.white70, fontSize: 11),
                 ),
               ],
@@ -461,7 +484,7 @@ class _WeeklyOffersScreenState extends State<WeeklyOffersScreen> {
                           ),
                         ),
                         Text(
-                          '${i.code} · score ${i.score} · max ${i.maxOff}% off',
+                          '${i.code}${_byCategory ? ' · ${OfferPicker.groupOf(i.row)}' : ''} · score ${i.score} · max ${i.maxOff}% off',
                           style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
                         ),
                       ],

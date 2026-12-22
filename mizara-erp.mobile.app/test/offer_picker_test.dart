@@ -44,6 +44,22 @@ void main() {
     expect(OfferPicker.score([row('B', 'RING', 68, 100)], offerPct: 30, keepPct: 0).single.eligible, isTrue);
   });
 
+  test('picks per category by default', () {
+    final items = OfferPicker.score(
+      [
+        row('Ring old', 'RING', 50, 100, age: 200),
+        row('Necklace', 'NECKLACE', 50, 100, age: 120),
+        row('Lipstick', 'LIPSTICK', 50, 100, age: 90, cat: 'COSMETICS'),
+      ],
+      offerPct: 30,
+      perGroup: 1,
+    );
+    expect(items.where((i) => i.pick > 0).map((i) => '${i.group}:${i.name}').toList()..sort(), [
+      'COSMETICS:Lipstick',
+      'JEWELLERY:Ring old',
+    ]);
+  });
+
   test('30% leaves the items that can take 50% for the 50% week', () {
     final rows = [row('Fits 30', 'RING', 60, 100), row('Fits 50', 'RING', 40, 100)];
     final w30 = OfferPicker.score(rows, offerPct: 30, upTo: 50);
@@ -65,6 +81,7 @@ void main() {
       ],
       offerPct: 30,
       perGroup: 2,
+      byCategory: false,
     );
     String pickOf(String n) => '${items.firstWhere((i) => i.name == n).pick}';
     expect(items.any((i) => i.name == 'Too new'), isFalse);

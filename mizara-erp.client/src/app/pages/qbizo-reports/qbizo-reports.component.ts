@@ -497,7 +497,11 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   offUpTo = 50;
   readonly offUpToOptions = [20, 25, 30, 40, 50, 60, 70, 80];
   offKeep = 5;                  // profit to keep after the offer, % of the offer price
-  offPerGroup = 3;              // picks per group
+  offPerGroup = 10;             // picks per category (or group)
+  /** Pick the best items of each category (default) or of each item group. */
+  offBy: 'category' | 'item_group' = 'category';
+  get offByLabel(): string { return this.offBy === 'category' ? 'category' : 'group'; }
+  setOffBy(b: 'category' | 'item_group') { this.offBy = b; this.offPerGroup = b === 'category' ? 10 : 3; this.applyOffers(); }
   offMinAge = 30;               // only stock at least this old (avg age, days)
   offCat = '';
   offShow: 'picks' | 'eligible' | 'lower' | 'bigger' = 'picks';
@@ -541,9 +545,10 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     });
     // biggest stock value per group, to compare items of the same group
     const maxCost = new Map<string, number>();
-    for (const r of items) { const g = r.item_group || 'Other'; maxCost.set(g, Math.max(maxCost.get(g) || 0, Number(r.stock_cost) || 0)); }
+    const keyOf = (r: any) => (this.offBy === 'category' ? r.category : r.item_group) || 'Other';
+    for (const r of items) { const g = keyOf(r); maxCost.set(g, Math.max(maxCost.get(g) || 0, Number(r.stock_cost) || 0)); }
     const scored = items.map(r => {
-      const cost = Number(r.purchase_price), sell = Number(r.sell_price), g = r.item_group || 'Other';
+      const cost = Number(r.purchase_price), sell = Number(r.sell_price), g = keyOf(r);
       const offer = Math.round(sell * (1 - d) * 100) / 100;
       const after = offer - cost;
       const maxOff = Math.max(0, 1 - cost / (sell * (1 - k)));          // the most this item can take keeping k
@@ -552,14 +557,14 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       const value = (maxCost.get(g) || 0) > 0 ? (Number(r.stock_cost) || 0) / maxCost.get(g)! : 0;
       const fit = maxOff >= d ? 1 - Math.min((maxOff - d) / 0.3, 1) : 0;   // margin just above the offer = best use of it
       return {
-        ...r, item_group: g, offer_price: offer, profit_after: after, margin_after: offer ? after * 100 / offer : null,
+        ...r, item_group: r.item_group || 'Other', category: r.category || 'Other', pick_key: g, offer_price: offer, profit_after: after, margin_after: offer ? after * 100 / offer : null,
         gp: sell ? (sell - cost) * 100 / sell : null, max_off: Math.floor(maxOff * 20) * 5,
         max_off_exact: maxOff, eligible: maxOff >= d && (!up || maxOff < up), bigger: !!up && maxOff >= up, score: Math.round(age * 35 + slow * 25 + value * 20 + fit * 20),
         offer_stock: offer * (Number(r.stock) || 0), profit_stock: after * (Number(r.stock) || 0), pick: 0,
       };
     });
     const byGroup = new Map<string, any[]>();
-    for (const r of scored) if (r.eligible) (byGroup.get(r.item_group) || byGroup.set(r.item_group, []).get(r.item_group)!).push(r);
+    for (const r of scored) if (r.eligible) (byGroup.get(r.pick_key) || byGroup.set(r.pick_key, []).get(r.pick_key)!).push(r);
     const per = Math.max(1, Number(this.offPerGroup) || 3);
     for (const list of byGroup.values()) list.sort((a, b) => b.score - a.score).forEach((r, i) => r.pick = i < per ? i + 1 : 0);
     this.offAll = scored;
@@ -567,18 +572,18 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     const lower = scored.filter(r => r.max_off_exact < d && r.max_off >= 5);
     const bigger = scored.filter(r => r.bigger);
     const view = this.offShow === 'picks' ? picks : this.offShow === 'eligible' ? eligible : this.offShow === 'bigger' ? bigger : lower;
-    view.sort((a, b) => a.item_group.localeCompare(b.item_group) || (a.pick || 99) - (b.pick || 99) || b.score - a.score);
+    view.sort((a, b) => a.pick_key.localeCompare(b.pick_key) || (a.pick || 99) - (b.pick || 99) || b.score - a.score);
     this.offView = view;
     const s = (f: string) => this.sum(view, f);
     this.offTotal = [{ item: '', stock: s('stock'), stock_cost: s('stock_cost'), offer_stock: s('offer_stock'), profit_stock: s('profit_stock') }];
-    this.ok2 = { picks: picks.length, groups: new Set(picks.map(r => r.item_group)).size, eligible: eligible.length, lower: lower.length, bigger: bigger.length,
+    this.ok2 = { picks: picks.length, groups: new Set(picks.map(r => r.pick_key)).size, eligible: eligible.length, lower: lower.length, bigger: bigger.length,
       cost: this.sum(picks, 'stock_cost'), offerValue: this.sum(picks, 'offer_stock'), profit: this.sum(picks, 'profit_stock') };
     setTimeout(() => this.drawCharts(), 50);
   }
 
   offCols: ColDef[] = [
     { headerName: '#', field: 'pick', width: 60, pinned: 'left', valueFormatter: (p: any) => p.node?.rowPinned ? '' : p.value ? '★ ' + p.value : '',
-      cellStyle: (p: any) => p.value ? { color: GOLD_DARK, fontWeight: 'bold' } : null as any, headerTooltip: 'Pick number within its group' },
+      cellStyle: (p: any) => p.value ? { color: GOLD_DARK, fontWeight: 'bold' } : null as any, headerTooltip: 'Pick number within its category (or group)' },
     { headerName: 'Item', field: 'item', pinned: 'left', minWidth: 210, flex: 1, cellStyle: { fontWeight: 'bold' }, valueFormatter: (p: any) => p.node?.rowPinned ? 'Total' : p.value },
     { headerName: 'Code', field: 'code', width: 90 },
     { headerName: 'Group', field: 'item_group', width: 130 },
@@ -602,15 +607,15 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     { headerName: 'Stock at offer', field: 'offer_stock', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value),
       headerTooltip: 'Takings if the whole stock sells at the offer price' },
     { headerName: 'Profit on stock', field: 'profit_stock', width: 115, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
-    { headerName: 'Score', field: 'score', width: 75, type: 'rightAligned', headerTooltip: 'Age 35 + slow selling 25 + stock value in the group 20 + margin close to the offer 20' },
+    { headerName: 'Score', field: 'score', width: 75, type: 'rightAligned', headerTooltip: 'Age 35 + slow selling 25 + stock value in the category / group 20 + margin close to the offer 20' },
   ];
 
   /** Plain-text offer list (picks), for WhatsApp or the shop team. */
   async copyOffers() {
-    const picks = this.offAll.filter(r => r.pick > 0).sort((a, b) => a.item_group.localeCompare(b.item_group) || a.pick - b.pick);
+    const picks = this.offAll.filter(r => r.pick > 0).sort((a, b) => a.pick_key.localeCompare(b.pick_key) || a.pick - b.pick);
     let text = `Offer ${this.offPct}% off — ${picks.length} items\n`, g = '';
     for (const r of picks) {
-      if (r.item_group !== g) { g = r.item_group; text += `\n${g}\n`; }
+      if (r.pick_key !== g) { g = r.pick_key; text += `\n${g}\n`; }
       text += `• ${String(r.item).trim()} (${r.code}) ${this.money2(r.sell_price)} → ${this.money2(r.offer_price)} · stock ${this.num(r.stock)}\n`;
     }
     try { await navigator.clipboard.writeText(text.trim()); this.snack.showSuccess('Offer list copied'); }
@@ -619,7 +624,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
 
   private drawOfferCharts() {
     const groups = new Map<string, number>();
-    for (const r of this.offAll) if (r.pick > 0) groups.set(r.item_group, (groups.get(r.item_group) || 0) + (Number(r.stock_cost) || 0));
+    for (const r of this.offAll) if (r.pick > 0) groups.set(r.pick_key, (groups.get(r.pick_key) || 0) + (Number(r.stock_cost) || 0));
     const top = [...groups.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
     this.draw('offgroups', {
       type: 'bar',
