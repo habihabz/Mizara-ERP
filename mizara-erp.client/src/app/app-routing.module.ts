@@ -106,6 +106,7 @@ const routes: Routes = [
       { path: 'qbizo-reports', component: QbizoReportsComponent },
       { path: 'qbizo-margins', component: QbizoReportsComponent, data: { tab: 'margins', title: 'Item Margins & Stock' } },
       { path: 'qbizo-forecast', component: QbizoReportsComponent, data: { tab: 'forecast', title: 'Purchase Forecast' } },
+      { path: 'qbizo-ageing', component: QbizoReportsComponent, data: { tab: 'ageing', title: 'Stock Ageing' } },
       { path: 'qbizo-customers', component: QbizoCustomersComponent },
       { path: 'qbizo-items', component: QbizoItemsComponent },
       { path: 'qbizo-reorder', component: QbizoReorderComponent },

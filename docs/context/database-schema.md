@@ -12,7 +12,7 @@ Types: `nvarchar(n)`/`varchar(n)`, money `decimal(14,2)` (newer tables) or `deci
 | `roles` (r_) | r_id PK, r_name varchar(35), r_active_yn, [audit] |
 | `Menus` (m_) | m_id PK, m_name, m_link (Angular route or option key), m_fa_icon, m_parrent → Menus (0 = top), m_type `Menu`/`MenuItem`/`Option`, [audit] |
 | `RoleMenu` (rm_) | rm_id PK, rm_role → roles, rm_menu → Menus, [audit] |
-| `MobileMenus` (mm_) | mm_id PK, mm_key varchar(50) unique (staff-app screen key: cash_bank, reorder, attendance, staff_salary, shop_sales, items, new_purchase, purchases, add_expense, expenses, online_orders, qbizo_customers, ai_assistant, all_menus), mm_name, mm_description, mm_icon (FA4), mm_sort, mm_active_yn, [audit] |
+| `MobileMenus` (mm_) | mm_id PK, mm_key varchar(50) unique (staff-app screen key: cash_bank, reorder, attendance, staff_salary, shop_sales, items, new_purchase, purchases, add_expense, expenses, online_orders, qbizo_customers, stock_ageing, ai_assistant, all_menus), mm_name, mm_description, mm_icon (FA4), mm_sort, mm_active_yn, [audit] |
 | `MobileRoleMenu` (mrm_) | mrm_id PK, mrm_role → Roles, mrm_menu → MobileMenus, mrm_sort, mrm_home_yn (tile on the app home page; N = drawer only), [audit]; unique (role, menu) |
 | `PasswordResetCodes` (prc_) | prc_id PK, prc_user_id → Users, prc_code varbinary (hash), prc_expiry, prc_attempts, prc_used_yn, prc_cre_date |
 

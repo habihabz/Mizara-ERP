@@ -203,6 +203,16 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   ageCat = '';
   ageFilter = 'all';   // all | nosale15 | nosale30 | nosale60 | never | old60 | slow
   ageSearch = '';
+  /** Ageing days filter, sent to Qbizo: only pieces this many days old count (stock, value, bands). '' = any age. */
+  ageDays = '';
+  ageMin: number | null = null;
+  ageMax: number | null = null;
+  readonly ageDayOptions = [
+    { key: '', label: 'Any age' }, { key: '0-30', label: '0–30 days' }, { key: '31-60', label: '31–60 days' }, { key: '61-90', label: '61–90 days' },
+    { key: '91-180', label: '91–180 days' }, { key: '181-365', label: '181–365 days' }, { key: '31-', label: 'Over 30 days' },
+    { key: '61-', label: 'Over 60 days' }, { key: '91-', label: 'Over 90 days' }, { key: '181-', label: 'Over 180 days' },
+    { key: '366-', label: 'Over 1 year' }, { key: 'custom', label: 'Custom…' },
+  ];
   ak = { items: 0, stockCost: 0, v30: 0, v60: 0, v90: 0, v180: 0, v181: 0, avgAge: 0, deadCost: 0, deadItems: 0, neverCost: 0, neverItems: 0 };
   readonly ageBands = [
     { key: '30', label: '0–30 days', color: GREEN }, { key: '60', label: '31–60 days', color: TEAL },
@@ -216,8 +226,13 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     { headerName: 'Code', field: 'code', width: 95 },
     { headerName: 'Group', field: 'item_group', width: 140 },
     { headerName: 'Category', field: 'category', width: 120 },
-    { headerName: 'Stock', field: 'stock', width: 85, type: 'rightAligned', valueFormatter: p => this.num(p.value), cellStyle: { fontWeight: 'bold' } },
+    { headerName: 'Stock', field: 'stock', width: 85, type: 'rightAligned', valueFormatter: p => this.num(p.value), cellStyle: { fontWeight: 'bold' },
+      headerTooltip: 'Pieces in hand that match the dates and ageing days chosen' },
     { headerName: 'Stock at cost', field: 'stock_cost', width: 120, type: 'rightAligned', valueFormatter: p => this.money(p.value) },
+    { headerName: 'Ageing days', field: 'max_age', width: 110, type: 'rightAligned', valueFormatter: p => p.value == null ? '' : p.value + ' d', cellStyle: this.ageCell,
+      headerTooltip: 'Age of the oldest piece in hand (days since it came in)' },
+    { headerName: 'All stock', field: 'stock_all', width: 90, type: 'rightAligned', valueFormatter: p => this.num(p.value),
+      headerTooltip: 'Whole stock in hand of the item, whatever its age' },
     { headerName: 'Avg age', field: 'avg_age', width: 90, type: 'rightAligned', sort: 'desc', valueFormatter: p => p.value == null ? '' : p.value + ' d', cellStyle: this.ageCell,
       headerTooltip: 'Average days the stock in hand has been in the shop (FIFO)' },
     { headerName: '0–30 d', field: 'd30', width: 85, type: 'rightAligned', valueFormatter: p => p.value ? this.num(p.value) : '', headerTooltip: 'Pieces that came in within the last 30 days' },
@@ -260,11 +275,29 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       avgAge: stockCost ? v.reduce((t, r) => t + (Number(r.avg_age) || 0) * (Number(r.stock_cost) || 0), 0) / stockCost : 0,
       deadCost: this.sum(dead, 'stock_cost'), deadItems: dead.length, neverCost: this.sum(never, 'stock_cost'), neverItems: never.length,
     };
-    this.ageTotal = [{ item: '', stock: s('stock'), stock_cost: stockCost, d30: s('d30'), d60: s('d60'), d90: s('d90'), d180: s('d180'), d181: s('d181'),
+    this.ageTotal = [{ item: '', stock: s('stock'), stock_all: s('stock_all'), stock_cost: stockCost, d30: s('d30'), d60: s('d60'), d90: s('d90'), d180: s('d180'), d181: s('d181'),
       sold30: s('sold30'), old_cost: this.ak.v90 + this.ak.v180 + this.ak.v181, avg_age: Math.round(this.ak.avgAge) }];
     setTimeout(() => this.drawCharts(), 50);
   }
   ageValue(key: string): number { return (this.ak as any)['v' + key] || 0; }
+
+  /** Params for the ageing report: the page dates (the day the stock came in; "All stock" sends none) and the ageing days. */
+  private ageParams(): any {
+    const p: any = this.preset === 'all' ? {} : { from: this.from, to: this.to };
+    let min: number | null = null, max: number | null = null;
+    if (this.ageDays === 'custom') { min = this.ageMin; max = this.ageMax; }
+    else if (this.ageDays) { const [a, b] = this.ageDays.split('-'); min = +a; max = b ? +b : null; }
+    if (min != null && min > 0) p.minAge = Math.floor(min);
+    if (max != null && max >= 0) p.maxAge = Math.floor(max);
+    return p;
+  }
+  /** Short text of the ageing days chosen, for the headings. */
+  get ageDaysLabel(): string {
+    if (this.ageDays !== 'custom') return this.ageDays ? this.ageDayOptions.find(o => o.key === this.ageDays)?.label || '' : '';
+    const a = this.ageMin, b = this.ageMax;
+    return a != null && b != null ? `${a}–${b} days` : a != null ? `${a}+ days` : b != null ? `up to ${b} days` : '';
+  }
+  setAgeDays() { if (this.ageDays !== 'custom') this.loadTab(); }
 
   private drawAgeCharts() {
     this.draw('agebands', {
@@ -425,7 +458,12 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     const d = this.route.snapshot.data || {};
     if (d['tab']) { this.single = d['tab']; this.tab = d['tab']; this.pageTitle = d['title'] || this.pageTitle; }
-    this.applyPreset('today', false);   // open on today's sales; other ranges are one click away
+    if (this.single === 'ageing') {   // stock ageing: the dates pick the stock by the day it came in; opens on all stock
+      this.presets = [{ key: 'all', label: 'All stock' }, ...this.presets.filter(p => p.key !== 'today' && p.key !== 'yesterday')];
+      this.applyPreset('all', false);
+    } else {
+      this.applyPreset('today', false);
+    }   // open on today's sales; other ranges are one click away
     this.qbizo.onChange(() => this.init());
     await this.init();
   }
@@ -446,6 +484,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     let f = t, e = t;
     switch (key) {
       case 'today': break;
+      case 'all': f = d(2000, 0, 1); break;
       case 'yesterday': f = e = new Date(t.getTime() - 86400000); break;
       case 'week': { const wd = (t.getDay() + 6) % 7; f = new Date(t.getTime() - wd * 86400000); break; }
       case 'month': f = d(t.getFullYear(), t.getMonth(), 1); break;
@@ -528,7 +567,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.applyMarginFilter();
     }
     if (this.tab === 'ageing') {
-      const r = await this.qbizo.report('ageing', {});
+      const r = await this.qbizo.report('ageing', this.ageParams());
       if (!r.ok) { this.fail(r); return; }
       this.ageing = r.sets![0];
       this.ageCats = [...new Set(this.ageing.map(m => m.category || 'Other'))].sort();

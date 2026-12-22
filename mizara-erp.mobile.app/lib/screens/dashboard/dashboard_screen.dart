@@ -23,6 +23,7 @@ import '../money/money_book_screen.dart';
 import '../customers/qbizo_customers_screen.dart';
 import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
+import '../stock/stock_ageing_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
 import '../shops/shop_documents_screen.dart';
@@ -454,6 +455,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       AppTheme.warning,
       () => _push(const SupplierReorderScreen()),
       drawer: 'Reorder by Supplier',
+    ),
+    'stock_ageing': _AppScreen(
+      'Stock Ageing',
+      'Old stock, days',
+      Icons.hourglass_bottom_rounded,
+      const Color(0xFFB45309),
+      () => _push(const StockAgeingScreen()),
     ),
     'attendance': _AppScreen(
       'Attendance',

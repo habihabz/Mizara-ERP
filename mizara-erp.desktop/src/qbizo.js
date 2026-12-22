@@ -92,6 +92,17 @@ function range(p) {
 }
 const int = (v, min, max, def) => { const n = parseInt(v, 10); return isNaN(n) ? def : Math.min(max, Math.max(min, n)); };
 
+// Stock ageing: optional from / to (the day the stock came in; no 2-year limit, missing = all stock) and ageing days
+// minAge .. maxAge (0–36500); same as Ageing in QbizoRepository.cs.
+function ageingParams(p) {
+  const from = p.from != null ? dateParam(p.from, 'from date') : new Date('1900-01-01T00:00:00Z');
+  const to = p.to != null ? dateParam(p.to, 'to date') : new Date('9999-12-31T00:00:00Z');
+  if (to < from) throw new Error('"To" date is before "From" date');
+  const days = int(p.minAge, 0, 36500, 0), maxdays = int(p.maxAge, 0, 36500, 36500);
+  if (maxdays < days) throw new Error('Ageing days "to" is less than "from"');
+  return { from, to, days, maxdays };
+}
+
 // Item search text: up to 4 words, each as a LIKE pattern (ESCAPE backslash); same as ItemSearch in QbizoRepository.cs.
 const likeEscape = s => s.replace(/[\\%_[]/g, ch => "\\" + ch);
 function itemSearchParams(p) {
@@ -290,9 +301,10 @@ const REPORTS = {
       ORDER BY CASE WHEN b.last_visit IS NULL THEN 1 ELSE 0 END, b.last_visit DESC, p.CreatedDate DESC`,
   },
 
-  /** Stock ageing per item (FIFO on StockMovement stock-in rows; opening stock aged from item creation). Same as the server. */
+  /** Stock ageing per item (FIFO on StockMovement stock-in rows; opening stock aged from item creation). Same as the server.
+   *  Only pieces that came in between @from and @to and are @days .. @maxdays old; stock_all = the whole stock in hand. */
   ageing: {
-    params: () => ({}),
+    params: ageingParams,
     sql: `${RU}
       DECLARE @today DATE = CAST(GETDATE() AS DATE);
       ;WITH st AS (SELECT b.ItemID, SUM(ws.Stock) AS stock FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID
@@ -308,10 +320,11 @@ const REPORTS = {
       ag AS (SELECT ItemID, age, d, q FROM alloc WHERE q > 0
              UNION ALL
              SELECT r.ItemID, DATEDIFF(DAY, im.CreatedDate, @today), CAST(im.CreatedDate AS DATE), r.q FROM rest r JOIN dbo.ItemMaster im ON im.ItemID = r.ItemID WHERE r.q > 0.0001),
-      a AS (SELECT ItemID, SUM(CASE WHEN age <= 30 THEN q ELSE 0 END) AS d30, SUM(CASE WHEN age BETWEEN 31 AND 60 THEN q ELSE 0 END) AS d60,
+      agf AS (SELECT ItemID, age, d, q FROM ag WHERE d >= @from AND d <= @to AND age >= @days AND age <= @maxdays),
+      a AS (SELECT ItemID, SUM(q) AS qty, MAX(age) AS max_age, SUM(CASE WHEN age <= 30 THEN q ELSE 0 END) AS d30, SUM(CASE WHEN age BETWEEN 31 AND 60 THEN q ELSE 0 END) AS d60,
                    SUM(CASE WHEN age BETWEEN 61 AND 90 THEN q ELSE 0 END) AS d90, SUM(CASE WHEN age BETWEEN 91 AND 180 THEN q ELSE 0 END) AS d180,
                    SUM(CASE WHEN age > 180 THEN q ELSE 0 END) AS d181, SUM(q * age) / NULLIF(SUM(q), 0) AS avg_age, MIN(d) AS oldest
-            FROM ag GROUP BY ItemID),
+            FROM agf GROUP BY ItemID HAVING SUM(q) > 0.0001),
       mv AS (SELECT ItemID, MAX(CASE WHEN VoucherType = 1 THEN TransactionDate END) AS last_sale,
                     MAX(CASE WHEN VoucherType = 2 THEN TransactionDate END) AS last_purchase,
                     SUM(CASE WHEN VoucherType = 1 AND TransactionDate >= DATEADD(DAY, -29, @today) THEN BaseQuantity ELSE 0 END) AS sold30,
@@ -319,7 +332,8 @@ const REPORTS = {
              FROM dbo.StockMovement WHERE ISNULL(IsDeleted, 0) = 0 GROUP BY ItemID)
       SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pg.GroupName AS item_group, pc.CategoryName AS category,
              CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price, CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price,
-             CAST(st.stock AS DECIMAL(18,3)) AS stock, CAST(st.stock * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS stock_cost,
+             CAST(a.qty AS DECIMAL(18,3)) AS stock, CAST(a.qty * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS stock_cost,
+             CAST(st.stock AS DECIMAL(18,3)) AS stock_all, a.max_age,
              CAST(a.d30 AS DECIMAL(18,3)) AS d30, CAST(a.d60 AS DECIMAL(18,3)) AS d60, CAST(a.d90 AS DECIMAL(18,3)) AS d90,
              CAST(a.d180 AS DECIMAL(18,3)) AS d180, CAST(a.d181 AS DECIMAL(18,3)) AS d181,
              CAST(a.d30 * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS v30, CAST(a.d60 * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS v60,
@@ -794,6 +808,7 @@ async function runReport(name, params) {
     if (args.days != null) req.input('days', sql.Int, args.days);
     if (args.within != null) req.input('within', sql.Int, args.within);
     if (args.cover != null) req.input('cover', sql.Int, args.cover);
+    if (args.maxdays != null) req.input('maxdays', sql.Int, args.maxdays);
     if (!args.words && args.exact != null) req.input('exact', sql.NVarChar(100), args.exact);
     if (args.words) {
       args.words.forEach((w, i) => req.input(`w${i + 1}`, sql.NVarChar(210), w));

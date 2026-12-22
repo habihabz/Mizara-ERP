@@ -42,6 +42,7 @@
       <div class="qb-range">
         <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="preset = 'custom'; load()"></label>
         <label>To <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="preset = 'custom'; load()"></label>
+        <span class="qb-range-note" *ngIf="single === 'ageing'">{{ preset === 'all' ? 'All stock in hand' : 'Stock that came in between these dates' }}</span>
       </div>
     </div>
 
@@ -399,7 +400,21 @@
 
       <div class="x_panel qb-mfilter">
         <div class="form-row">
-          <div class="form-group col-md-4 col-sm-6">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
+            <label title="Only pieces this many days old (since they came in) are counted">Ageing days</label>
+            <select class="form-control form-control-sm" [(ngModel)]="ageDays" (change)="setAgeDays()">
+              <option *ngFor="let o of ageDayOptions" [value]="o.key">{{ o.label }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg-2 col-md-4 col-sm-6" *ngIf="ageDays === 'custom'">
+            <label>Days from – to</label>
+            <div class="qb-age-days">
+              <input type="number" min="0" max="36500" class="form-control form-control-sm" [(ngModel)]="ageMin" (change)="loadTab()" placeholder="0">
+              <span>–</span>
+              <input type="number" min="0" max="36500" class="form-control form-control-sm" [(ngModel)]="ageMax" (change)="loadTab()" placeholder="any">
+            </div>
+          </div>
+          <div class="form-group col-lg-3 col-md-4 col-sm-6">
             <label>Show</label>
             <select class="form-control form-control-sm" [(ngModel)]="ageFilter" (change)="applyAgeFilter()">
               <option value="all">All items in stock</option>
@@ -411,14 +426,14 @@
               <option value="slow">Slow: stock lasts 90+ days</option>
             </select>
           </div>
-          <div class="form-group col-md-3 col-sm-6">
+          <div class="form-group col-lg-2 col-md-4 col-sm-6">
             <label>Category</label>
             <select class="form-control form-control-sm" [(ngModel)]="ageCat" (change)="applyAgeFilter()">
               <option value="">All categories</option>
               <option *ngFor="let c of ageCats" [value]="c">{{ c }}</option>
             </select>
           </div>
-          <div class="form-group col-md-5 col-sm-12">
+          <div class="form-group col-lg col-md-8 col-sm-12">
             <label>Search item, code or group</label>
             <input type="text" class="form-control form-control-sm" [(ngModel)]="ageSearch" (input)="applyAgeFilter()" placeholder="e.g. hair clip">
           </div>
@@ -428,7 +443,7 @@
       <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
       <div *ngIf="view === 'summary'">
         <div class="qb-kpis">
-          <div class="kpi main"><small>Stock at cost (as on today)</small><b>{{ money(ak.stockCost) }}</b>
+          <div class="kpi main"><small>Stock at cost (as on today{{ ageDaysLabel ? ' · ' + ageDaysLabel : '' }})</small><b>{{ money(ak.stockCost) }}</b>
             <span class="chg">{{ ak.items | number }} items in stock · avg age {{ ak.avgAge | number:'1.0-0' }} days</span></div>
           <div class="kpi" *ngFor="let b of ageBands"><small>{{ b.label }}</small><b [style.color]="b.color">{{ money(ageValue(b.key)) }}</b>
             <span class="sub">{{ pctOf(ageValue(b.key), ak.stockCost) || '0%' }} of stock value</span></div>
@@ -455,7 +470,7 @@
         </div>
       </div>
       <div class="x_panel" [hidden]="view !== 'table'">
-        <div class="qb-ph"><h2>Item-wise stock ageing <small>{{ ak.items | number }} items · oldest first</small></h2>
+        <div class="qb-ph"><h2>Item-wise stock ageing <small>{{ ak.items | number }} items{{ ageDaysLabel ? ' · ' + ageDaysLabel : '' }}{{ ageCat ? ' · ' + ageCat : '' }} · oldest first</small></h2>
           <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(ageGrid, 'qbizo-stock-ageing')"><i class="fa fa-file-excel-o"></i> Excel</button>
         </div>
         <ag-grid-angular #ageGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
@@ -654,7 +669,9 @@
             <li><b>Avg age</b> = the stock-weighted average age of the pieces in hand. Bands: 0–30, 31–60, 61–90, 91–180 and over 180 days.</li>
             <li><b>Days no sale</b> = days since the last sale (or since it came in, if never sold).</li>
             <li><b>Stock lasts</b> = stock ÷ (pieces sold in the last 30 days ÷ 30).</li>
-            <li>The date filter does not apply: this is stock <b>as on today</b>.</li>
+            <li><b>From / To</b> pick the stock by the day it came in (purchase or return date; opening stock = item created). <b>All stock</b> = every piece in hand. Ages are counted up to <b>today</b>.</li>
+            <li><b>Ageing days</b> keeps only pieces that old, e.g. "Over 90 days" = pieces in the shop for more than 90 days. <b>Stock</b>, value and bands count only those pieces; <b>All stock</b> is the item's whole stock.</li>
+            <li><b>Ageing days</b> column = age of the oldest piece still in hand.</li>
           </ul>
         </ng-container>
 

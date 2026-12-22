@@ -75,7 +75,7 @@ namespace Mizara_Erp.Server.Repository
         // ───────────────────────── params ─────────────────────────
         private sealed class Args
         {
-            public DateTime? from; public DateTime? to; public int? limit; public long? id; public int? days; public int? within; public int? cover;
+            public DateTime? from; public DateTime? to; public int? limit; public long? id; public int? days; public int? within; public int? cover; public int? maxdays;
             /// <summary>Item search: @w1..@w4 = '%word%' LIKE patterns (unused slots '%'), @exact = the whole text, @prefix = 'text%'.</summary>
             public string[]? words; public string? exact; public string? prefix;
         }
@@ -109,6 +109,19 @@ namespace Mizara_Erp.Server.Repository
                 return a;
             }
             return new Args { days = Clamp(Num(p, "days"), 1, 7, 2), limit = limit, from = DateTime.Today, to = DateTime.Today };
+        }
+
+        /// <summary>Stock ageing: optional "from" / "to" (the day the stock came in; no 2-year limit, missing = all stock)
+        /// and ageing days "minAge" .. "maxAge" (0–36500). Same as ageingParams in qbizo.js.</summary>
+        private static Args Ageing(Dictionary<string, JsonElement> p)
+        {
+            var from = Str(p, "from") != null ? DateParam(p, "from", "from date") : new DateTime(1900, 1, 1);
+            var to = Str(p, "to") != null ? DateParam(p, "to", "to date") : new DateTime(9999, 12, 31);
+            if (to < from) throw new BadParams("\"To\" date is before \"From\" date");
+            var min = Clamp(Num(p, "minAge"), 0, 36500, 0);
+            var max = Clamp(Num(p, "maxAge"), 0, 36500, 36500);
+            if (max < min) throw new BadParams("Ageing days \"to\" is less than \"from\"");
+            return new Args { from = from, to = to, days = min, maxdays = max };
         }
 
         private static Args Range(Dictionary<string, JsonElement> p)
@@ -323,7 +336,9 @@ namespace Mizara_Erp.Server.Repository
             // Stock ageing per item (FIFO): the stock in hand is taken from the newest stock-in rows (StockMovement
             // TransactionType 1 purchase, 3 sales return; BaseQuantity), so each piece gets the age of the purchase it came from.
             // Stock with no stock-in row (opening stock) is aged from the item's creation date. "As on" = today on the Qbizo server.
-            ["ageing"] = (_ => new Args(), $"""
+            // Filters: only pieces that came in between @from and @to and are @days .. @maxdays old; stock / stock_cost / bands are
+            // those pieces, stock_all is the whole stock in hand. max_age = ageing days of the oldest piece.
+            ["ageing"] = (Ageing, $"""
                 {RU}
                 DECLARE @today DATE = CAST(GETDATE() AS DATE);
                 ;WITH st AS (SELECT b.ItemID, SUM(ws.Stock) AS stock FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID
@@ -339,10 +354,11 @@ namespace Mizara_Erp.Server.Repository
                 ag AS (SELECT ItemID, age, d, q FROM alloc WHERE q > 0
                        UNION ALL
                        SELECT r.ItemID, DATEDIFF(DAY, im.CreatedDate, @today), CAST(im.CreatedDate AS DATE), r.q FROM rest r JOIN dbo.ItemMaster im ON im.ItemID = r.ItemID WHERE r.q > 0.0001),
-                a AS (SELECT ItemID, SUM(CASE WHEN age <= 30 THEN q ELSE 0 END) AS d30, SUM(CASE WHEN age BETWEEN 31 AND 60 THEN q ELSE 0 END) AS d60,
+                agf AS (SELECT ItemID, age, d, q FROM ag WHERE d >= @from AND d <= @to AND age >= @days AND age <= @maxdays),
+                a AS (SELECT ItemID, SUM(q) AS qty, MAX(age) AS max_age, SUM(CASE WHEN age <= 30 THEN q ELSE 0 END) AS d30, SUM(CASE WHEN age BETWEEN 31 AND 60 THEN q ELSE 0 END) AS d60,
                              SUM(CASE WHEN age BETWEEN 61 AND 90 THEN q ELSE 0 END) AS d90, SUM(CASE WHEN age BETWEEN 91 AND 180 THEN q ELSE 0 END) AS d180,
                              SUM(CASE WHEN age > 180 THEN q ELSE 0 END) AS d181, SUM(q * age) / NULLIF(SUM(q), 0) AS avg_age, MIN(d) AS oldest
-                      FROM ag GROUP BY ItemID),
+                      FROM agf GROUP BY ItemID HAVING SUM(q) > 0.0001),
                 mv AS (SELECT ItemID, MAX(CASE WHEN VoucherType = 1 THEN TransactionDate END) AS last_sale,
                               MAX(CASE WHEN VoucherType = 2 THEN TransactionDate END) AS last_purchase,
                               SUM(CASE WHEN VoucherType = 1 AND TransactionDate >= DATEADD(DAY, -29, @today) THEN BaseQuantity ELSE 0 END) AS sold30,
@@ -350,7 +366,8 @@ namespace Mizara_Erp.Server.Repository
                        FROM dbo.StockMovement WHERE ISNULL(IsDeleted, 0) = 0 GROUP BY ItemID)
                 SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pg.GroupName AS item_group, pc.CategoryName AS category,
                        CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price, CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price,
-                       CAST(st.stock AS DECIMAL(18,3)) AS stock, CAST(st.stock * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS stock_cost,
+                       CAST(a.qty AS DECIMAL(18,3)) AS stock, CAST(a.qty * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS stock_cost,
+                       CAST(st.stock AS DECIMAL(18,3)) AS stock_all, a.max_age,
                        CAST(a.d30 AS DECIMAL(18,3)) AS d30, CAST(a.d60 AS DECIMAL(18,3)) AS d60, CAST(a.d90 AS DECIMAL(18,3)) AS d90,
                        CAST(a.d180 AS DECIMAL(18,3)) AS d180, CAST(a.d181 AS DECIMAL(18,3)) AS d181,
                        CAST(a.d30 * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS v30, CAST(a.d60 * ISNULL(pr.PurchasePrice, 0) AS DECIMAL(18,2)) AS v60,
@@ -836,6 +853,7 @@ namespace Mizara_Erp.Server.Repository
                 if (args.days != null) cmd.Parameters.Add("@days", SqlDbType.Int).Value = args.days.Value;
                 if (args.within != null) cmd.Parameters.Add("@within", SqlDbType.Int).Value = args.within.Value;
                 if (args.cover != null) cmd.Parameters.Add("@cover", SqlDbType.Int).Value = args.cover.Value;
+                if (args.maxdays != null) cmd.Parameters.Add("@maxdays", SqlDbType.Int).Value = args.maxdays.Value;
                 if (args.words == null && args.exact != null) cmd.Parameters.Add("@exact", SqlDbType.NVarChar, 100).Value = args.exact;
                 if (args.words != null)
                 {
