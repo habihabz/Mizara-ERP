@@ -336,10 +336,11 @@
         }).join('') + '<span class="swatch-name">' + cols.length + ' colour' + (cols.length > 1 ? 's' : '') + '</span></div>'
       : '';
     return '<article class="product reveal" data-name="' + esc(p.wp_name) + '"' + (p.wp_image ? ' data-img="' + esc(imgUrl(p.wp_image)) + '"' : '') + '>' +
-      '<div class="product-img">' + media + (p.wp_badge ? '<span class="badge">' + esc(p.wp_badge) + '</span>' : '') +
-      (p.wp_stock === 0 ? '<span class="sold-out">Sold out</span>' : '') + '</div>' +
+      '<div class="product-img' + (p.wp_image && p.wp_image_credit ? ' packshot' : '') + '">' + media + (p.wp_badge ? '<span class="badge">' + esc(p.wp_badge) + '</span>' : '') +
+      (p.wp_stock === 0 ? '<span class="sold-out">Sold out</span>' : '') +
+      (p.wp_image && p.wp_image_credit ? '<span class="photo-credit">' + esc(p.wp_image_credit) + '</span>' : '') + '</div>' +
       '<div class="product-body">' +
-      (p.wp_collection_name ? '<span class="product-cat">' + esc(p.wp_collection_name) + '</span>' : '') +
+      ((p.wp_brand || p.wp_collection_name) ? '<span class="product-cat">' + esc(p.wp_brand || p.wp_collection_name) + '</span>' : '') +
       '<h3>' + esc(p.wp_name) + '</h3><p>' + esc(p.wp_description) + '</p>' + sw +
       '<div class="price-row">' + price + stockHtml(p.wp_stock) + '</div>' +
       '<div class="product-actions">' +

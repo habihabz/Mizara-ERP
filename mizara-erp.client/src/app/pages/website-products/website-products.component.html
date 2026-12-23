@@ -26,6 +26,9 @@
             title="Copy selling price, MRP and stock from Qbizo to the linked products now">
             <i class="fa" [ngClass]="syncing ? 'fa-spinner fa-spin' : 'fa-refresh'"></i> Update from Qbizo
           </button>
+          <button type="button" class="btn btn-outline-success mr-1" (click)="openImport()" title="Pick items from Qbizo; branded items get their real photo when found online">
+            <i class="fa fa-download"></i> Add from Qbizo
+          </button>
           <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add product</button>
         </div>
       </div>
@@ -36,6 +39,71 @@
         [domLayout]="domLayout" [rowHeight]="52" [pagination]="true" [paginationPageSize]="20"
         [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
       </ag-grid-angular>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="importModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title"><i class="fa fa-download"></i> Add products from Qbizo</h4></div>
+      <div class="modal-body">
+        <div *ngIf="impLoading" class="text-muted p-3"><i class="fa fa-spinner fa-spin"></i> Loading items in stock from Qbizo…</div>
+        <div *ngIf="impError" class="alert alert-danger">{{ impError }}</div>
+
+        <div *ngIf="impResults.length" class="alert alert-success">
+          <b>{{ impAdded }}</b> added, <b>{{ impWithPhoto }}</b> with a real photo found online.
+          The others have no photo yet: open each one and upload your own.
+          <ul class="wp-imp-res mb-0 mt-2">
+            <li *ngFor="let r of impResults">
+              <i class="fa" [ngClass]="r.id > 0 ? (r.photo ? 'fa-picture-o text-success' : 'fa-check text-muted') : 'fa-times text-danger'"></i>
+              {{ r.name }} <small class="text-muted">— {{ r.id > 0 ? (r.photo ? 'photo from ' + r.photo : 'no photo found') : r.message }}</small>
+            </li>
+          </ul>
+        </div>
+
+        <div *ngIf="!impLoading && impAll.length" class="form-row align-items-end mb-2">
+          <div class="col-md-4"><label class="mb-0 small">Search</label>
+            <input class="form-control form-control-sm" [(ngModel)]="impText" (ngModelChange)="filterImport()" placeholder="Name, brand, code or barcode"></div>
+          <div class="col-md-3"><label class="mb-0 small">Qbizo category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="impCategory" (ngModelChange)="filterImport()">
+              <option value="">All categories</option><option *ngFor="let c of impCategories" [value]="c">{{ c }}</option>
+            </select></div>
+          <div class="col-md-5 small pb-1">
+            <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impBranded" (ngModelChange)="filterImport()"> Branded only</label>
+            <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impBarcode" (ngModelChange)="filterImport()"> With barcode only</label>
+            <span class="text-muted">{{ impMatches }} item(s){{ impMatches > impView.length ? ', first ' + impView.length + ' shown' : '' }}</span>
+          </div>
+        </div>
+
+        <div *ngIf="impView.length" class="wp-imp">
+          <table class="table table-sm table-hover mb-0">
+            <thead><tr>
+              <th style="width:30px"><input type="checkbox" title="Tick all shown" (change)="selectShown($any($event.target).checked)"></th>
+              <th>Item</th><th>Brand</th><th>Barcode</th><th class="text-right">Price</th><th class="text-right">Stock</th><th style="width:190px">Website collection</th>
+            </tr></thead>
+            <tbody>
+              <tr *ngFor="let x of impView" [class.text-muted]="x.linked">
+                <td><input type="checkbox" [(ngModel)]="x.sel" (ngModelChange)="countSelected()" [disabled]="x.linked"></td>
+                <td>{{ x.item }}<small class="d-block text-muted">{{ x.code }} · {{ x.category }} / {{ x.item_group }}<span *ngIf="x.linked"> · already on the website</span></small></td>
+                <td>{{ x.brand }}</td>
+                <td><small>{{ x.ean }}</small><i *ngIf="x.brand && x.ean" class="fa fa-picture-o text-success ml-1" title="Branded with a barcode: the real photo will be looked up"></i></td>
+                <td class="text-right">{{ x.sell_price | number:'1.0-2' }}<small *ngIf="x.mrp > x.sell_price" class="d-block text-muted"><s>{{ x.mrp | number:'1.0-2' }}</s></small></td>
+                <td class="text-right">{{ x.stock | number:'1.0-0' }}</td>
+                <td><select class="form-control form-control-sm" [(ngModel)]="x.collection" [disabled]="x.linked">
+                  <option *ngFor="let c of collections" [ngValue]="c.wc_id">{{ c.wc_name }}</option></select></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <label class="mr-auto mb-0"><input type="checkbox" [(ngModel)]="impFeatured"> Also show on the home page (Trending)</label>
+        <button type="button" class="btn btn-brand" (click)="importSelected()" [disabled]="impSaving || !impSelected">
+          <i class="fa" [ngClass]="impSaving ? 'fa-spinner fa-spin' : 'fa-plus'"></i> Add {{ impSelected }} item(s)
+        </button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
+      </div>
     </div>
   </div>
 </div>
@@ -71,6 +139,10 @@
               </div>
             </div>
             <div class="form-group"><label>Product name *</label><input class="form-control" maxlength="150" [(ngModel)]="product.wp_name"></div>
+            <div class="row">
+              <div class="col-6 form-group"><label>Brand</label><input class="form-control" maxlength="60" [(ngModel)]="product.wp_brand" placeholder="None"></div>
+              <div class="col-6 form-group"><label>Barcode (EAN)</label><input class="form-control" maxlength="14" [(ngModel)]="product.wp_barcode" placeholder="To find the real photo"></div>
+            </div>
             <div class="form-group"><label>Collection *</label>
               <select class="form-control" [(ngModel)]="product.wp_collection">
                 <option *ngFor="let c of collections" [ngValue]="c.wc_id">{{ c.wc_name }}{{ c.wc_active_yn === 'N' ? ' (hidden)' : '' }}</option>
@@ -123,7 +195,13 @@
           </div>
           <div class="col-md-5">
             <label>Photo</label>
-            <app-web-image-picker [(fileName)]="product.wp_image" ratio="1 / 1" hint="Square photo works best (e.g. 1000×1000)."></app-web-image-picker>
+            <app-web-image-picker [(fileName)]="product.wp_image" ratio="1 / 1" hint="Use the real product photo. Square works best (e.g. 1000×1000)."></app-web-image-picker>
+            <small *ngIf="product.wp_image_credit && product.wp_image === originalImageName" class="d-block text-muted">{{ product.wp_image_credit }}</small>
+            <button type="button" class="btn btn-sm btn-outline-success mt-2" (click)="findPhoto()"
+              [disabled]="findingPhoto || !product.wp_id || !product.wp_barcode"
+              title="Looks up the real product photo by barcode in Open Beauty / Food / Products Facts (save the product first)">
+              <i class="fa" [ngClass]="findingPhoto ? 'fa-spinner fa-spin' : 'fa-search'"></i> Find real photo by barcode
+            </button>
           </div>
         </div>
       </div>

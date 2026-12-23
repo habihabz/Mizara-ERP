@@ -59,6 +59,14 @@ namespace Mizara_Erp.Server.Controllers
         [HttpPost("syncWebProductsFromQbizo")]
         public async Task<IActionResult> syncWebProductsFromQbizo(CancellationToken ct) => Ok(await iweb.syncWebProductsFromQbizo(ct));
 
+        [HttpPost("importWebProductsFromQbizo")]
+        public async Task<IActionResult> importWebProductsFromQbizo([FromBody] WebImportRequest request, CancellationToken ct) =>
+            request?.items == null || request.items.Count == 0 ? BadRequest() : Ok(await iweb.importWebProductsFromQbizo(request, ct));
+
+        [HttpPost("findWebProductPhoto")]
+        public async Task<IActionResult> findWebProductPhoto([FromBody] WebIdRequest request, CancellationToken ct) =>
+            Ok(await iweb.findWebProductPhoto(request.id, ct));
+
         [HttpPost("deleteWebProduct")]
         public IActionResult deleteWebProduct([FromBody] WebIdRequest request) => Ok(iweb.deleteWebProduct(request.id));
 

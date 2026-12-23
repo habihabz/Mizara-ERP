@@ -74,6 +74,11 @@ namespace Mizara_Erp.Server.Models
         /// <summary>Qbizo ItemMaster.ItemID: price, MRP and stock are copied from it.</summary>
         public long? wp_qbizo_item { get; set; }
         public DateTime? wp_synced { get; set; }
+        public string? wp_brand { get; set; }
+        /// <summary>EAN used to find the real product photo online.</summary>
+        public string? wp_barcode { get; set; }
+        /// <summary>Credit shown with a photo taken from an open product database (NULL for own photos).</summary>
+        public string? wp_image_credit { get; set; }
     }
 
     public class WebEnquiry
@@ -133,6 +138,36 @@ namespace Mizara_Erp.Server.Models
     public class WebIdRequest
     {
         public int id { get; set; }
+    }
+
+    /// <summary>Website Products > Add from Qbizo: the chosen Qbizo items (rows of the webCatalog report) and their collections.</summary>
+    public class WebImportRequest
+    {
+        public List<WebImportItem> items { get; set; } = new();
+        public bool featured { get; set; }
+        public int user { get; set; }
+    }
+
+    public class WebImportItem
+    {
+        public long item_id { get; set; }
+        public string? name { get; set; }
+        public string? brand { get; set; }
+        public string? ean { get; set; }
+        public decimal? sell_price { get; set; }
+        public decimal? mrp { get; set; }
+        public decimal? stock { get; set; }
+        public int collection { get; set; }
+    }
+
+    public class WebImportResult
+    {
+        public long item_id { get; set; }
+        public string? name { get; set; }
+        public int id { get; set; }
+        public string? message { get; set; }
+        /// <summary>Where the photo came from, or null when none was found.</summary>
+        public string? photo { get; set; }
     }
 
     /// <summary>Public contact form. <c>website</c> is a hidden honeypot field: real visitors leave it empty.</summary>

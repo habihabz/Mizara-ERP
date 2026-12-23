@@ -593,6 +593,37 @@ namespace Mizara_Erp.Server.Repository
                 ORDER BY hit.rnk, im.ItemName
                 """),
 
+            // Items in stock for the website import (ERP > Website Products > Add from Qbizo): brand (ItemBatches.BrandID →
+            // GeneralMaster, "GENERAL" = none), a numeric EAN / barcode (8-14 digits, used to find a product photo), price, MRP, stock.
+            ["webCatalog"] = (_ => new Args(), $"""
+                {RU}
+                ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.IsDeleted = 0 GROUP BY b.ItemID)
+                SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
+                       br.brand, COALESCE(bc.ean, bc2.ean) AS ean,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp,
+                       CAST(st.stock AS DECIMAL(18,3)) AS stock
+                FROM dbo.ItemMaster im
+                JOIN st ON st.ItemID = im.ItemID AND st.stock > 0
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches b JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL')
+                             ORDER BY b.ItemBatchID DESC) br
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(b.EANBarcode)) AS ean FROM dbo.ItemBatches b
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND LEN(LTRIM(RTRIM(ISNULL(b.EANBarcode, N'')))) BETWEEN 8 AND 14
+                               AND LTRIM(RTRIM(b.EANBarcode)) NOT LIKE N'%[^0-9]%' ORDER BY b.ItemBatchID DESC) bc
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(x.Barcode)) AS ean FROM dbo.ItemBarcodes x
+                             WHERE x.ItemID = im.ItemID AND x.IsDeleted = 0 AND LEN(LTRIM(RTRIM(ISNULL(x.Barcode, N'')))) BETWEEN 8 AND 14
+                               AND LTRIM(RTRIM(x.Barcode)) NOT LIKE N'%[^0-9]%') bc2
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.MRP FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                             ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+                WHERE im.IsActive = 1 AND im.IsDeleted = 0
+                ORDER BY CASE WHEN br.brand IS NULL THEN 1 ELSE 0 END, pc.CategoryName, im.ItemName
+                """),
+
             // Cash & bank books of the till (Qbizo accounting: Accounts in groups Cash In Hand / Bank, postings in JournalDetails;
             // only active, not deleted JournalHeader rows — an edited voucher leaves its old copy inactive): 1 balance per book
             // with today / this month in and out, 2 last 14 days in / out, 3 latest 25 entries other than sales bills.

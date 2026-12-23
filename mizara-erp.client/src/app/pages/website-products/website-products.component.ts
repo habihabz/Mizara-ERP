@@ -6,7 +6,7 @@ import Swal from 'sweetalert2';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 import { DbResult } from '../../models/dbresult.model';
 import { User } from '../../models/user.model';
-import { WebCollection, WebColor, WebProduct } from '../../models/website.model';
+import { WebCollection, WebColor, WebImportResult, WebProduct } from '../../models/website.model';
 import { QbizoService } from '../../services/qbizo.service';
 import { IuserService } from '../../services/iuser.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
@@ -48,6 +48,25 @@ export class WebsiteProductsComponent implements OnInit {
   qError = '';
   qLinked = '';          // "CODE · NAME" of the linked item, when known
   syncing = false;
+  findingPhoto = false;
+  private originalImage: string | null = null;
+  get originalImageName(): string | null { return this.originalImage; }
+
+  /** Add from Qbizo: items in stock (report webCatalog) to pick from. */
+  impAll: any[] = [];
+  impView: any[] = [];          // filtered rows shown (plain field: no new array per change detection)
+  impLoading = false;
+  impError = '';
+  impText = '';
+  impBranded = true;
+  impBarcode = false;
+  impCategory = '';
+  impCategories: string[] = [];
+  impFeatured = false;
+  impSaving = false;
+  impResults: WebImportResult[] = [];
+  impSelected = 0;
+  impMatches = 0;
 
   domLayout: DomLayoutType = 'autoHeight';
   @ViewChild('productGrid') productGrid!: AgGridAngular;
@@ -72,6 +91,7 @@ export class WebsiteProductsComponent implements OnInit {
       cellRenderer: (p: any) => this.parseColors(p.value).map(c =>
         `<span title="${this.escape(c.name)}" style="display:inline-block;width:14px;height:14px;border-radius:50%;margin:0 2px;vertical-align:middle;border:1px solid #ccc;background:${this.safeHex(c.hex)}"></span>`).join('')
     },
+    { headerName: 'Brand', field: 'wp_brand', width: 110 },
     { headerName: 'Qbizo', field: 'wp_qbizo_item', width: 90, valueFormatter: p => p.value ? '✓ Linked' : '' },
     { headerName: 'Badge', field: 'wp_badge', width: 100 },
     { headerName: 'Home page', field: 'wp_featured_yn', width: 110, valueFormatter: p => p.value === 'Y' ? '★ Featured' : '' },
@@ -129,6 +149,7 @@ export class WebsiteProductsComponent implements OnInit {
   }
 
   private openModal() {
+    this.originalImage = this.product.wp_image ?? null;
     this.colors = this.parseColors(this.product.wp_colors);
     this.qText = '';
     this.qResults = [];
@@ -204,6 +225,107 @@ export class WebsiteProductsComponent implements OnInit {
     return s.toLowerCase().replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, m => m.toUpperCase());
   }
 
+  /** Real photo by barcode for the product being edited (saved product only). */
+  findPhoto() {
+    const id = this.product.wp_id;
+    if (!id) { this.snackBarService.showError('Save the product first'); return; }
+    this.findingPhoto = true;
+    this.iweb.findProductPhoto(id).subscribe(
+      r => {
+        this.findingPhoto = false;
+        if (r.id > 0) {
+          this.snackBarService.showSuccess(r.message);
+          this.iweb.getProducts(0).subscribe(list => {
+            this.products = list;
+            const p = list.find(x => x.wp_id === id);
+            if (p) { this.product.wp_image = p.wp_image; this.product.wp_image_credit = p.wp_image_credit; this.originalImage = p.wp_image; }
+          });
+        } else {
+          this.snackBarService.showError(r.message);
+        }
+      },
+      e => { this.findingPhoto = false; this.log('findWebProductPhoto', e); }
+    );
+  }
+
+  // ─── Add from Qbizo ─────────────────────────────────────
+  async openImport() {
+    this.impResults = [];
+    $('#importModal').modal('show');
+    if (this.impAll.length) { this.markLinked(); this.filterImport(); return; }
+    this.impLoading = true;
+    this.impError = '';
+    if (!this.qbizoReady) await this.qbizo.status().then(s => this.qbizoReady = !!s?.configured || this.qbizo.available).catch(() => { });
+    const r = await this.qbizo.report('webCatalog', {});
+    this.impLoading = false;
+    if (!r.ok) { this.impError = r.message || 'Could not load Qbizo items'; return; }
+    this.impAll = (r.sets?.[0] ?? []).map((x: any) => ({ ...x, sel: false, collection: this.guessCollection(x) }));
+    this.impCategories = Array.from(new Set(this.impAll.map(x => x.category || 'Other'))).sort();
+    this.markLinked();
+    this.filterImport();
+  }
+
+  private markLinked() {
+    const linked = new Set(this.products.map(p => Number(p.wp_qbizo_item)).filter(Boolean));
+    this.impAll.forEach(x => { x.linked = linked.has(Number(x.item_id)); if (x.linked) x.sel = false; });
+  }
+
+  /** Website collection for a Qbizo category (by words in its name); changeable per row. */
+  guessCollection(x: any): number | null {
+    const c = String(x.category || '').toUpperCase(), g = String(x.item_group || '').toUpperCase();
+    const bySlug = (slug: string) => this.collections.find(k => k.wc_slug === slug)?.wc_id ?? null;
+    let slug = 'gifts';
+    if (/GOLD COVERING|BRIDAL/.test(c) || /BANGLE|NECKLACE SET|HARAM/.test(g)) slug = 'bridal-sets';
+    else if (/JWELLERY|JEWELLERY|JEWELRY|PEARL/.test(c)) slug = 'fashion-jewellery';
+    else if (/PERFUME|ATTAR|ATHAR/.test(c + ' ' + g)) slug = 'perfumes';
+    else if (/SKIN|HAIR CARE|HYGIENE|PERSONAL|BATH/.test(c)) slug = 'skin-care';
+    else if (/COSMETIC|MAKEUP|NAIL|EYE|LIP/.test(c)) slug = 'makeup';
+    return bySlug(slug) ?? this.collections[0]?.wc_id ?? null;
+  }
+
+  filterImport() {
+    const words = this.impText.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = this.impAll.filter(x =>
+      (!this.impBranded || x.brand) && (!this.impBarcode || x.ean) &&
+      (!this.impCategory || (x.category || 'Other') === this.impCategory) &&
+      words.every(w => `${x.item} ${x.code} ${x.brand ?? ''} ${x.ean ?? ''} ${x.item_group ?? ''}`.toLowerCase().includes(w)));
+    this.impMatches = rows.length;
+    this.impView = rows.slice(0, 300);
+    this.countSelected();
+  }
+
+  countSelected() { this.impSelected = this.impAll.filter(x => x.sel).length; }
+
+  selectShown(on: boolean) {
+    this.impView.forEach(x => { if (!x.linked) x.sel = on; });
+    this.countSelected();
+  }
+
+  importSelected() {
+    const items = this.impAll.filter(x => x.sel && !x.linked).map(x => ({
+      item_id: Number(x.item_id), name: x.item, brand: x.brand, ean: x.ean, sell_price: x.sell_price, mrp: x.mrp,
+      stock: x.stock, collection: Number(x.collection)
+    }));
+    if (!items.length) { this.snackBarService.showError('Tick the items to add'); return; }
+    if (items.some(i => !i.collection)) { this.snackBarService.showError('Choose a collection for every ticked item'); return; }
+    if (items.length > 200) { this.snackBarService.showError('Add up to 200 items at a time'); return; }
+    this.impSaving = true;
+    this.iweb.importProductsFromQbizo(items, this.impFeatured, this.currentUser.u_id).subscribe(
+      res => {
+        this.impSaving = false;
+        this.impResults = res;
+        const ok = res.filter(r => r.id > 0).length, withPhoto = res.filter(r => r.photo).length;
+        this.snackBarService.showSuccess(`${ok} product(s) added, ${withPhoto} with a real photo`);
+        this.load();
+        this.iweb.getProducts(0).subscribe(list => { this.products = list; this.markLinked(); this.filterImport(); });
+      },
+      e => { this.impSaving = false; this.log('importWebProductsFromQbizo', e); }
+    );
+  }
+
+  get impAdded(): number { return this.impResults.filter(r => r.id > 0).length; }
+  get impWithPhoto(): number { return this.impResults.filter(r => r.photo).length; }
+
   syncAll() {
     this.syncing = true;
     this.iweb.syncProductsFromQbizo().subscribe(
@@ -227,7 +349,9 @@ export class WebsiteProductsComponent implements OnInit {
       ...p, wp_price: num(p.wp_price), wp_old_price: num(p.wp_old_price), wp_collection: +p.wp_collection,
       wp_stock: stock == null ? null : Math.max(0, Math.floor(stock)),
       wp_colors: colors.length ? JSON.stringify(colors) : null,
-      wp_qbizo_item: p.wp_qbizo_item || null
+      wp_qbizo_item: p.wp_qbizo_item || null,
+      // own photo uploaded instead of the found one: drop the credit
+      wp_image_credit: (p.wp_image ?? null) === this.originalImage ? p.wp_image_credit : null
     };
     this.iweb.saveProduct(item, this.currentUser.u_id).subscribe(
       (r: DbResult) => {

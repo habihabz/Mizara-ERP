@@ -55,6 +55,20 @@ export class WebProduct {
   /** Qbizo ItemID: price, MRP and stock are copied from it. */
   wp_qbizo_item: number | null = null;
   wp_synced?: string | null;
+  wp_brand: string | null = null;
+  /** EAN used to find the real product photo online. */
+  wp_barcode: string | null = null;
+  /** Credit for a photo from an open product database (shown on the website). */
+  wp_image_credit: string | null = null;
+}
+
+/** Result of Website Products > Add from Qbizo, one per item. */
+export interface WebImportResult {
+  item_id: number;
+  name: string;
+  id: number;
+  message: string;
+  photo: string | null;
 }
 
 /** One colour option of a website product; a colour photo replaces the main photo when the colour is chosen. */

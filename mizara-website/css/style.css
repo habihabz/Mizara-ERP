@@ -474,3 +474,9 @@ a.contact-card:hover { transform: translateY(-4px); border-bottom-color: var(--g
 @media (max-width: 860px) {
   .main-nav a.nav-shop { border: 0; border-top: 1px solid rgba(255,255,255,.06); border-radius: 0; padding: 1rem 4%; font-weight: 500; }
 }
+
+/* Credit for photos from Open Beauty / Food / Products Facts (CC BY-SA requires it) */
+.photo-credit { position: absolute; right: 0; bottom: 0; max-width: 100%; background: rgba(255,255,255,.82); color: #6b645a; font-size: .58rem;
+  padding: .1rem .4rem; border-top-left-radius: 3px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.product-img.packshot { background: #fff; }
+.product-img.packshot img { object-fit: contain; padding: 8%; }

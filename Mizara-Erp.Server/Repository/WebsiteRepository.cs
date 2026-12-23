@@ -16,13 +16,15 @@ namespace Mizara_Erp.Server.Repository
         private readonly IConfiguration config;
         private readonly IWebHostEnvironment env;
         private readonly IQbizo qbizo;
+        private readonly ProductPhotoFinder photos;
 
-        public WebsiteRepository(DBContext _db, IConfiguration _config, IWebHostEnvironment _env, IQbizo _qbizo)
+        public WebsiteRepository(DBContext _db, IConfiguration _config, IWebHostEnvironment _env, IQbizo _qbizo, ProductPhotoFinder _photos)
         {
             db = _db;
             config = _config;
             env = _env;
             qbizo = _qbizo;
+            photos = _photos;
         }
 
         private static SqlParameter param(string name, SqlDbType type, object? value) =>
@@ -104,6 +106,76 @@ namespace Mizara_Erp.Server.Repository
             return db.Set<DbResult>().FromSqlRaw("EXEC dbo.setWebProductsFromQbizo @json",
                     param("json", SqlDbType.NVarChar, JsonSerializer.Serialize(rows)))
                 .ToList().FirstOrDefault() ?? new DbResult();
+        }
+
+        public async Task<List<WebImportResult>> importWebProductsFromQbizo(WebImportRequest request, CancellationToken ct)
+        {
+            var results = new List<WebImportResult>();
+            var sort = (getWebProducts(0, false).Select(p => (int?)p.wp_sort).Max() ?? 0) + 10;
+            foreach (var it in request.items.Take(200))
+            {
+                var brand = string.IsNullOrWhiteSpace(it.brand) || it.brand.Trim().Equals("GENERAL", StringComparison.OrdinalIgnoreCase) ? null : it.brand.Trim();
+                var ean = ProductPhotoFinder.IsBarcode(it.ean?.Trim()) ? it.ean!.Trim() : null;
+                var price = it.sell_price > 0 ? it.sell_price : null;
+                var product = new WebProduct
+                {
+                    wp_collection = it.collection,
+                    wp_name = CleanName(it.name),
+                    wp_price = price,
+                    wp_old_price = price != null && it.mrp > price ? it.mrp : null,
+                    wp_stock = it.stock == null ? null : (int)Math.Max(0, Math.Floor(it.stock.Value)),
+                    wp_qbizo_item = it.item_id,
+                    wp_brand = brand,
+                    wp_barcode = ean,
+                    wp_featured_yn = request.featured ? "Y" : "N",
+                    wp_active_yn = "Y",
+                    wp_sort = sort,
+                };
+                var r = createOrUpdateWebProduct(product, request.user);
+                var res = new WebImportResult { item_id = it.item_id, name = product.wp_name, id = r.id, message = r.message };
+                if (r.id > 0)
+                {
+                    sort += 10;
+                    if (brand != null && ean != null) res.photo = await setFoundPhoto(r.id, ean, ct);
+                }
+                results.Add(res);
+            }
+            return results;
+        }
+
+        public async Task<DbResult> findWebProductPhoto(int id, CancellationToken ct)
+        {
+            var p = getWebProducts(0, false).FirstOrDefault(x => x.wp_id == id);
+            if (p == null) return new DbResult { id = 0, message = "Product not found" };
+            if (!ProductPhotoFinder.IsBarcode(p.wp_barcode)) return new DbResult { id = 0, message = "This product has no barcode (link it to a Qbizo item that has one)" };
+            var source = await setFoundPhoto(id, p.wp_barcode!, ct);
+            return source == null
+                ? new DbResult { id = 0, message = "No photo found online for barcode " + p.wp_barcode + ". Please upload your own photo." }
+                : new DbResult { id = id, message = "Photo added from " + source };
+        }
+
+        /// <summary>Finds the photo by barcode, stores it in the website image folder and sets it on the product. Returns the source name or null.</summary>
+        private async Task<string?> setFoundPhoto(int id, string barcode, CancellationToken ct)
+        {
+            var found = await photos.FindAsync(barcode, ct);
+            if (found == null) return null;
+            var stored = $"{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid():N}{found.ext}";
+            await File.WriteAllBytesAsync(Path.Combine(imageFolder(), stored), found.bytes, ct);
+            db.Set<DbResult>().FromSqlRaw("EXEC dbo.setWebProductPhoto @id, @image, @credit",
+                    param("id", SqlDbType.Int, id), param("image", SqlDbType.VarChar, stored), param("credit", SqlDbType.NVarChar, found.credit))
+                .ToList();
+            return found.credit.Replace("Photo: ", "").Replace(" (CC BY-SA)", "");
+        }
+
+        /// <summary>"DAIRY MILK MRP 20" → "Dairy Milk": drop MRP tags, tidy spaces, title case.</summary>
+        private static string CleanName(string? s)
+        {
+            var t = System.Text.RegularExpressions.Regex.Replace(s ?? "", @"\bMRP\s*\.?\s*\d+(\.\d+)?\b", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim();
+            if (t.Length == 0) t = (s ?? "Product").Trim();
+            var ti = System.Globalization.CultureInfo.GetCultureInfo("en-IN").TextInfo;
+            t = ti.ToTitleCase(t.ToLowerInvariant());
+            return t.Length > 150 ? t[..150] : t;
         }
 
         // ─── Enquiries ────────────────────────────────────────

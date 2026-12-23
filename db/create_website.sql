@@ -88,6 +88,12 @@ IF COL_LENGTH('dbo.WebProducts', 'wp_stock') IS NULL ALTER TABLE dbo.WebProducts
 IF COL_LENGTH('dbo.WebProducts', 'wp_colors') IS NULL ALTER TABLE dbo.WebProducts ADD wp_colors NVARCHAR(2000) NULL;
 IF COL_LENGTH('dbo.WebProducts', 'wp_qbizo_item') IS NULL ALTER TABLE dbo.WebProducts ADD wp_qbizo_item BIGINT NULL;
 IF COL_LENGTH('dbo.WebProducts', 'wp_synced') IS NULL ALTER TABLE dbo.WebProducts ADD wp_synced DATETIME NULL;
+--   wp_brand        : brand shown on the card (from Qbizo, "GENERAL" = none)
+--   wp_barcode      : EAN used to look up a product photo in the open product databases
+--   wp_image_credit : credit for a photo taken from those databases (CC BY-SA: must be shown), NULL for own photos
+IF COL_LENGTH('dbo.WebProducts', 'wp_brand') IS NULL ALTER TABLE dbo.WebProducts ADD wp_brand NVARCHAR(60) NULL;
+IF COL_LENGTH('dbo.WebProducts', 'wp_barcode') IS NULL ALTER TABLE dbo.WebProducts ADD wp_barcode VARCHAR(30) NULL;
+IF COL_LENGTH('dbo.WebProducts', 'wp_image_credit') IS NULL ALTER TABLE dbo.WebProducts ADD wp_image_credit NVARCHAR(200) NULL;
 GO
 
 IF OBJECT_ID('dbo.WebEnquiries', 'U') IS NULL
@@ -350,17 +356,22 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @id INT, @collection INT, @name NVARCHAR(150), @desc NVARCHAR(1000), @price DECIMAL(12,2), @old DECIMAL(12,2),
             @badge NVARCHAR(30), @image VARCHAR(100), @featured CHAR(1), @sort INT, @active CHAR(1),
-            @stock INT, @colors NVARCHAR(2000), @qbizo BIGINT;
+            @stock INT, @colors NVARCHAR(2000), @qbizo BIGINT, @brand NVARCHAR(60), @barcode VARCHAR(30), @credit NVARCHAR(200);
     SELECT @id = ISNULL(wp_id, 0), @collection = NULLIF(wp_collection, 0), @name = LTRIM(RTRIM(wp_name)),
            @desc = NULLIF(LTRIM(RTRIM(wp_description)), ''), @price = wp_price, @old = wp_old_price,
            @badge = NULLIF(LTRIM(RTRIM(wp_badge)), ''), @image = NULLIF(wp_image, ''),
            @featured = CASE WHEN wp_featured_yn = 'Y' THEN 'Y' ELSE 'N' END, @sort = ISNULL(wp_sort, 0),
            @active = CASE WHEN wp_active_yn = 'N' THEN 'N' ELSE 'Y' END,
-           @stock = wp_stock, @colors = NULLIF(LTRIM(RTRIM(wp_colors)), ''), @qbizo = NULLIF(wp_qbizo_item, 0)
+           @stock = wp_stock, @colors = NULLIF(LTRIM(RTRIM(wp_colors)), ''), @qbizo = NULLIF(wp_qbizo_item, 0),
+           @brand = NULLIF(LTRIM(RTRIM(wp_brand)), ''), @barcode = NULLIF(LTRIM(RTRIM(wp_barcode)), ''),
+           @credit = NULLIF(LTRIM(RTRIM(wp_image_credit)), '')
     FROM OPENJSON(@json) WITH (wp_id INT, wp_collection INT, wp_name NVARCHAR(150), wp_description NVARCHAR(1000),
          wp_price DECIMAL(12,2), wp_old_price DECIMAL(12,2), wp_badge NVARCHAR(30), wp_image VARCHAR(100),
-         wp_featured_yn CHAR(1), wp_sort INT, wp_active_yn CHAR(1), wp_stock INT, wp_colors NVARCHAR(2000), wp_qbizo_item BIGINT);
+         wp_featured_yn CHAR(1), wp_sort INT, wp_active_yn CHAR(1), wp_stock INT, wp_colors NVARCHAR(2000), wp_qbizo_item BIGINT,
+         wp_brand NVARCHAR(60), wp_barcode VARCHAR(30), wp_image_credit NVARCHAR(200));
     IF @colors = '[]' SET @colors = NULL;
+    IF @brand = N'GENERAL' SET @brand = NULL;
+    IF @image IS NULL SET @credit = NULL;
 
     IF ISNULL(@name, '') = '' BEGIN SELECT 0 AS id, 'Name is required' AS message; RETURN; END;
     IF @collection IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.WebCollections WHERE wc_id = @collection)
@@ -368,21 +379,30 @@ BEGIN
     IF @price < 0 OR @old < 0 BEGIN SELECT 0 AS id, 'Price cannot be negative' AS message; RETURN; END;
     IF @stock < 0 SET @stock = 0;
     IF @colors IS NOT NULL AND ISJSON(@colors) = 0 BEGIN SELECT 0 AS id, 'Colour list is not valid' AS message; RETURN; END;
+    IF @qbizo IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.WebProducts WHERE wp_qbizo_item = @qbizo AND wp_id <> ISNULL(@id, 0))
+    BEGIN
+        SELECT 0 AS id, CONCAT('This Qbizo item is already on the website: ', (SELECT TOP 1 wp_name FROM dbo.WebProducts WHERE wp_qbizo_item = @qbizo AND wp_id <> ISNULL(@id, 0))) AS message;
+        RETURN;
+    END;
 
     IF @id > 0 AND EXISTS (SELECT 1 FROM dbo.WebProducts WHERE wp_id = @id)
     BEGIN
         UPDATE dbo.WebProducts SET wp_collection = @collection, wp_name = @name, wp_description = @desc, wp_price = @price,
                wp_old_price = @old, wp_badge = @badge, wp_image = @image, wp_featured_yn = @featured, wp_sort = @sort,
                wp_active_yn = @active, wp_stock = @stock, wp_colors = @colors,
-               wp_synced = CASE WHEN ISNULL(wp_qbizo_item, 0) = ISNULL(@qbizo, 0) THEN wp_synced END, wp_qbizo_item = @qbizo
+               wp_synced = CASE WHEN ISNULL(wp_qbizo_item, 0) = ISNULL(@qbizo, 0) THEN wp_synced END, wp_qbizo_item = @qbizo,
+               wp_brand = @brand, wp_barcode = @barcode,
+               wp_image_credit = CASE WHEN ISNULL(wp_image, '') = ISNULL(@image, '') THEN ISNULL(@credit, wp_image_credit) ELSE @credit END
         WHERE wp_id = @id;
         SELECT @id AS id, 'Success' AS message;
     END
     ELSE
     BEGIN
         INSERT INTO dbo.WebProducts (wp_collection, wp_name, wp_description, wp_price, wp_old_price, wp_badge, wp_image,
-                                     wp_featured_yn, wp_sort, wp_active_yn, wp_stock, wp_colors, wp_qbizo_item, wp_cre_by)
-        VALUES (@collection, @name, @desc, @price, @old, @badge, @image, @featured, @sort, @active, @stock, @colors, @qbizo, @user);
+                                     wp_featured_yn, wp_sort, wp_active_yn, wp_stock, wp_colors, wp_qbizo_item, wp_brand, wp_barcode,
+                                     wp_image_credit, wp_cre_by)
+        VALUES (@collection, @name, @desc, @price, @old, @badge, @image, @featured, @sort, @active, @stock, @colors, @qbizo, @brand, @barcode,
+                @credit, @user);
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Success' AS message;
     END
 END;
@@ -401,6 +421,16 @@ BEGIN
     FROM dbo.WebProducts p
     JOIN OPENJSON(@json) WITH (item BIGINT, price DECIMAL(12,2), mrp DECIMAL(12,2), stock DECIMAL(18,3)) j ON j.item = p.wp_qbizo_item;
     SELECT @@ROWCOUNT AS id, CONCAT(@@ROWCOUNT, ' product(s) updated') AS message;
+END;
+GO
+
+/* Photo found by the server (open product databases by barcode) for a product that has none yet. */
+CREATE OR ALTER PROCEDURE dbo.setWebProductPhoto @id INT, @image VARCHAR(100), @credit NVARCHAR(200)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE dbo.WebProducts SET wp_image = @image, wp_image_credit = NULLIF(@credit, N'') WHERE wp_id = @id;
+    SELECT CASE WHEN @@ROWCOUNT > 0 THEN @id ELSE 0 END AS id, 'Success' AS message;
 END;
 GO
 
