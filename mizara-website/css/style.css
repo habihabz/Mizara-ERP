@@ -480,3 +480,7 @@ a.contact-card:hover { transform: translateY(-4px); border-bottom-color: var(--g
   padding: .1rem .4rem; border-top-left-radius: 3px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .product-img.packshot { background: #fff; }
 .product-img.packshot img { object-fit: contain; padding: 8%; }
+
+/* Buttons under "Our Categories": visit the store / shop online */
+.cat-cta { display: flex; justify-content: center; gap: 1rem; flex-wrap: wrap; margin-top: 2.5rem; }
+@media (max-width: 560px) { .cat-cta { gap: .6rem; margin-top: 1.6rem; } .cat-cta .btn { flex: 1; text-align: center; } }

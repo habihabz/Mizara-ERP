@@ -187,7 +187,8 @@
   }
 
   // ---------- Shell: header, footer, WhatsApp button ----------
-  var NAV = [['home', 'index.html', 'Home'], ['about', 'about.html', 'About Us'], ['collections', 'collections.html', 'Collections'], ['contact', 'contact.html', 'Contact Us']];
+  // The site shows what we carry; buying is in the store or online at the shop site (no product pages here).
+  var NAV = [['home', 'index.html', 'Home'], ['about', 'about.html', 'About Us'], ['contact', 'contact.html', 'Contact Us']];
   // Online shop (separate site); setting "shop_url" can change it.
   function shopUrl() { return safeUrl(S.shop_url) || 'https://shop.mizarafancy.com'; }
   var BAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>';
@@ -230,8 +231,8 @@
       '<p class="muted">' + esc(S.tagline) + '</p><div class="socials">' + socials + '</div></div>' +
       '<div><h4>Explore</h4><ul class="links">' + NAV.map(function (n) { return '<li><a href="' + n[1] + '">' + n[2] + '</a></li>'; }).join('') +
       '<li><a href="' + esc(shopUrl()) + '">Shop online</a></li></ul></div>' +
-      '<div><h4>Collections</h4><ul class="links">' + cols.slice(0, 6).map(function (c) {
-        return '<li><a href="collections.html?c=' + encodeURIComponent(c.wc_slug) + '">' + esc(c.wc_name) + '</a></li>';
+      '<div><h4>Categories</h4><ul class="links">' + cols.slice(0, 6).map(function (c) {
+        return '<li><a href="' + esc(shopUrl()) + '">' + esc(c.wc_name) + '</a></li>';
       }).join('') + '</ul></div>' +
       '<div><h4>Contact</h4><p class="muted">' + esc(S.address) + '</p>' +
       (S.phone ? '<p><a href="' + esc(telHref(S.phone)) + '">' + esc(S.phone) + '</a></p>' : '') +
@@ -283,16 +284,18 @@
   }
 
   // ---------- Building blocks ----------
+  // A category we carry (ERP: Website Content > Collections). Opens the online shop.
   function collectionCard(c) {
     var media = c.wc_image
       ? '<div class="card-photo"><img src="' + esc(imgUrl(c.wc_image)) + '" alt="' + esc(c.wc_name) + '" loading="lazy"></div>'
       : '<span class="card-ico">' + (ICONS[c.wc_icon] || ICONS.gem) + '</span>';
-    return '<a class="card reveal" href="collections.html?c=' + encodeURIComponent(c.wc_slug) + '">' + media +
+    return '<a class="card reveal" href="' + esc(shopUrl()) + '">' + media +
       '<h3>' + esc(c.wc_name) + '</h3><p>' + esc(c.wc_description) + '</p>' +
-      '<span class="more">Explore &rarr;</span>' +
-      (c.wc_product_count ? '<span class="count">' + c.wc_product_count + ' item' + (c.wc_product_count > 1 ? 's' : '') + '</span>' : '') +
-      '</a>';
+      '<span class="more">Shop online &rarr;</span></a>';
   }
+  // Old links to the removed collections page go to the online shop instead.
+  function fixLink(link) { return /^collections\.html/i.test(link) ? shopUrl() : link; }
+  function fixText(text) { return /collection/i.test(text) ? 'Shop online' : text; }
 
   // Colour options from the ERP (JSON [{name, hex, image}]); only safe values pass.
   function colorsOf(p) {
@@ -389,8 +392,8 @@
     var hero = $('hero');
     if (slides.length && hero) {
       var html = slides.map(function (s, i) {
-        var btnText = s.sl_button_text || 'WhatsApp Us';
-        var link = safeUrl(s.sl_button_link) || waHref();
+        var btnText = fixText(s.sl_button_text || 'WhatsApp Us');
+        var link = fixLink(safeUrl(s.sl_button_link)) || waHref();
         var ext = /^https?:/i.test(link);
         return '<div class="slide ' + (i === 0 ? 'is-active ' : '') + (s.sl_image ? 'has-photo' : 'slide-alt-' + (i % 3 + 1)) + '"' +
           (s.sl_image ? ' style="background-image:url(\'' + esc(imgUrl(s.sl_image)) + '\')"' : '') + '>' +
@@ -415,13 +418,10 @@
     var cols = site.collections || [];
     if (cols.length) $('homeCollections').innerHTML = cols.slice(0, 6).map(collectionCard).join('');
 
-    // Featured products
-    var feat = site.featured || [];
-    var fs = $('featured');
-    if (feat.length && fs) {
-      fs.hidden = false;
-      $('featuredGrid').innerHTML = feat.slice(0, 8).map(function (p) { return productCard(p, iconFor(p, cols)); }).join('');
-    }
+    // Visit / shop buttons under the categories
+    var q = encodeURIComponent(S.map_query || S.address || S.shop_name || 'Mizara');
+    if ($('catVisit')) $('catVisit').href = 'https://www.google.com/maps/dir/?api=1&destination=' + q;
+    if ($('catShop')) $('catShop').href = shopUrl();
 
     whyBlock('whyGrid');
     renderHours('hoursTable');
@@ -450,6 +450,7 @@
     $('statYears').textContent = years > 0 ? years + '+' : (since || '—');
     $('statYearsLabel').textContent = years > 0 ? 'years serving our customers' : 'the year we opened';
     $('statCollections').textContent = (site.collections || []).length;
+    document.querySelectorAll('[data-shop]').forEach(function (a) { a.href = shopUrl(); });
     var items = (site.collections || []).reduce(function (s, c) { return s + (c.wc_product_count || 0); }, 0);
     $('statItems').textContent = items ? items + '+' : '100s';
 

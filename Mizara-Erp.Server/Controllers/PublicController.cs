@@ -59,13 +59,9 @@ namespace Mizara_Erp.Server.Controllers
             var urls = new List<(string loc, string freq, string pri)>
             {
                 ($"{baseUrl}/", "weekly", "1.0"),
-                ($"{baseUrl}/collections.html", "weekly", "0.9"),
                 ($"{baseUrl}/about.html", "monthly", "0.7"),
                 ($"{baseUrl}/contact.html", "monthly", "0.8"),
             };
-            urls.AddRange(site.collections
-                .Where(c => !string.IsNullOrWhiteSpace(c.wc_slug))
-                .Select(c => ($"{baseUrl}/collections.html?c={Uri.EscapeDataString(c.wc_slug!)}", "weekly", "0.8")));
 
             var sb = new System.Text.StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");

@@ -5,9 +5,9 @@ Multi-page website for the shop at **https://mizarafancy.com**, with **all conte
 ## Pages
 | Page | Shows |
 | :--- | :--- |
-| `index.html` (Home) | Hero slider (WebSlides), promise strip, about snippet, collections (6), featured products (`wp_featured_yn`), why-us, visit (hours + map), contact band |
+| `index.html` (Home) | Hero slider (WebSlides; old `collections.html` button links go to the online shop), promise strip, about snippet, **Our Categories** (`#categories`: WebCollections tiles linking to the online shop + "Visit our store" (directions) / "Shop online"), why-us, visit (hours + map), contact band. No product listing: buying is in the store or at shop.mizarafancy.com |
 | `about.html` | Story (`about_text`), stats (years since `since_year`, collection / item counts), promise cards (`about_promise`), why-us |
-| `collections.html` | All collections + all products; `?c=<slug>` = one collection (chips to switch). Product cards: badge, price / old price / % off / "Ask for price", stock (In stock / Only N left / Out of stock, from `wp_stock`), colour swatches (`wp_colors`; a colour photo swaps the card photo and the colour goes into the WhatsApp message), WhatsApp + Enquire buttons |
+| `collections.html` | **Removed (Dec 2026)**: now only redirects to `/#categories` (old links / search results). Website Products (below) are no longer shown on the site; the code (`pageCollections`, `productCard`) is kept. Was: all collections + all products; `?c=<slug>` = one collection (chips to switch). Product cards: badge, price / old price / % off / "Ask for price", stock (In stock / Only N left / Out of stock, from `wp_stock`), colour swatches (`wp_colors`; a colour photo swaps the card photo and the colour goes into the WhatsApp message), WhatsApp + Enquire buttons |
 | `contact.html` | Call / WhatsApp / Email / Visit cards, enquiry form (→ WebEnquiries), hours, map, directions. `?product=<id>&name=` prefills the subject |
 
 ## Code
