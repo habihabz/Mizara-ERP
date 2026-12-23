@@ -17,10 +17,15 @@
             <option *ngFor="let c of collections" [ngValue]="c.wc_id">{{ c.wc_name }}</option>
           </select>
         </div>
-        <div class="col-md-6 text-muted small pb-2">
+        <div class="col-md-5 text-muted small pb-2">
           <i class="fa fa-info-circle"></i> Tick <b>Show on home page</b> to feature a product in "Trending". Leave the price blank to show "Ask for price".
+          Products linked to a Qbizo item get their price and stock from Qbizo every 30 minutes.
         </div>
-        <div class="col-md-3 text-right">
+        <div class="col-md-4 text-right">
+          <button type="button" class="btn btn-outline-secondary mr-1" (click)="syncAll()" [disabled]="syncing"
+            title="Copy selling price, MRP and stock from Qbizo to the linked products now">
+            <i class="fa" [ngClass]="syncing ? 'fa-spinner fa-spin' : 'fa-refresh'"></i> Update from Qbizo
+          </button>
           <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add product</button>
         </div>
       </div>
@@ -42,6 +47,29 @@
       <div class="modal-body">
         <div class="row">
           <div class="col-md-7">
+            <div class="form-group wp-qbizo">
+              <label>Qbizo item <small class="text-muted">(price, MRP and stock come from it)</small></label>
+              <div *ngIf="product.wp_qbizo_item" class="wp-linked">
+                <i class="fa fa-link"></i> {{ qLinked }}
+                <button type="button" class="btn btn-link btn-sm p-0 ml-2" (click)="unlinkQbizo()">Unlink</button>
+              </div>
+              <div *ngIf="!product.wp_qbizo_item" class="input-group input-group-sm">
+                <input class="form-control" [(ngModel)]="qText" (keyup.enter)="searchQbizo()" [disabled]="!qbizoReady"
+                  [placeholder]="qbizoReady ? 'Search by name, code or barcode' : 'Qbizo is not connected'">
+                <div class="input-group-append">
+                  <button type="button" class="btn btn-outline-secondary" (click)="searchQbizo()" [disabled]="!qbizoReady || qSearching">
+                    <i class="fa" [ngClass]="qSearching ? 'fa-spinner fa-spin' : 'fa-search'"></i>
+                  </button>
+                </div>
+              </div>
+              <div *ngIf="qError" class="small text-danger mt-1">{{ qError }}</div>
+              <div *ngIf="qResults.length" class="wp-qlist">
+                <button type="button" *ngFor="let r of qResults" class="wp-qrow" (click)="linkQbizo(r)">
+                  <span><b>{{ r.item }}</b><small class="d-block text-muted">{{ r.code }} · {{ r.category }} / {{ r.item_group }}</small></span>
+                  <span class="text-right">₹{{ r.sell_price | number:'1.0-2' }}<small class="d-block text-muted">Stock {{ r.stock | number:'1.0-0' }}</small></span>
+                </button>
+              </div>
+            </div>
             <div class="form-group"><label>Product name *</label><input class="form-control" maxlength="150" [(ngModel)]="product.wp_name"></div>
             <div class="form-group"><label>Collection *</label>
               <select class="form-control" [(ngModel)]="product.wp_collection">
@@ -50,9 +78,13 @@
             </div>
             <div class="form-group"><label>Description</label><textarea class="form-control" rows="3" maxlength="1000" [(ngModel)]="product.wp_description"></textarea></div>
             <div class="row">
-              <div class="col-6 form-group"><label>Price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_price" placeholder="Ask for price"></div>
-              <div class="col-6 form-group"><label>Old price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_old_price" placeholder="Shown crossed out"></div>
+              <div class="col-4 form-group"><label>Price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_price" placeholder="Ask for price"></div>
+              <div class="col-4 form-group"><label>Old price</label><input type="number" min="0" step="0.01" class="form-control" [(ngModel)]="product.wp_old_price" placeholder="Crossed out"></div>
+              <div class="col-4 form-group"><label>Stock</label><input type="number" min="0" step="1" class="form-control" [(ngModel)]="product.wp_stock" placeholder="Not shown"></div>
             </div>
+            <small *ngIf="product.wp_qbizo_item" class="text-muted d-block mb-2" style="margin-top:-8px">
+              Price, old price and stock are refreshed from Qbizo every 30 minutes.
+            </small>
             <div class="row">
               <div class="col-4 form-group"><label>Badge</label>
                 <input class="form-control" maxlength="30" list="wpBadges" [(ngModel)]="product.wp_badge" placeholder="None">
@@ -67,6 +99,26 @@
               <input type="checkbox" class="custom-control-input" id="wpFeatured" [checked]="product.wp_featured_yn === 'Y'"
                 (change)="product.wp_featured_yn = $any($event.target).checked ? 'Y' : 'N'">
               <label class="custom-control-label" for="wpFeatured">Show on home page (Trending)</label>
+            </div>
+
+            <div class="wp-colors mt-3">
+              <label class="mb-1">Colours <small class="text-muted">(swatches on the website; a colour photo replaces the main photo when chosen)</small></label>
+              <div class="wp-presets">
+                <button type="button" *ngFor="let c of colorPresets" class="wp-preset" (click)="addColor(c)" [title]="'Add ' + c.name">
+                  <span [style.background]="c.hex"></span>{{ c.name }}
+                </button>
+                <button type="button" class="wp-preset" (click)="addColor()"><i class="fa fa-plus"></i> Other</button>
+              </div>
+              <div *ngFor="let c of colors; let i = index" class="wp-color-row">
+                <input type="color" class="wp-swatch" [(ngModel)]="c.hex" title="Pick the colour">
+                <input class="form-control form-control-sm" maxlength="30" [(ngModel)]="c.name" placeholder="Colour name">
+                <div class="wp-cimg"><app-web-image-picker [(fileName)]="c.image" ratio="1 / 1" hint=""></app-web-image-picker></div>
+                <div class="btn-group btn-group-sm">
+                  <button type="button" class="btn btn-light" (click)="moveColor(i, -1)" [disabled]="i === 0" title="Up"><i class="fa fa-arrow-up"></i></button>
+                  <button type="button" class="btn btn-light" (click)="moveColor(i, 1)" [disabled]="i === colors.length - 1" title="Down"><i class="fa fa-arrow-down"></i></button>
+                  <button type="button" class="btn btn-light text-danger" (click)="removeColor(i)" title="Remove"><i class="fa fa-times"></i></button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="col-md-5">

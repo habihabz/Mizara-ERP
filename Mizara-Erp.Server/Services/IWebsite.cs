@@ -19,6 +19,8 @@ namespace Mizara_Erp.Server.Services
         List<WebProduct> getWebProducts(int collection, bool activeOnly, bool featuredOnly = false, string collectionSlug = "");
         DbResult createOrUpdateWebProduct(WebProduct product, int user);
         DbResult deleteWebProduct(int id);
+        /// <summary>Copy selling price, MRP and stock from Qbizo to every product linked to a Qbizo item.</summary>
+        Task<DbResult> syncWebProductsFromQbizo(CancellationToken ct);
 
         List<WebEnquiry> getWebEnquiries(WebEnquiryFilter filter);
         DbResult createWebEnquiry(WebEnquiryForm form, string ip);

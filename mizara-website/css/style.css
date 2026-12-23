@@ -332,3 +332,145 @@ a.contact-card:hover { transform: translateY(-4px); border-bottom-color: var(--g
 
 /* Slides after the first use <h2> (one <h1> per page for SEO) but look the same */
 .slide-content h2.slide-title { font-size: clamp(2.8rem, 7vw, 5.6rem); font-weight: 600; margin-bottom: 1.2rem; }
+
+/* ---------- Product extras: colours, stock, discount ---------- */
+.swatches { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: 0 0 .7rem; }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d6ccb8; padding: 0; cursor: pointer;
+  transition: transform .15s, box-shadow .15s; }
+.swatch:hover { transform: scale(1.1); }
+.swatch.on { box-shadow: 0 0 0 2px var(--gold-dark); }
+.swatch-name { font-size: .78rem; color: var(--muted); margin-left: .2rem; }
+.price-row { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.price .off { font-family: var(--sans); font-size: .72rem; font-weight: 500; color: #1d7a46; margin-left: .45rem; letter-spacing: .02em; }
+.stock { font-size: .74rem; font-weight: 500; letter-spacing: .03em; white-space: nowrap; }
+.stock::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: .35rem; vertical-align: 1px; background: currentColor; }
+.stock.in { color: #1d7a46; }
+.stock.low { color: #b26a00; }
+.stock.out { color: #a33; }
+.sold-out { position: absolute; inset: auto 0 0 0; background: rgba(4,51,37,.82); color: var(--gold-light); text-align: center; font-size: .72rem;
+  letter-spacing: .18em; text-transform: uppercase; padding: .45rem; }
+.btn-wa { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.btn-wa svg { width: 16px; height: 16px; flex: none; }
+
+/* =====================================================================
+   Phones: compact, no tall boxes (≤ 560 px)
+   ===================================================================== */
+@media (max-width: 560px) {
+  body { font-size: 15px; line-height: 1.6; }
+  .section { padding: 3rem 0; }
+  .section-head { margin-bottom: 1.6rem; }
+  .section-head .sub { font-size: .92rem; }
+  h2 { font-size: 1.75rem; }
+  .eyebrow { font-size: .7rem; letter-spacing: .22em; margin-bottom: .6rem; }
+  .btn { padding: .75rem 1.3rem; font-size: .74rem; }
+  .brand img { height: 40px; }
+
+  /* Hero: shorter, text sits at the bottom over a soft shade so the photo shows */
+  .hero { height: 78vh; min-height: 500px; max-height: 680px; }
+  .slide { align-items: flex-end; padding-bottom: 6.2rem; }
+  .slide.has-photo::before { background: linear-gradient(180deg, rgba(4,51,37,.15) 0%, rgba(4,51,37,.35) 40%, rgba(4,51,37,.94) 100%); }
+  .slide-content h1, .slide-content h2.slide-title { font-size: 2.3rem; margin-bottom: .6rem; }
+  .slide-content .lead { font-size: .98rem; margin-bottom: 1.2rem; }
+  .hero-controls { bottom: 1.4rem; }
+  .hero-btn { width: 38px; height: 38px; font-size: 1.3rem; }
+
+  /* Promise strip: 2 × 2 small tiles instead of four tall rows */
+  .promise-grid { grid-template-columns: 1fr 1fr; }
+  .promise { padding: .85rem .5rem; gap: .55rem; border-right: 0; border-bottom: 0; }
+  .promise b { font-size: .84rem; line-height: 1.25; }
+  .promise small { font-size: .72rem; line-height: 1.3; display: block; }
+  .promise .ico { width: 26px; height: 26px; }
+
+  /* About: drop the big logo box */
+  .about-visual { display: none; }
+  .about-actions { margin-top: 1.2rem; gap: 1rem; }
+
+  /* Collections: 2-column photo tiles */
+  .card-grid { grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .card { padding: 1rem .9rem; border-top-width: 2px; box-shadow: 0 3px 12px rgba(7,83,61,.07); }
+  .card:hover { transform: none; }
+  a.card { padding: 0; overflow: hidden; }
+  a.card .card-photo { margin: 0 0 .1rem; aspect-ratio: 1 / 1; border-radius: 0; }
+  a.card h3 { font-size: 1.05rem; margin: .55rem .7rem .15rem; }
+  a.card p { display: none; }
+  a.card .more { display: inline-block; font-size: .66rem; margin: 0 .7rem .7rem; }
+  a.card .count { float: none; display: block; margin: -.5rem .7rem .7rem; font-size: .68rem; }
+  a.card .card-ico { width: 44px; height: 44px; margin: 1rem .7rem .2rem; }
+  a.card .card-ico svg { width: 22px; height: 22px; }
+
+  /* Products: tight 2-column cards */
+  .product-grid { grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .product { box-shadow: 0 3px 12px rgba(7,83,61,.08); }
+  .product:hover { transform: none; }
+  .product-body { padding: .65rem .7rem .8rem; }
+  .product-cat { font-size: .6rem; letter-spacing: .12em; }
+  .product-body h3 { font-size: 1.02rem; margin: .15rem 0 .35rem; line-height: 1.2; }
+  .badge { top: 8px; left: 8px; font-size: .6rem; padding: .2rem .45rem; }
+  .swatches { gap: .3rem; margin-bottom: .45rem; }
+  .swatch { width: 18px; height: 18px; }
+  .swatch-name { font-size: .68rem; }
+  .price { font-size: 1.12rem; }
+  .price s { font-size: .82rem; margin-left: .25rem; }
+  .price .off { display: block; margin: 0; font-size: .66rem; }
+  .price-row { flex-direction: column; align-items: flex-start; gap: .1rem; }
+  .stock { font-size: .68rem; }
+  .product-actions { flex-direction: row; margin-top: auto; padding-top: .6rem; }
+  .product-actions .wa-long { display: none; }
+  .product-actions .btn-wa { padding: .55rem .4rem; font-size: .64rem; letter-spacing: .04em; }
+  .product-actions .btn-wa span { white-space: nowrap; }
+  .product-actions .btn-enq { display: none; }
+
+  /* Why: 2 × 2 compact */
+  .why-grid { grid-template-columns: 1fr 1fr; gap: 1.2rem .9rem; }
+  .why-item { padding-top: .8rem; }
+  .why-item .num { font-size: 1.6rem; }
+  .why-item h3 { font-size: 1.08rem; margin-top: .4rem; }
+  .why-item p { font-size: .82rem; line-height: 1.45; }
+
+  /* Visit + map */
+  .visit-actions { margin-top: 1.2rem; }
+  .visit-actions .btn { flex: 1; text-align: center; }
+  .map, .map iframe { min-height: 240px; }
+  .map { border-width: 3px; }
+
+  /* Contact band */
+  .contact-band { padding: 2.2rem 0; }
+  .contact-actions { width: 100%; }
+  .contact-actions .btn { flex: 1; text-align: center; }
+
+  /* Footer: brand on top, two link columns side by side */
+  .site-footer { padding-top: 2.6rem; font-size: .9rem; }
+  .footer-grid { grid-template-columns: 1fr 1fr; gap: 1.6rem 1.2rem; }
+  .footer-grid > :first-child, .footer-grid > :last-child { grid-column: 1 / -1; }
+  .footer-logo { height: 44px; }
+  .footer-bottom { margin-top: 2rem; }
+
+  /* Inner pages */
+  .page-hero { padding: 6.5rem 0 2.4rem; }
+  .page-hero h1 { font-size: 2.2rem; }
+  .chips { gap: .4rem; margin-bottom: 1.4rem; flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: .3rem; -webkit-overflow-scrolling: touch; }
+  .chip { white-space: nowrap; padding: .4rem .9rem; font-size: .8rem; }
+  .contact-cards { grid-template-columns: 1fr 1fr; gap: .75rem; margin-bottom: 2rem; }
+  .contact-card { padding: 1rem .7rem; }
+  .contact-card .card-ico { width: 42px; height: 42px; margin-bottom: .5rem; }
+  .contact-card .card-ico svg { width: 20px; height: 20px; }
+  .contact-card p { font-size: .82rem; }
+  .promise-cards { gap: .8rem; }
+  .promise-card { padding: 1.1rem 1.2rem; }
+  .promise-card h3 { font-size: 1.15rem; }
+  .stats { grid-template-columns: repeat(3, 1fr); gap: .8rem; }
+  .stat b { font-size: 1.8rem; }
+  .stat span { font-size: .72rem; }
+  .wa-float { width: 50px; height: 50px; right: 14px; bottom: 14px; }
+  .wa-float svg { width: 27px; height: 27px; }
+}
+
+/* Shop link in the menu (goes to the online shop, shop.mizarafancy.com) */
+.main-nav a.nav-shop { display: inline-flex; align-items: center; gap: .4rem; color: var(--gold-light); border: 1px solid rgba(207,168,110,.55);
+  border-radius: 20px; padding: .3rem .9rem; }
+.main-nav a.nav-shop::after { display: none; }
+.main-nav a.nav-shop:hover { background: var(--gold); color: var(--green-deep); }
+.nav-shop svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 860px) {
+  .main-nav a.nav-shop { border: 0; border-top: 1px solid rgba(255,255,255,.06); border-radius: 0; padding: 1rem 4%; font-weight: 500; }
+}

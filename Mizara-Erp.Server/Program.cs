@@ -179,6 +179,7 @@ builder.Services.AddTransient<ShopOrderFlow>();
 builder.Services.AddSingleton<DelhiveryClient>();
 builder.Services.AddSingleton<RazorpayClient>();
 builder.Services.AddHostedService<ShopOrderWorker>();
+builder.Services.AddHostedService<WebStockSyncWorker>();   // website product price / stock from Qbizo every 30 min
 builder.Services.AddTransient<IBankAccount, BankAccountRepository>();
 builder.Services.AddTransient<IDailyCash, DailyCashRepository>();
 builder.Services.AddTransient<IExpense, ExpenseRepository>();

@@ -148,7 +148,8 @@
         };
         if (p.wp_price != null) {
           prod.offers = { '@type': 'Offer', price: Number(p.wp_price).toFixed(2), priceCurrency: cur,
-            availability: 'https://schema.org/InStock', url: base + path, seller: { '@id': base + '/#store' } };
+            availability: p.wp_stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+            url: base + path, seller: { '@id': base + '/#store' } };
         }
         return { '@type': 'ListItem', position: i + 1, item: prod };
       })
@@ -187,6 +188,9 @@
 
   // ---------- Shell: header, footer, WhatsApp button ----------
   var NAV = [['home', 'index.html', 'Home'], ['about', 'about.html', 'About Us'], ['collections', 'collections.html', 'Collections'], ['contact', 'contact.html', 'Contact Us']];
+  // Online shop (separate site); setting "shop_url" can change it.
+  function shopUrl() { return safeUrl(S.shop_url) || 'https://shop.mizarafancy.com'; }
+  var BAG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 7h12l-1 13H7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>';
 
   function renderShell(site) {
     var cols = (site && site.collections) || [];
@@ -210,6 +214,7 @@
       '<a href="index.html" class="brand" aria-label="' + esc(name) + ' home"><img src="images/logo-light.png" alt="' + esc(name) + '" width="160" height="50"></a>' +
       '<nav class="main-nav" id="mainNav" aria-label="Main">' +
       NAV.map(function (n) { return '<a href="' + n[1] + '"' + (n[0] === PAGE ? ' class="active" aria-current="page"' : '') + '>' + n[2] + '</a>'; }).join('') +
+      '<a class="nav-shop" href="' + esc(shopUrl()) + '">' + BAG_SVG + 'Shop</a>' +
       '</nav>' +
       '<a class="btn btn-gold btn-sm header-cta" href="' + esc(waHref()) + '" target="_blank" rel="noopener">WhatsApp Us</a>' +
       '<button class="nav-toggle" id="navToggle" aria-label="Open menu" aria-expanded="false"><span></span><span></span><span></span></button>' +
@@ -223,7 +228,8 @@
       '<footer class="site-footer"><div class="container footer-grid">' +
       '<div><img src="images/logo-light.png" alt="' + esc(name) + '" class="footer-logo" loading="lazy">' +
       '<p class="muted">' + esc(S.tagline) + '</p><div class="socials">' + socials + '</div></div>' +
-      '<div><h4>Explore</h4><ul class="links">' + NAV.map(function (n) { return '<li><a href="' + n[1] + '">' + n[2] + '</a></li>'; }).join('') + '</ul></div>' +
+      '<div><h4>Explore</h4><ul class="links">' + NAV.map(function (n) { return '<li><a href="' + n[1] + '">' + n[2] + '</a></li>'; }).join('') +
+      '<li><a href="' + esc(shopUrl()) + '">Shop online</a></li></ul></div>' +
       '<div><h4>Collections</h4><ul class="links">' + cols.slice(0, 6).map(function (c) {
         return '<li><a href="collections.html?c=' + encodeURIComponent(c.wc_slug) + '">' + esc(c.wc_name) + '</a></li>';
       }).join('') + '</ul></div>' +
@@ -288,25 +294,79 @@
       '</a>';
   }
 
+  // Colour options from the ERP (JSON [{name, hex, image}]); only safe values pass.
+  function colorsOf(p) {
+    var list = [];
+    try { list = JSON.parse(p.wp_colors || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (c) { return c && c.name; }).slice(0, 12).map(function (c) {
+      return {
+        name: String(c.name).slice(0, 30),
+        hex: /^#[0-9a-f]{6}$/i.test(c.hex || '') ? c.hex : '#cccccc',
+        image: /^[\w.-]{1,100}$/.test(c.image || '') ? c.image : ''
+      };
+    });
+  }
+  function stockHtml(n) {
+    if (n == null) return '';
+    n = Number(n);
+    if (n <= 0) return '<span class="stock out">Out of stock</span>';
+    if (n <= 5) return '<span class="stock low">Only ' + n + ' left</span>';
+    return '<span class="stock in">In stock</span>';
+  }
+  function waMsg(name, colour) {
+    return 'Hello ' + (S.shop_name || 'Mizara') + ', I am interested in "' + name + '"' + (colour ? ' (colour: ' + colour + ')' : '') + '. Is it available?';
+  }
+
   function productCard(p, iconKey) {
     var media = p.wp_image
       ? '<img src="' + esc(imgUrl(p.wp_image)) + '" alt="' + esc(p.wp_name) + '" loading="lazy">'
       : '<span class="ph">' + (ICONS[iconKey] || ICONS.gem) + '</span>';
+    var old = p.wp_price != null && p.wp_old_price != null && Number(p.wp_old_price) > Number(p.wp_price) ? Number(p.wp_old_price) : 0;
+    var off = old ? Math.round((old - Number(p.wp_price)) * 100 / old) : 0;
     var price = p.wp_price == null
       ? '<div class="price ask">Ask for price</div>'
-      : '<div class="price">' + priceText(p.wp_price) +
-        (p.wp_old_price != null && Number(p.wp_old_price) > Number(p.wp_price) ? '<s>' + priceText(p.wp_old_price) + '</s>' : '') + '</div>';
-    var msg = 'Hello ' + (S.shop_name || 'Mizara') + ', I am interested in "' + p.wp_name + '". Is it available?';
-    return '<article class="product reveal">' +
-      '<div class="product-img">' + media + (p.wp_badge ? '<span class="badge">' + esc(p.wp_badge) + '</span>' : '') + '</div>' +
+      : '<div class="price">' + priceText(p.wp_price) + (old ? '<s>' + priceText(old) + '</s>' : '') +
+        (off >= 5 ? '<span class="off">' + off + '% off</span>' : '') + '</div>';
+    var cols = colorsOf(p);
+    var sw = cols.length
+      ? '<div class="swatches" role="group" aria-label="Colours">' + cols.map(function (c) {
+          return '<button type="button" class="swatch" style="background:' + c.hex + '" title="' + esc(c.name) + '" aria-label="' + esc(c.name) + '"' +
+            ' data-colour="' + esc(c.name) + '"' + (c.image ? ' data-img="' + esc(imgUrl(c.image)) + '"' : '') + '></button>';
+        }).join('') + '<span class="swatch-name">' + cols.length + ' colour' + (cols.length > 1 ? 's' : '') + '</span></div>'
+      : '';
+    return '<article class="product reveal" data-name="' + esc(p.wp_name) + '"' + (p.wp_image ? ' data-img="' + esc(imgUrl(p.wp_image)) + '"' : '') + '>' +
+      '<div class="product-img">' + media + (p.wp_badge ? '<span class="badge">' + esc(p.wp_badge) + '</span>' : '') +
+      (p.wp_stock === 0 ? '<span class="sold-out">Sold out</span>' : '') + '</div>' +
       '<div class="product-body">' +
       (p.wp_collection_name ? '<span class="product-cat">' + esc(p.wp_collection_name) + '</span>' : '') +
-      '<h3>' + esc(p.wp_name) + '</h3><p>' + esc(p.wp_description) + '</p>' + price +
+      '<h3>' + esc(p.wp_name) + '</h3><p>' + esc(p.wp_description) + '</p>' + sw +
+      '<div class="price-row">' + price + stockHtml(p.wp_stock) + '</div>' +
       '<div class="product-actions">' +
-      '<a class="btn btn-gold" href="' + esc(waHref(msg)) + '" target="_blank" rel="noopener">WhatsApp</a>' +
-      '<a class="btn btn-outline" href="contact.html?product=' + p.wp_id + '&amp;name=' + encodeURIComponent(p.wp_name) + '#enquiry">Enquire</a>' +
+      '<a class="btn btn-gold btn-wa" href="' + esc(waHref(waMsg(p.wp_name))) + '" target="_blank" rel="noopener">' + WA_SVG + '<span>Order<span class="wa-long"> on WhatsApp</span></span></a>' +
+      '<a class="btn btn-outline btn-enq" href="contact.html?product=' + p.wp_id + '&amp;name=' + encodeURIComponent(p.wp_name) + '#enquiry">Enquire</a>' +
       '</div></div></article>';
   }
+
+  // Colour swatch: show that colour's photo (if any), name it, and put it in the WhatsApp message.
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.swatch') : null;
+    if (!b) return;
+    var card = b.closest('.product');
+    if (!card) return;
+    var on = !b.classList.contains('on');
+    card.querySelectorAll('.swatch.on').forEach(function (x) { x.classList.remove('on'); });
+    if (on) b.classList.add('on');
+    var colour = on ? b.getAttribute('data-colour') : '';
+    var img = card.querySelector('.product-img img');
+    var src = on && b.getAttribute('data-img') ? b.getAttribute('data-img') : card.getAttribute('data-img');
+    if (img && src) img.src = src;
+    var nameEl = card.querySelector('.swatch-name');
+    var total = card.querySelectorAll('.swatch').length;
+    if (nameEl) nameEl.textContent = colour || (total + ' colour' + (total > 1 ? 's' : ''));
+    var wa = card.querySelector('.btn-wa');
+    if (wa) wa.href = waHref(waMsg(card.getAttribute('data-name'), colour));
+  });
 
   function iconFor(p, cols) {
     var c = (cols || []).filter(function (x) { return x.wc_id === p.wp_collection; })[0];

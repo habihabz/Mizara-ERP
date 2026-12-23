@@ -67,6 +67,13 @@ namespace Mizara_Erp.Server.Models
         public DateTime? wp_cre_date { get; set; }
         public string? wp_collection_name { get; set; }
         public string? wp_collection_slug { get; set; }
+        /// <summary>Units in stock shown on the site (NULL = not shown).</summary>
+        public int? wp_stock { get; set; }
+        /// <summary>JSON list of colour options: [{"name":"Gold","hex":"#C9A227","image":"file or empty"}].</summary>
+        public string? wp_colors { get; set; }
+        /// <summary>Qbizo ItemMaster.ItemID: price, MRP and stock are copied from it.</summary>
+        public long? wp_qbizo_item { get; set; }
+        public DateTime? wp_synced { get; set; }
     }
 
     public class WebEnquiry

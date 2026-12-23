@@ -7,20 +7,21 @@ Multi-page website for the shop at **https://mizarafancy.com**, with **all conte
 | :--- | :--- |
 | `index.html` (Home) | Hero slider (WebSlides), promise strip, about snippet, collections (6), featured products (`wp_featured_yn`), why-us, visit (hours + map), contact band |
 | `about.html` | Story (`about_text`), stats (years since `since_year`, collection / item counts), promise cards (`about_promise`), why-us |
-| `collections.html` | All collections + all products; `?c=<slug>` = one collection (chips to switch). Product cards: badge, price / old price / "Ask for price", WhatsApp + Enquire buttons |
+| `collections.html` | All collections + all products; `?c=<slug>` = one collection (chips to switch). Product cards: badge, price / old price / % off / "Ask for price", stock (In stock / Only N left / Out of stock, from `wp_stock`), colour swatches (`wp_colors`; a colour photo swaps the card photo and the colour goes into the WhatsApp message), WhatsApp + Enquire buttons |
 | `contact.html` | Call / WhatsApp / Email / Visit cards, enquiry form (→ WebEnquiries), hours, map, directions. `?product=<id>&name=` prefills the subject |
 
 ## Code
 | File | Role |
 | :--- | :--- |
 | `js/site.js` | Loads `/api/Public/getSite` (sessionStorage cache 60 s), draws header/footer/WhatsApp button/announcement bar on every page, then the page by `<body data-page>`. **Every API value is escaped (`esc`) and links pass `safeUrl`** — keep it that way |
-| `css/style.css` | `:root` colours, sections, products, contact form; breakpoints 1024 / 860 / 560 px |
+| `css/style.css` | `:root` colours, sections, products, contact form; breakpoints 1024 / 860 / 560 px. The last block ("Phones", ≤ 560 px) keeps phones compact: 2-column collection and product tiles, 2 × 2 promise / why tiles, no about logo box, shorter hero with bottom text, small map |
 | `*.html` | Static fallback text (SEO / API down); `[data-s="<setting key>"]` elements are filled from settings. css/js links carry `?v=__V__` (replaced at publish) |
 
 Settings text conventions (ERP > Website Content): `hours`, `why_points`, `about_promise` = one line per row, `Title | Text`; `about_text` paragraphs separated by a blank line.
 
 ## API (ERP backend)
 - Admin (JWT): `WebsiteController` → `IWebsite` / `WebsiteRepository`; pages `website-content` (settings, slides, collections tabs), `website-products`, `website-enquiries`; shared `app-web-image-picker`.
+- Products can be linked to a Qbizo item (search in the product dialog, Qbizo `itemSearch`): selling price, MRP (as old price when higher) and stock are copied by `syncWebProductsFromQbizo` (button **Update from Qbizo**) and every 30 minutes by `WebStockSyncWorker` (Qbizo `itemDetail` per item → `setWebProductsFromQbizo`). Colours are typed in the ERP (Qbizo batch colours are empty).
 - Public (anonymous): `PublicController` at `/api/Public/` — `GET getSite`, `GET getProducts?collection=<slug>`, `GET image/<file>`, `POST sendEnquiry` (rate limit 5 / 10 min / IP, honeypot field `website`, max 20 / day / IP in SQL). This path is exempt from the origin / mobile-key gate in `Program.cs`, so **never add private data here**.
 - Images: `<FileLocation>/website/` (server `/var/mizara/attachments/website`), JPG/PNG/WEBP ≤ 5 MB, content-checked.
 - SQL: `db/create_website.sql` (run with `sqlcmd -f 65001`).

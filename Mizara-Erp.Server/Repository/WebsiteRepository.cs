@@ -15,12 +15,14 @@ namespace Mizara_Erp.Server.Repository
         private readonly DBContext db;
         private readonly IConfiguration config;
         private readonly IWebHostEnvironment env;
+        private readonly IQbizo qbizo;
 
-        public WebsiteRepository(DBContext _db, IConfiguration _config, IWebHostEnvironment _env)
+        public WebsiteRepository(DBContext _db, IConfiguration _config, IWebHostEnvironment _env, IQbizo _qbizo)
         {
             db = _db;
             config = _config;
             env = _env;
+            qbizo = _qbizo;
         }
 
         private static SqlParameter param(string name, SqlDbType type, object? value) =>
@@ -79,6 +81,30 @@ namespace Mizara_Erp.Server.Repository
             write("createOrUpdateWebProduct", JsonSerializer.Serialize(product), user);
 
         public DbResult deleteWebProduct(int id) => byId("deleteWebProduct", id);
+
+        public async Task<DbResult> syncWebProductsFromQbizo(CancellationToken ct)
+        {
+            var items = getWebProducts(0, false).Where(p => p.wp_qbizo_item > 0).Select(p => p.wp_qbizo_item!.Value).Distinct().ToList();
+            if (items.Count == 0) return new DbResult { id = 0, message = "No product is linked to a Qbizo item" };
+
+            static decimal? dec(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v) : null;
+            var rows = new List<object>();
+            foreach (var item in items)
+            {
+                var res = await qbizo.runReport(new QbizoReportRequest
+                {
+                    name = "itemDetail",
+                    @params = new() { ["id"] = JsonSerializer.SerializeToElement(item) }
+                }, ct);
+                if (!res.ok) return new DbResult { id = 0, message = res.message ?? "Qbizo is not reachable" };
+                var row = res.sets?.FirstOrDefault()?.FirstOrDefault();
+                if (row == null) continue;   // item deleted in Qbizo: leave the product as it is
+                rows.Add(new { item, price = dec(row, "sell_price"), mrp = dec(row, "mrp"), stock = dec(row, "stock") ?? 0 });
+            }
+            return db.Set<DbResult>().FromSqlRaw("EXEC dbo.setWebProductsFromQbizo @json",
+                    param("json", SqlDbType.NVarChar, JsonSerializer.Serialize(rows)))
+                .ToList().FirstOrDefault() ?? new DbResult();
+        }
 
         // ─── Enquiries ────────────────────────────────────────
         public List<WebEnquiry> getWebEnquiries(WebEnquiryFilter filter) =>

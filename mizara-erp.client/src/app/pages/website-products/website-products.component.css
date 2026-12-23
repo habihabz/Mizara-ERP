@@ -1,1 +1,16 @@
 /* Shared brand button (.btn-brand) lives in src/styles.css */
+.wp-linked { background: #eef6f1; border: 1px solid #cfe5d8; border-radius: 4px; padding: 6px 10px; font-size: 13px; color: #07533D; }
+.wp-qlist { border: 1px solid #dfe3e6; border-radius: 4px; max-height: 240px; overflow-y: auto; margin-top: 4px; }
+.wp-qrow { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; background: #fff; border: 0;
+  border-bottom: 1px solid #eef0f2; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+.wp-qrow:hover { background: #f4f8f6; }
+.wp-presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.wp-preset { border: 1px solid #d6dadd; background: #fff; border-radius: 14px; padding: 2px 9px 2px 4px; font-size: 12px; cursor: pointer; }
+.wp-preset:hover { border-color: #CFA86E; }
+.wp-preset span { display: inline-block; width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); margin-right: 4px; vertical-align: -2px; }
+.wp-color-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed #e3e6e8; }
+.wp-swatch { width: 34px; height: 30px; padding: 0; border: 1px solid #ccc; border-radius: 4px; flex: none; cursor: pointer; }
+.wp-cimg { width: 110px; flex: none; font-size: 11px; }
+.wp-cimg ::ng-deep .wip-preview { max-width: 54px; }
+.wp-cimg ::ng-deep .wip-actions { flex-wrap: wrap; margin: 4px 0 0; }
+.wp-cimg ::ng-deep .wip-actions .btn { padding: 0 5px; font-size: 11px; }

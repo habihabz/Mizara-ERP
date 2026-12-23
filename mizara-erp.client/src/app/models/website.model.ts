@@ -48,6 +48,20 @@ export class WebProduct {
   wp_sort = 0;
   wp_active_yn = 'Y';
   wp_collection_name?: string;
+  /** Units in stock shown on the website (null = not shown). */
+  wp_stock: number | null = null;
+  /** JSON list of WebColor. */
+  wp_colors: string | null = null;
+  /** Qbizo ItemID: price, MRP and stock are copied from it. */
+  wp_qbizo_item: number | null = null;
+  wp_synced?: string | null;
+}
+
+/** One colour option of a website product; a colour photo replaces the main photo when the colour is chosen. */
+export interface WebColor {
+  name: string;
+  hex: string;
+  image: string | null;
 }
 
 export interface WebEnquiry {

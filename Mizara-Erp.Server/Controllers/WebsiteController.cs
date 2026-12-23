@@ -56,6 +56,9 @@ namespace Mizara_Erp.Server.Controllers
         public IActionResult createOrUpdateWebProduct([FromBody] WebSaveRequest<WebProduct> request) =>
             request.item == null ? BadRequest() : Ok(iweb.createOrUpdateWebProduct(request.item, request.user));
 
+        [HttpPost("syncWebProductsFromQbizo")]
+        public async Task<IActionResult> syncWebProductsFromQbizo(CancellationToken ct) => Ok(await iweb.syncWebProductsFromQbizo(ct));
+
         [HttpPost("deleteWebProduct")]
         public IActionResult deleteWebProduct([FromBody] WebIdRequest request) => Ok(iweb.deleteWebProduct(request.id));
 

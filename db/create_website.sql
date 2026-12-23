@@ -79,6 +79,17 @@ CREATE TABLE dbo.WebProducts
 );
 GO
 
+-- Stock, colour options and the Qbizo link (added after the first release).
+--   wp_stock      : units in stock shown on the site (NULL = not shown); filled from Qbizo for linked products
+--   wp_colors     : JSON list [{"name":"Gold","hex":"#C9A227","image":"<file or empty>"}] (colour swatches; a colour photo replaces the main one)
+--   wp_qbizo_item : Qbizo ItemMaster.ItemID; "Update from Qbizo" copies its selling price, MRP and stock
+--   wp_synced     : when price / stock last came from Qbizo
+IF COL_LENGTH('dbo.WebProducts', 'wp_stock') IS NULL ALTER TABLE dbo.WebProducts ADD wp_stock INT NULL;
+IF COL_LENGTH('dbo.WebProducts', 'wp_colors') IS NULL ALTER TABLE dbo.WebProducts ADD wp_colors NVARCHAR(2000) NULL;
+IF COL_LENGTH('dbo.WebProducts', 'wp_qbizo_item') IS NULL ALTER TABLE dbo.WebProducts ADD wp_qbizo_item BIGINT NULL;
+IF COL_LENGTH('dbo.WebProducts', 'wp_synced') IS NULL ALTER TABLE dbo.WebProducts ADD wp_synced DATETIME NULL;
+GO
+
 IF OBJECT_ID('dbo.WebEnquiries', 'U') IS NULL
 CREATE TABLE dbo.WebEnquiries
 (
@@ -338,36 +349,58 @@ AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @id INT, @collection INT, @name NVARCHAR(150), @desc NVARCHAR(1000), @price DECIMAL(12,2), @old DECIMAL(12,2),
-            @badge NVARCHAR(30), @image VARCHAR(100), @featured CHAR(1), @sort INT, @active CHAR(1);
+            @badge NVARCHAR(30), @image VARCHAR(100), @featured CHAR(1), @sort INT, @active CHAR(1),
+            @stock INT, @colors NVARCHAR(2000), @qbizo BIGINT;
     SELECT @id = ISNULL(wp_id, 0), @collection = NULLIF(wp_collection, 0), @name = LTRIM(RTRIM(wp_name)),
            @desc = NULLIF(LTRIM(RTRIM(wp_description)), ''), @price = wp_price, @old = wp_old_price,
            @badge = NULLIF(LTRIM(RTRIM(wp_badge)), ''), @image = NULLIF(wp_image, ''),
            @featured = CASE WHEN wp_featured_yn = 'Y' THEN 'Y' ELSE 'N' END, @sort = ISNULL(wp_sort, 0),
-           @active = CASE WHEN wp_active_yn = 'N' THEN 'N' ELSE 'Y' END
+           @active = CASE WHEN wp_active_yn = 'N' THEN 'N' ELSE 'Y' END,
+           @stock = wp_stock, @colors = NULLIF(LTRIM(RTRIM(wp_colors)), ''), @qbizo = NULLIF(wp_qbizo_item, 0)
     FROM OPENJSON(@json) WITH (wp_id INT, wp_collection INT, wp_name NVARCHAR(150), wp_description NVARCHAR(1000),
          wp_price DECIMAL(12,2), wp_old_price DECIMAL(12,2), wp_badge NVARCHAR(30), wp_image VARCHAR(100),
-         wp_featured_yn CHAR(1), wp_sort INT, wp_active_yn CHAR(1));
+         wp_featured_yn CHAR(1), wp_sort INT, wp_active_yn CHAR(1), wp_stock INT, wp_colors NVARCHAR(2000), wp_qbizo_item BIGINT);
+    IF @colors = '[]' SET @colors = NULL;
 
     IF ISNULL(@name, '') = '' BEGIN SELECT 0 AS id, 'Name is required' AS message; RETURN; END;
     IF @collection IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.WebCollections WHERE wc_id = @collection)
     BEGIN SELECT 0 AS id, 'Please choose a collection' AS message; RETURN; END;
     IF @price < 0 OR @old < 0 BEGIN SELECT 0 AS id, 'Price cannot be negative' AS message; RETURN; END;
+    IF @stock < 0 SET @stock = 0;
+    IF @colors IS NOT NULL AND ISJSON(@colors) = 0 BEGIN SELECT 0 AS id, 'Colour list is not valid' AS message; RETURN; END;
 
     IF @id > 0 AND EXISTS (SELECT 1 FROM dbo.WebProducts WHERE wp_id = @id)
     BEGIN
         UPDATE dbo.WebProducts SET wp_collection = @collection, wp_name = @name, wp_description = @desc, wp_price = @price,
                wp_old_price = @old, wp_badge = @badge, wp_image = @image, wp_featured_yn = @featured, wp_sort = @sort,
-               wp_active_yn = @active
+               wp_active_yn = @active, wp_stock = @stock, wp_colors = @colors,
+               wp_synced = CASE WHEN ISNULL(wp_qbizo_item, 0) = ISNULL(@qbizo, 0) THEN wp_synced END, wp_qbizo_item = @qbizo
         WHERE wp_id = @id;
         SELECT @id AS id, 'Success' AS message;
     END
     ELSE
     BEGIN
         INSERT INTO dbo.WebProducts (wp_collection, wp_name, wp_description, wp_price, wp_old_price, wp_badge, wp_image,
-                                     wp_featured_yn, wp_sort, wp_active_yn, wp_cre_by)
-        VALUES (@collection, @name, @desc, @price, @old, @badge, @image, @featured, @sort, @active, @user);
+                                     wp_featured_yn, wp_sort, wp_active_yn, wp_stock, wp_colors, wp_qbizo_item, wp_cre_by)
+        VALUES (@collection, @name, @desc, @price, @old, @badge, @image, @featured, @sort, @active, @stock, @colors, @qbizo, @user);
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Success' AS message;
     END
+END;
+GO
+
+/* Price / stock from Qbizo for linked products. @json = [{"item":123,"price":250.00,"mrp":299.00,"stock":7}]
+   (the server reads Qbizo and calls this). Price = Qbizo selling price; old price = MRP when higher, else cleared. */
+CREATE OR ALTER PROCEDURE dbo.setWebProductsFromQbizo @json NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE p SET wp_price = CASE WHEN j.price > 0 THEN j.price ELSE p.wp_price END,
+                 wp_old_price = CASE WHEN j.price > 0 THEN CASE WHEN j.mrp > j.price THEN j.mrp END ELSE p.wp_old_price END,
+                 wp_stock = CASE WHEN j.stock < 0 THEN 0 ELSE CAST(FLOOR(j.stock) AS INT) END,
+                 wp_synced = dbo.GetGulfTime()
+    FROM dbo.WebProducts p
+    JOIN OPENJSON(@json) WITH (item BIGINT, price DECIMAL(12,2), mrp DECIMAL(12,2), stock DECIMAL(18,3)) j ON j.item = p.wp_qbizo_item;
+    SELECT @@ROWCOUNT AS id, CONCAT(@@ROWCOUNT, ' product(s) updated') AS message;
 END;
 GO
 

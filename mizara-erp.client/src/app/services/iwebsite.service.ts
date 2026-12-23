@@ -61,6 +61,10 @@ export class IWebsiteService {
   saveProduct(item: WebProduct, user: number): Observable<DbResult> {
     return this.http.post<DbResult>(`${this.apiUrl}/createOrUpdateWebProduct`, { item, user });
   }
+  /** Copies selling price, MRP and stock from Qbizo to every product linked to a Qbizo item. */
+  syncProductsFromQbizo(): Observable<DbResult> {
+    return this.http.post<DbResult>(`${this.apiUrl}/syncWebProductsFromQbizo`, {});
+  }
   deleteProduct(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(`${this.apiUrl}/deleteWebProduct`, { id });
   }
