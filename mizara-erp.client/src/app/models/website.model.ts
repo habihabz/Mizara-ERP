@@ -63,13 +63,6 @@ export class WebProduct {
 }
 
 /** Result of Website Products > Add from Qbizo, one per item. */
-export interface WebImportResult {
-  item_id: number;
-  name: string;
-  id: number;
-  message: string;
-  photo: string | null;
-}
 
 /** One colour option of a website product; a colour photo replaces the main photo when the colour is chosen. */
 export interface WebColor {

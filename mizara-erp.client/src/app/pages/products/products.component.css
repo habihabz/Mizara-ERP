@@ -26,3 +26,8 @@
 .pf-photo .img-wrap { position: relative; aspect-ratio: 1 / 1; background: #f7f9f8; border-radius: 4px; overflow: hidden; }
 .pf-photo img { width: 100%; height: 100%; object-fit: cover; }
 .pf-photo .main-badge { position: absolute; left: 6px; top: 6px; background: #CFA86E; color: #fff; font-size: 11px; padding: 1px 8px; border-radius: 10px; }
+/* Add from Qbizo */
+.pq-imp { max-height: 52vh; overflow-y: auto; border: 1px solid #e3e6e8; border-radius: 4px; }
+.pq-imp thead th { position: sticky; top: 0; background: #f4f6f5; z-index: 1; font-size: 12px; }
+.pq-imp td { font-size: 13px; vertical-align: middle; }
+.pq-res { max-height: 160px; overflow-y: auto; padding-left: 1.1rem; font-size: 13px; }

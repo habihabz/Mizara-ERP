@@ -6,7 +6,7 @@ import Swal from 'sweetalert2';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 import {
   AttributeValue, Brand, Category, GST_RATES, Product, ProductFilter, ProductImage, ProductRow, ProductVariant,
-  STOCK_TYPES, StockLedgerRow
+  ShopImportResult, STOCK_TYPES, StockLedgerRow
 } from '../../models/catalog.model';
 import { MasterData } from '../../models/master.data.model';
 import { RequestParms } from '../../models/requestParms';
@@ -17,6 +17,8 @@ import { IMasterDataService } from '../../services/imaster.data.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { IuserService } from '../../services/iuser.service';
 import { IWebsiteService } from '../../services/iwebsite.service';
+import { QbizoService } from '../../services/qbizo.service';
+declare var $: any;
 
 interface AttrGroup { at_id: number; at_name: string; at_type: string; at_filterable_yn: string; values: AttributeValue[]; }
 
@@ -57,6 +59,26 @@ export class ProductsComponent implements OnInit {
   pick: { [at_id: number]: Set<number> | undefined } = {};   // quick-create selection
   uploading = 0;
   saving = false;
+
+  // Add from Qbizo: items in stock (report "webCatalog") to pick from
+  impAll: any[] = [];
+  impView: any[] = [];          // filtered rows shown (plain field: no new array per change detection)
+  impLoading = false;
+  impError = '';
+  impText = '';
+  impBranded = true;
+  impBarcode = false;
+  impCategory = '';
+  impCategories: string[] = [];
+  impOnlyWithPhoto = true;
+  impFeatured = false;
+  impNew = true;
+  impSaving = false;
+  impResults: ShopImportResult[] = [];
+  impSelected = 0;
+  impMatches = 0;
+  syncing = false;
+  findingPhoto = false;
 
   // stock panel
   stockVariant: ProductVariant | null = null;
@@ -117,7 +139,8 @@ export class ProductsComponent implements OnInit {
     private snackBarService: SnackBarService,
     private icat: ICatalogService,
     private imaster: IMasterDataService,
-    public iweb: IWebsiteService
+    public iweb: IWebsiteService,
+    private qbizo: QbizoService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -168,6 +191,128 @@ export class ProductsComponent implements OnInit {
 
   money(v: any): string {
     return v == null ? '' : Number(v).toFixed(2);
+  }
+
+  // ───────────────────────── Add from Qbizo ─────────────────────────
+
+  async openImport() {
+    this.impResults = [];
+    $('#qbizoImportModal').modal('show');
+    if (this.impAll.length) { this.markLinked(); return; }
+    this.impLoading = true;
+    this.impError = '';
+    await this.qbizo.status().catch(() => null);
+    const r = await this.qbizo.report('webCatalog', {});
+    this.impLoading = false;
+    if (!r.ok) { this.impError = r.message || 'Could not load Qbizo items'; return; }
+    this.impAll = (r.sets?.[0] ?? []).map((x: any) => ({ ...x, sel: false, category_id: this.guessCategory(x) }));
+    this.impCategories = Array.from(new Set(this.impAll.map(x => x.category || 'Other'))).sort();
+    this.markLinked();
+  }
+
+  /** Greys out items already in the catalog. */
+  private markLinked() {
+    this.icat.getQbizoLinkedItems().subscribe(ids => {
+      const linked = new Set((ids || []).map(Number));
+      this.impAll.forEach(x => { x.linked = linked.has(Number(x.item_id)); if (x.linked) x.sel = false; });
+      this.filterImport();
+    }, e => { this.log('getQbizoLinkedItems', e); this.filterImport(); });
+  }
+
+  /** Shop category for a Qbizo item, from words in its Qbizo category / group; changeable per row. */
+  guessCategory(x: any): number | null {
+    const c = String(x.category || '').toUpperCase(), g = String(x.item_group || '').toUpperCase(), n = String(x.item || '').toUpperCase();
+    const all = `${c} ${g} ${n}`;
+    let name = 'Gifts & Accessories';
+    if (/GOLD COVERING|BRIDAL/.test(c)) name = /BANGLE|BRACELET|KADA/.test(g + ' ' + n) ? 'Bangles & Bracelets' : 'Bridal Sets';
+    else if (/JWELLERY|JEWELLERY|JEWELRY|PEARL/.test(c)) {
+      if (/EAR|JHUMKA|STUD/.test(g + ' ' + n)) name = 'Earrings';
+      else if (/RING/.test(g + ' ' + n)) name = 'Rings';
+      else if (/BANGLE|BRACELET|KADA/.test(g + ' ' + n)) name = 'Bangles & Bracelets';
+      else if (/NECK|CHAIN|HARAM|MALA|PENDANT/.test(g + ' ' + n)) name = 'Necklace Sets';
+      else name = 'Jewellery';
+    }
+    else if (/PERFUME|ATTAR|ATHAR|DEO|MIST|FRAGRANCE/.test(all)) name = /ATTAR|ATHAR|ITTAR/.test(all) ? 'Attar' : /DEO|MIST|SPRAY/.test(all) ? 'Body Mist & Deo' : 'Perfumes';
+    else if (/SKIN|HAIR CARE|HYGIENE|PERSONAL|BATH|CREAM|LOTION|MOISTUR|FACE WASH|SERUM|SOAP/.test(c + ' ' + g)) name = 'Skin Care';
+    else if (/COSMETIC|MAKEUP|MAKE UP|NAIL|EYE|LIP|KAJAL|FOUNDATION|COMPACT/.test(all)) {
+      if (/LIP/.test(g + ' ' + n)) name = 'Lips';
+      else if (/EYE|KAJAL|MASCARA|LINER/.test(g + ' ' + n)) name = 'Eyes';
+      else if (/FACE|FOUNDATION|COMPACT|PRIMER|CONCEALER|BLUSH|POWDER/.test(g + ' ' + n)) name = 'Face';
+      else if (/CREAM|LOTION|MOISTUR|SERUM/.test(g + ' ' + n)) name = 'Skin Care';
+      else name = 'Cosmetics';
+    }
+    else if (/HAIR/.test(c + ' ' + g)) name = 'Hair Accessories';
+    else if (/BAG|WALLET|CLUTCH|PURSE/.test(all)) name = 'Bags & Clutches';
+    else if (/GIFT/.test(all)) name = 'Gift Sets';
+    const find = (s: string) => this.categories.find(k => k.cat_name.toLowerCase() === s.toLowerCase())?.cat_id ?? null;
+    return find(name) ?? find('Gifts & Accessories') ?? this.categories[0]?.cat_id ?? null;
+  }
+
+  filterImport() {
+    const words = this.impText.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = this.impAll.filter(x =>
+      (!this.impBranded || x.brand) && (!this.impBarcode || x.ean) &&
+      (!this.impCategory || (x.category || 'Other') === this.impCategory) &&
+      words.every(w => `${x.item} ${x.code} ${x.brand ?? ''} ${x.ean ?? ''} ${x.item_group ?? ''}`.toLowerCase().includes(w)));
+    this.impMatches = rows.length;
+    this.impView = rows.slice(0, 300);
+    this.countSelected();
+  }
+
+  countSelected() { this.impSelected = this.impAll.filter(x => x.sel).length; }
+
+  selectShown(on: boolean) {
+    this.impView.forEach(x => { if (!x.linked) x.sel = on; });
+    this.countSelected();
+  }
+
+  importSelected() {
+    const items = this.impAll.filter(x => x.sel && !x.linked).map(x => ({
+      item_id: Number(x.item_id), code: x.code, name: x.item, brand: x.brand, ean: x.ean, hsn: x.hsn,
+      sell_price: x.sell_price, mrp: x.mrp, purchase_price: x.purchase_price, stock: x.stock, category: Number(x.category_id)
+    }));
+    if (!items.length) { this.snackBarService.showError('Tick the items to add'); return; }
+    if (items.some(i => !i.category)) { this.snackBarService.showError('Choose a shop category for every ticked item'); return; }
+    if (items.length > 100) { this.snackBarService.showError('Add up to 100 items at a time'); return; }
+    this.impSaving = true;
+    this.icat.importFromQbizo(items, { online_only_with_photo: this.impOnlyWithPhoto, featured: this.impFeatured, new_arrival: this.impNew }, this.currentUser.u_id).subscribe(
+      res => {
+        this.impSaving = false;
+        this.impResults = res;
+        this.snackBarService.showSuccess(`${this.impAdded} product(s) added, ${this.impWithPhoto} with a real photo`);
+        this.icat.getBrands().subscribe(d => this.brands = d);
+        this.load();
+        this.markLinked();
+      },
+      e => { this.impSaving = false; this.log('importFromQbizo', e); }
+    );
+  }
+
+  get impAdded(): number { return this.impResults.filter(r => r.id > 0).length; }
+  get impWithPhoto(): number { return this.impResults.filter(r => r.id > 0 && r.photo).length; }
+
+  syncFromQbizo() {
+    this.syncing = true;
+    this.icat.syncFromQbizo().subscribe(r => {
+      this.syncing = false;
+      if (r.id > 0) { this.snackBarService.showSuccess(r.message); this.load(); }
+      else this.snackBarService.showError(r.message || 'Nothing updated');
+    }, e => { this.syncing = false; this.log('syncFromQbizo', e); });
+  }
+
+  /** Photos tab: real photo by the variant barcode (open product databases). Added to the product, and to this form. */
+  findPhoto() {
+    if (!this.product.pr_id) return;
+    this.findingPhoto = true;
+    this.icat.findProductPhoto(this.product.pr_id).subscribe(r => {
+      this.findingPhoto = false;
+      if (r.id <= 0) { Swal.fire('No photo found', r.message, 'info'); return; }
+      this.icat.getProduct(this.product.pr_id).subscribe(d => {
+        const have = new Set(this.images.map(i => i.pi_file));
+        d.images.filter(x => !have.has(x.pi_file)).forEach(x => this.images.push(Object.assign(new ProductImage(), x, { variantRef: null })));
+        this.snackBarService.showSuccess(r.message);
+      });
+    }, e => { this.findingPhoto = false; this.log('findProductPhoto', e); });
   }
 
   // ───────────────────────── form ─────────────────────────

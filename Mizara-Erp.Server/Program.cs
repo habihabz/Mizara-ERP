@@ -172,6 +172,7 @@ builder.Services.AddTransient<IMobileMenu, MobileMenuRepository>();
 builder.Services.AddTransient<IWebsite, WebsiteRepository>();
 builder.Services.AddTransient<ProductPhotoFinder>();   // real product photos by barcode (Open Beauty / Food / Products Facts)
 builder.Services.AddTransient<ICatalog, CatalogRepository>();
+builder.Services.AddTransient<IShopQbizo, ShopQbizoRepository>();   // shop products from Qbizo (import, photos, 30-min sync)
 builder.Services.AddTransient<IStore, StoreRepository>();
 builder.Services.AddTransient<IStoreAccount, StoreAccountRepository>();
 builder.Services.AddSingleton<CustomerAuth>();
@@ -180,7 +181,7 @@ builder.Services.AddTransient<ShopOrderFlow>();
 builder.Services.AddSingleton<DelhiveryClient>();
 builder.Services.AddSingleton<RazorpayClient>();
 builder.Services.AddHostedService<ShopOrderWorker>();
-builder.Services.AddHostedService<WebStockSyncWorker>();   // website product price / stock from Qbizo every 30 min
+builder.Services.AddHostedService<WebStockSyncWorker>();   // website + shop product price / stock from Qbizo every 30 min
 builder.Services.AddTransient<IBankAccount, BankAccountRepository>();
 builder.Services.AddTransient<IDailyCash, DailyCashRepository>();
 builder.Services.AddTransient<IExpense, ExpenseRepository>();

@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { DbResult } from '../models/dbresult.model';
-import { AttributeValue, Brand, Category, ProductDetail, ProductFilter, ProductRow, StockLedgerRow } from '../models/catalog.model';
+import { AttributeValue, Brand, Category, ProductDetail, ProductFilter, ProductRow, ShopImportResult, StockLedgerRow } from '../models/catalog.model';
 
 /** Product master (CatalogController). Photos use the website image upload (IWebsiteService.uploadImage / imageUrl). */
 @Injectable({
@@ -62,6 +62,23 @@ export class ICatalogService {
   }
   deleteProduct(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(`${this.apiUrl}/deleteProduct`, { id });
+  }
+
+  // Products from Qbizo
+  /** Adds Qbizo items (rows of the "webCatalog" report + chosen category) as products; real photos are looked up by barcode. */
+  importFromQbizo(items: any[], options: { online_only_with_photo: boolean; featured: boolean; new_arrival: boolean }, user: number): Observable<ShopImportResult[]> {
+    return this.http.post<ShopImportResult[]>(`${this.apiUrl}/importFromQbizo`, { items, ...options, user });
+  }
+  getQbizoLinkedItems(): Observable<number[]> {
+    return this.http.post<number[]>(`${this.apiUrl}/getQbizoLinkedItems`, {});
+  }
+  /** Price, MRP and stock of the linked products from Qbizo now (also runs every 30 minutes). */
+  syncFromQbizo(): Observable<DbResult> {
+    return this.http.post<DbResult>(`${this.apiUrl}/syncFromQbizo`, {});
+  }
+  /** Looks up the product's real photo by its barcode and adds it to the product. */
+  findProductPhoto(id: number): Observable<DbResult> {
+    return this.http.post<DbResult>(`${this.apiUrl}/findProductPhoto`, { id });
   }
 
   // Stock

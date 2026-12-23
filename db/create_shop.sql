@@ -20,7 +20,7 @@ SELECT p.pr_id, p.pr_code, p.pr_name, p.pr_slug, p.pr_short_desc, p.pr_tags,
        p.pr_featured_yn, p.pr_new_arrival_yn, p.pr_cod_yn, p.pr_return_days, p.pr_cre_date,
        d.pv_id AS pr_variant, d.pv_price AS pr_price, d.pv_mrp AS pr_mrp,
        a.min_price AS pr_min_price, a.max_price AS pr_max_price, a.variant_count AS pr_variant_count, a.stock AS pr_stock,
-       i1.pi_file AS pr_image, i2.pi_file AS pr_image2
+       i1.pi_file AS pr_image, i2.pi_file AS pr_image2, i1.pi_credit AS pr_image_credit
 FROM dbo.Products p
 LEFT JOIN dbo.Categories c ON c.cat_id = p.pr_category
 LEFT JOIN dbo.Make m ON m.ma_id = p.pr_brand
@@ -34,7 +34,7 @@ OUTER APPLY (   -- variant shown on the card: in stock first, then the default o
     WHERE pv_product = p.pr_id AND pv_active_yn = 'Y'
     ORDER BY CASE WHEN pv_stock > 0 THEN 0 ELSE 1 END, CASE WHEN pv_is_default_yn = 'Y' THEN 0 ELSE 1 END, pv_price, pv_sort, pv_id
 ) d
-OUTER APPLY (SELECT TOP 1 pi_file FROM dbo.ProductImages WHERE pi_product = p.pr_id ORDER BY pi_sort, pi_id) i1
+OUTER APPLY (SELECT TOP 1 pi_file, pi_credit FROM dbo.ProductImages WHERE pi_product = p.pr_id ORDER BY pi_sort, pi_id) i1
 OUTER APPLY (SELECT pi_file FROM dbo.ProductImages WHERE pi_product = p.pr_id ORDER BY pi_sort, pi_id OFFSET 1 ROWS FETCH NEXT 1 ROWS ONLY) i2
 WHERE p.pr_active_yn = 'Y' AND p.pr_show_online_yn = 'Y' AND a.variant_count > 0
   AND (p.pr_category IS NULL OR (c.cat_active_yn = 'Y' AND c.cat_show_online_yn = 'Y'));
@@ -180,7 +180,7 @@ BEGIN
 
     -- 2 items
     SELECT pr_id, pr_name, pr_slug, pr_brand_name, pr_category_name, pr_variant, pr_price, pr_mrp, pr_min_price, pr_max_price,
-           pr_variant_count, CASE WHEN pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, pr_image, pr_image2,
+           pr_variant_count, CASE WHEN pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, pr_image, pr_image2, pr_image_credit,
            pr_featured_yn, pr_new_arrival_yn
     FROM #f
     ORDER BY
@@ -266,7 +266,7 @@ BEGIN
     WHERE pv.pv_product = @id AND pv.pv_active_yn = 'Y'
     ORDER BY a.at_sort, a.at_id, v.av_sort, v.av_value;
     -- 4
-    SELECT pi_file, pi_alt, pi_variant FROM dbo.ProductImages WHERE pi_product = @id ORDER BY pi_sort, pi_id;
+    SELECT pi_file, pi_alt, pi_variant, pi_credit FROM dbo.ProductImages WHERE pi_product = @id ORDER BY pi_sort, pi_id;
     -- 5
     SELECT a.at_name, STRING_AGG(v.av_value, ', ') WITHIN GROUP (ORDER BY v.av_sort) AS spec_values
     FROM dbo.ProductSpecs s
@@ -285,7 +285,7 @@ BEGIN
     -- 7 related: same category first, then the same parent category
     DECLARE @parent INT = (SELECT cat_parent FROM dbo.Categories WHERE cat_id = @cat);
     SELECT TOP 8 v.pr_id, v.pr_name, v.pr_slug, v.pr_brand_name, v.pr_variant, v.pr_price, v.pr_mrp, v.pr_min_price, v.pr_max_price,
-           v.pr_variant_count, CASE WHEN v.pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, v.pr_image, v.pr_image2,
+           v.pr_variant_count, CASE WHEN v.pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, v.pr_image, v.pr_image2, v.pr_image_credit,
            v.pr_featured_yn, v.pr_new_arrival_yn
     FROM dbo.vw_ShopProducts v
     LEFT JOIN dbo.Categories c ON c.cat_id = v.pr_category

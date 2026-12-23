@@ -55,6 +55,15 @@
           <button type="button" class="btn btn-brand" (click)="add()"><i class="fa fa-plus"></i> Add product</button>
         </div>
       </div>
+      <div class="d-flex flex-wrap justify-content-end mb-2" style="gap: 6px">
+        <button type="button" class="btn btn-sm btn-outline-secondary mb-0" (click)="syncFromQbizo()" [disabled]="syncing"
+          title="Copy selling price, MRP and stock from Qbizo to the linked products now (runs every 30 minutes by itself)">
+          <i class="fa" [ngClass]="syncing ? 'fa-spinner fa-spin' : 'fa-refresh'"></i> Update from Qbizo
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-success mb-0" (click)="openImport()" title="Pick items from Qbizo; items with a barcode get their real photo when one is found online">
+          <i class="fa fa-download"></i> Add from Qbizo
+        </button>
+      </div>
 
       <div *ngIf="!rows.length" class="text-muted p-2">No products found.</div>
       <ag-grid-angular *ngIf="rows.length" #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
@@ -308,6 +317,10 @@
             <i class="fa" [ngClass]="uploading ? 'fa-spinner fa-spin' : 'fa-upload'"></i> {{ uploading ? 'Uploading…' : 'Upload photos' }}
             <input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden (change)="onPhotos($event)" [disabled]="uploading > 0">
           </label>
+          <button *ngIf="product.pr_id" type="button" class="btn btn-outline-success mb-0 text-nowrap" (click)="findPhoto()" [disabled]="findingPhoto"
+            title="Look up the real product photo by the variant barcode (EAN) in the open product databases">
+            <i class="fa" [ngClass]="findingPhoto ? 'fa-spinner fa-spin' : 'fa-search'"></i> Find real photo by barcode
+          </button>
           <small class="text-muted">Square photos on a plain background (1000×1000 or larger), JPG / PNG / WEBP up to 5 MB. The first photo is the main one.</small>
         </div>
         <div *ngIf="!images.length" class="text-muted p-3 border rounded text-center"><i class="fa fa-picture-o fa-2x"></i><br>No photos yet.</div>
@@ -317,6 +330,7 @@
               <img [src]="iweb.imageUrl(img.pi_file)" alt="">
               <span *ngIf="first" class="main-badge">Main</span>
             </div>
+            <small *ngIf="img.pi_credit" class="d-block text-muted mt-1" title="Shown under the photo on the shop">{{ img.pi_credit }}</small>
             <input class="form-control form-control-sm mt-1" maxlength="150" [(ngModel)]="img.pi_alt" placeholder="Description (for Google)">
             <select *ngIf="variants.length > 1" class="form-control form-control-sm mt-1" [(ngModel)]="img.variantRef">
               <option [ngValue]="null">All variants</option>
@@ -394,6 +408,79 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add from Qbizo -->
+<div class="modal fade" id="qbizoImportModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog modal-xl" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h4 class="modal-title"><i class="fa fa-download"></i> Add products from Qbizo</h4></div>
+      <div class="modal-body">
+        <p class="small text-muted mb-2">Each item becomes a product with one variant (SKU = Qbizo code) and its price, MRP, cost and stock.
+          Price, MRP and stock then follow Qbizo every 30 minutes. Items with a barcode get their real photo when one is found online.
+          Check the GST rate of the added products.</p>
+        <div *ngIf="impLoading" class="text-muted p-3"><i class="fa fa-spinner fa-spin"></i> Loading items in stock from Qbizo…</div>
+        <div *ngIf="impError" class="alert alert-danger">{{ impError }}</div>
+
+        <div *ngIf="impResults.length" class="alert alert-success">
+          <b>{{ impAdded }}</b> added, <b>{{ impWithPhoto }}</b> with a real photo found online.
+          <span *ngIf="impOnlyWithPhoto">Products without a photo are saved hidden from the shop: upload a photo and set them to Shown.</span>
+          <ul class="pq-res mb-0 mt-2">
+            <li *ngFor="let r of impResults">
+              <i class="fa" [ngClass]="r.id > 0 ? (r.photo ? 'fa-picture-o text-success' : 'fa-check text-muted') : 'fa-times text-danger'"></i>
+              {{ r.name }} <small class="text-muted">— {{ r.id > 0 ? (r.photo ? 'photo from ' + r.photo : 'no photo found') + (r.online ? ', shown online' : ', hidden') : r.message }}</small>
+            </li>
+          </ul>
+        </div>
+
+        <div *ngIf="!impLoading && impAll.length" class="form-row align-items-end mb-2">
+          <div class="col-md-4"><label class="mb-0 small">Search</label>
+            <input class="form-control form-control-sm" [(ngModel)]="impText" (ngModelChange)="filterImport()" placeholder="Name, brand, code or barcode"></div>
+          <div class="col-md-3"><label class="mb-0 small">Qbizo category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="impCategory" (ngModelChange)="filterImport()">
+              <option value="">All categories</option><option *ngFor="let c of impCategories" [value]="c">{{ c }}</option>
+            </select></div>
+          <div class="col-md-5 small pb-1">
+            <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impBranded" (ngModelChange)="filterImport()"> Branded only</label>
+            <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impBarcode" (ngModelChange)="filterImport()"> With barcode only</label>
+            <span class="text-muted">{{ impMatches }} item(s){{ impMatches > impView.length ? ', first ' + impView.length + ' shown' : '' }}</span>
+          </div>
+        </div>
+
+        <div *ngIf="impView.length" class="pq-imp">
+          <table class="table table-sm table-hover mb-0">
+            <thead><tr>
+              <th style="width:30px"><input type="checkbox" title="Tick all shown" (change)="selectShown($any($event.target).checked)"></th>
+              <th>Item</th><th>Brand</th><th>Barcode</th><th class="text-right">Price</th><th class="text-right">Stock</th><th style="width:200px">Shop category</th>
+            </tr></thead>
+            <tbody>
+              <tr *ngFor="let x of impView" [class.text-muted]="x.linked">
+                <td><input type="checkbox" [(ngModel)]="x.sel" (ngModelChange)="countSelected()" [disabled]="x.linked"></td>
+                <td>{{ x.item }}<small class="d-block text-muted">{{ x.code }} · {{ x.category }} / {{ x.item_group }}<span *ngIf="x.linked"> · already in the catalog</span></small></td>
+                <td>{{ x.brand }}</td>
+                <td><small>{{ x.ean }}</small><i *ngIf="x.ean" class="fa fa-picture-o text-success ml-1" title="Has a barcode: the real photo will be looked up"></i></td>
+                <td class="text-right">{{ x.sell_price | number:'1.0-2' }}<small *ngIf="x.mrp > x.sell_price" class="d-block text-muted"><s>{{ x.mrp | number:'1.0-2' }}</s></small></td>
+                <td class="text-right">{{ x.stock | number:'1.0-0' }}</td>
+                <td><select class="form-control form-control-sm" [(ngModel)]="x.category_id" [disabled]="x.linked">
+                  <option *ngFor="let c of categories" [ngValue]="c.cat_id">{{ indent(c) }}{{ c.cat_name }}</option></select></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer flex-wrap">
+        <div class="mr-auto small">
+          <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impOnlyWithPhoto"> Show online only items with a photo</label>
+          <label class="mr-3 mb-0"><input type="checkbox" [(ngModel)]="impNew"> Mark as new arrivals</label>
+          <label class="mb-0"><input type="checkbox" [(ngModel)]="impFeatured"> Featured on the shop home page</label>
+        </div>
+        <button type="button" class="btn btn-brand" (click)="importSelected()" [disabled]="impSaving || !impSelected">
+          <i class="fa" [ngClass]="impSaving ? 'fa-spinner fa-spin' : 'fa-plus'"></i> {{ impSaving ? 'Adding (finding photos)…' : 'Add ' + impSelected + ' item(s)' }}
+        </button>
+        <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
       </div>
     </div>
   </div>

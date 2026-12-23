@@ -168,8 +168,10 @@
     if (out) action = `<a class="btn btn-outline" href="${href}">View</a>`;
     else if (Number(p.pr_variant_count) > 1) action = `<a class="btn btn-outline" href="${href}">Choose options</a>`;
     else action = `<button type="button" class="btn btn-green" data-add="${esc(JSON.stringify(cartSnap(p)))}">Add to cart</button>`;
+    // photos from open product databases (CC BY-SA) carry their credit
+    const credit = p.pr_image && p.pr_image_credit ? `<span class="pic-credit">${esc(p.pr_image_credit)}</span>` : '';
     return `<div class="card${out ? ' out' : ''}">
-      <a class="pic" href="${href}">${pics}</a>
+      <a class="pic" href="${href}">${pics}${credit}</a>
       <div class="badges">${out ? '<span class="badge out">Sold out</span>' : ''}${off ? `<span class="badge off">${off}% off</span>` : ''}${p.pr_new_arrival_yn === 'Y' ? '<span class="badge">New</span>' : ''}</div>
       <button type="button" class="heart${Wish.has(p.pr_slug) ? ' on' : ''}" data-wish="${esc(JSON.stringify(wishSnap(p)))}" aria-label="Save to wishlist">${I.heart}</button>
       <div class="info">
@@ -365,77 +367,73 @@
 
   /* ================= pages ================= */
 
-  /* ---------- home ---------- */
+  /* ---------- home: products first ----------
+     Slim welcome strip, category chips, then the product grid with quick tabs (All / New / Offers / Trending)
+     and "Show more"; brands at the end. No big banner: customers see products straight away. */
   async function pageHome() {
     setMeta({ title: S.seo_title ? `${S.seo_title} – Online Shop` : `${shopName()} – Shop Jewellery, Cosmetics & Perfumes Online`, canonical: '/' });
     const main = $('#main');
     main.innerHTML = `
-      <section class="hero" id="hero"></section>
-      <section class="container section" id="h-cats"></section>
-      <section class="container section" id="h-featured"></section>
-      <section class="container section" id="h-new"></section>
-      <section class="container section" id="h-sale"></section>
-      <section class="container section" id="h-latest"></section>
+      <section class="home-strip"><div class="container">
+        <div><h1>${esc(shopName())}</h1>
+        <p>${esc(S.tagline || 'Jewellery, cosmetics, perfumes and gifts — delivered to your door.')}</p></div>
+        <ul class="home-perks"><li>${I.box}<span>Delivery across India</span></li><li>${I.cash}<span>Cash on delivery</span></li></ul>
+      </div></section>
+      <section class="container home-cats" id="h-cats"></section>
+      <section class="container home-products">
+        <div class="home-tabs" id="h-tabs" role="tablist"></div>
+        <div class="grid" id="h-grid"></div>
+        <div class="more" id="h-more"></div>
+      </section>
       <section class="container section" id="h-brands"></section>`;
 
-    // hero: slides from ERP > Website Content; links only to shop pages
-    const slides = (SITE.slides || []).filter(s => s.sl_image || s.sl_title);
-    const shopLink = l => { const u = safeUrl(l); return /^\/(c|p|shop|search)\b/.test(u) || /^https:\/\/shop\./.test(u) ? u : '/shop'; };
-    const hero = $('#hero');
-    if (slides.length) {
-      hero.innerHTML = slides.map((s, i) => `
-        <div class="slide${i ? '' : ' on'}" style="${s.sl_image ? `background-image:url('${imgUrl(s.sl_image)}')` : ''}">
-          <div class="container"><div class="txt">
-            ${s.sl_eyebrow ? `<p class="eyebrow">${esc(s.sl_eyebrow)}</p>` : ''}
-            ${i ? `<h2>${esc(s.sl_title)}</h2>` : `<h1>${esc(s.sl_title || shopName())}</h1>`}
-            ${s.sl_subtitle ? `<p>${esc(s.sl_subtitle)}</p>` : ''}
-            <a class="btn btn-gold" href="${esc(shopLink(s.sl_button_link))}">Shop now</a>
-          </div></div>
-        </div>`).join('') +
-        (slides.length > 1 ? `<div class="dots">${slides.map((_, i) => `<button type="button" aria-label="Slide ${i + 1}"${i ? '' : ' class="on"'}></button>`).join('')}</div>` : '');
-      if (slides.length > 1) {
-        let cur = 0;
-        const show = n => {
-          cur = (n + slides.length) % slides.length;
-          $$('.slide', hero).forEach((el, i) => el.classList.toggle('on', i === cur));
-          $$('.dots button', hero).forEach((el, i) => el.classList.toggle('on', i === cur));
-        };
-        $$('.dots button', hero).forEach((b, i) => b.addEventListener('click', () => show(i)));
-        setInterval(() => show(cur + 1), 6000);
+    // category chips (photo when the category has one)
+    let cats = CATS.filter(c => c.cat_level <= 1 && c.cat_product_count > 0);
+    if (!cats.length) cats = CATS.filter(c => c.cat_level === 0);
+    $('#h-cats').innerHTML = cats.length ? `<div class="cat-chips">${cats.slice(0, 24).map(c => `
+      <a class="cat-chip" href="/c/${enc(c.cat_slug)}">${c.cat_image ? `<img src="${imgUrl(c.cat_image)}" alt="" loading="lazy">` : `<i>${I.gem}</i>`}<span>${esc(c.cat_name)}</span></a>`).join('')}</div>` : '';
+
+    // product grid with tabs; a tab shows only when it has products
+    const tabs = [['All products', 'sort=new'], ['New arrivals', 'flag=new'], ['Offers', 'flag=sale'], ['Trending', 'flag=featured']];
+    let cur = tabs[0], page = 1, items = [], total = 0;
+    async function load(append) {
+      const btn = $('#h-more button');
+      if (btn) btn.disabled = true;
+      let d;
+      try { d = await getJSON(`${API}/Store/getProducts?${cur[1]}&page=${page}&size=24`); }
+      catch (e) {
+        $('#h-grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${I.sad}<p>Could not load products. Please check your connection.</p><button class="btn btn-outline" onclick="location.reload()">Try again</button></div>`;
+        $('#h-more').innerHTML = '';
+        return;
       }
-    } else {
-      hero.innerHTML = `<div class="slide on"><div class="container"><div class="txt">
-        <p class="eyebrow">Online shop</p><h1>${esc(shopName())}</h1>
-        <p>${esc(S.tagline || 'Jewellery, cosmetics, perfumes and gifts — delivered to your door.')}</p>
-        <a class="btn btn-gold" href="/shop">Shop now</a></div></div></div>`;
+      const got = d?.items || [];
+      total = d?.meta?.total ?? got.length;
+      items = append ? items.concat(got) : got;
+      const grid = $('#h-grid');
+      if (!items.length) {
+        grid.innerHTML = `<div class="empty" style="grid-column:1/-1">${I.gem}<h2>Our online shop is opening soon</h2><p>We are adding our collection. Meanwhile, message us on WhatsApp to order.</p></div>`;
+      } else if (append) grid.insertAdjacentHTML('beforeend', got.map(card).join(''));
+      else grid.innerHTML = items.map(card).join('');
+      $('#h-more').innerHTML = items.length < total
+        ? `<button type="button" class="btn btn-outline">Show more (${total - items.length} left)</button>`
+        : (items.length ? `<a class="btn btn-outline" href="/shop">Browse all with filters</a>` : '');
+      const b = $('#h-more button');
+      if (b) b.addEventListener('click', () => { page++; load(true); });
     }
-
-    // categories
-    let circles = CATS.filter(c => c.cat_level <= 1 && c.cat_product_count > 0);
-    if (!circles.length) circles = CATS.filter(c => c.cat_level === 0);
-    $('#h-cats').innerHTML = circles.length ? `<div class="section-head"><h2>Shop by category</h2><a href="/shop">View all ›</a></div>
-      <div class="cat-circles">${circles.slice(0, 16).map(c => `
-        <a class="cat-circle" href="/c/${enc(c.cat_slug)}"><div class="pic">${c.cat_image ? `<img src="${imgUrl(c.cat_image)}" alt="" loading="lazy">` : I.gem}</div>
-        <span>${esc(c.cat_name)}</span></a>`).join('')}</div>` : '';
-
-    const rows = [['h-featured', 'featured', 'Trending now'], ['h-new', 'new', 'New arrivals'], ['h-sale', 'sale', 'Offers']];
-    const results = await Promise.all(rows.map(([, flag]) => getJSON(`${API}/Store/getProducts?flag=${flag}&size=12`).catch(() => null)));
-    let shown = 0;
-    rows.forEach(([id, flag, title], i) => {
-      const items = results[i]?.items || [];
-      if (!items.length) { $('#' + id).remove(); return; }
-      shown++;
-      $('#' + id).innerHTML = `<div class="section-head"><h2>${title}</h2><a href="/shop?flag=${flag}">View all ›</a></div>
-        <div class="row-scroll">${items.map(card).join('')}</div>`;
-    });
-    const latest = $('#h-latest');
-    const d = await getJSON(`${API}/Store/getProducts?sort=new&size=12`).catch(() => null);
-    if (d?.items?.length) {
-      latest.innerHTML = `<div class="section-head"><h2>${shown ? 'Latest in store' : 'Our products'}</h2><a href="/shop?sort=new">View all ›</a></div>
-        <div class="grid">${d.items.map(card).join('')}</div>`;
-    } else if (!shown) {
-      latest.innerHTML = `<div class="empty">${I.gem}<h2>Our online shop is opening soon</h2><p>We are adding our collection. Meanwhile, message us on WhatsApp to order.</p></div>`;
-    } else latest.remove();
+    const counts = await Promise.all(tabs.slice(1).map(t => getJSON(`${API}/Store/getProducts?${t[1]}&size=1`)
+      .then(d => d?.meta?.total ?? (d?.items?.length || 0)).catch(() => 0)));
+    const shownTabs = [tabs[0]].concat(tabs.slice(1).filter((_, i) => counts[i] > 0));
+    const tabBar = $('#h-tabs');
+    tabBar.innerHTML = shownTabs.length > 1
+      ? shownTabs.map((t, i) => `<button type="button" role="tab" data-t="${i}" aria-selected="${i ? 'false' : 'true'}"${i ? '' : ' class="on"'}>${t[0]}</button>`).join('')
+      : `<h2>Our products</h2>`;
+    $$('button', tabBar).forEach(b => b.addEventListener('click', () => {
+      cur = shownTabs[Number(b.dataset.t)];
+      page = 1;
+      $$('button', tabBar).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+      load(false);
+    }));
+    await load(false);
 
     getJSON(`${API}/Store/getBrands`, 'mz_brands', 300).then(brands => {
       const el = $('#h-brands');
@@ -764,13 +762,15 @@
       if (!list.length) { g.className = 'gallery single'; g.innerHTML = `<div class="main"><div class="noimg" style="height:100%;display:flex;align-items:center;justify-content:center"><img src="/images/icon.png" alt="" style="width:30%;opacity:.3"></div></div>`; return; }
       g.className = 'gallery' + (list.length === 1 ? ' single' : '');
       g.innerHTML = (list.length > 1 ? `<div class="thumbs">${list.map((im, i) => `<button type="button"${i ? '' : ' class="on"'} data-i="${i}" aria-label="Photo ${i + 1}"><img src="${imgUrl(im.pi_file)}" alt="" loading="lazy"></button>`).join('')}</div>` : '') +
-        `<div class="main" id="g-main"><img src="${imgUrl(list[0].pi_file)}" alt="${esc(list[0].pi_alt || p.pr_name)}"></div>`;
+        `<div class="main" id="g-main"><img src="${imgUrl(list[0].pi_file)}" alt="${esc(list[0].pi_alt || p.pr_name)}"></div>` +
+        `<p class="g-credit" id="g-credit">${esc(list[0].pi_credit || '')}</p>`;
       $$('.thumbs button', g).forEach(b => b.addEventListener('click', () => {
         const im = list[Number(b.dataset.i)];
         const main = $('#g-main img');
         main.src = imgUrl(im.pi_file);
         main.alt = im.pi_alt || p.pr_name;
-        $$('.thumbs button', g).forEach(x => x.classList.toggle('on', x === b));
+        $('#g-credit').textContent = im.pi_credit || '';
+        $('.thumbs button', g).forEach(x => x.classList.toggle('on', x === b));
       }));
       const main = $('#g-main');
       main.addEventListener('click', () => main.classList.toggle('zoom'));

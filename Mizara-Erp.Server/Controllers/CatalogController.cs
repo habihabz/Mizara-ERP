@@ -12,11 +12,13 @@ namespace Mizara_Erp.Server.Controllers
     public class CatalogController : ControllerBase
     {
         private readonly ICatalog icat;
+        private readonly IShopQbizo ishopq;
         private readonly ILogger<CatalogController> logger;
 
-        public CatalogController(ICatalog _icat, ILogger<CatalogController> _logger)
+        public CatalogController(ICatalog _icat, IShopQbizo _ishopq, ILogger<CatalogController> _logger)
         {
             icat = _icat;
+            ishopq = _ishopq;
             logger = _logger;
         }
 
@@ -73,6 +75,17 @@ namespace Mizara_Erp.Server.Controllers
         public IActionResult saveProduct([FromBody] CatalogSaveRequest r) => save(icat.saveProduct, r, "product");
         [HttpPost("deleteProduct")]
         public IActionResult deleteProduct([FromBody] CatalogIdRequest r) => Ok(icat.deleteProduct(r.id));
+
+        // Products from Qbizo (Add from Qbizo, Update from Qbizo, real photo by barcode)
+        [HttpPost("importFromQbizo")]
+        public async Task<IActionResult> importFromQbizo([FromBody] ShopImportRequest request, CancellationToken ct) =>
+            request?.items == null || request.items.Count == 0 ? BadRequest() : Ok(await ishopq.importFromQbizo(request, ct));
+        [HttpPost("getQbizoLinkedItems")]
+        public IActionResult getQbizoLinkedItems() => Ok(ishopq.linkedItems());
+        [HttpPost("syncFromQbizo")]
+        public async Task<IActionResult> syncFromQbizo(CancellationToken ct) => Ok(await ishopq.syncFromQbizo(ct));
+        [HttpPost("findProductPhoto")]
+        public async Task<IActionResult> findProductPhoto([FromBody] CatalogIdRequest r, CancellationToken ct) => Ok(await ishopq.findProductPhoto(r.id, ct));
 
         // Stock
         [HttpPost("adjustStock")]

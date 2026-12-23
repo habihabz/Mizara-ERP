@@ -1,0 +1,137 @@
+using Mizara_Erp.Server.Models;
+using Mizara_Erp.Server.Services;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using System.Data;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Mizara_Erp.Server.Repository
+{
+    public class ShopQbizoRepository : IShopQbizo
+    {
+        private readonly DBContext db;
+        private readonly ICatalog icat;
+        private readonly IQbizo qbizo;
+        private readonly IWebsite iweb;
+
+        public ShopQbizoRepository(DBContext _db, ICatalog _icat, IQbizo _qbizo, IWebsite _iweb)
+        {
+            db = _db;
+            icat = _icat;
+            qbizo = _qbizo;
+            iweb = _iweb;
+        }
+
+        private static SqlParameter p(string name, SqlDbType type, object? value) =>
+            new SqlParameter(name, type) { Value = value ?? DBNull.Value };
+
+        private DbResult exec(string sql, params SqlParameter[] parms) =>
+            db.Set<DbResult>().FromSqlRaw(sql, parms).ToList().FirstOrDefault() ?? new DbResult();
+
+        public async Task<List<ShopImportResult>> importFromQbizo(ShopImportRequest request, CancellationToken ct)
+        {
+            var results = new List<ShopImportResult>();
+            foreach (var it in request.items.Take(100))
+            {
+                var name = CleanName(it.name);
+                var res = new ShopImportResult { item_id = it.item_id, name = name };
+                results.Add(res);
+                if (it.item_id <= 0 || it.category <= 0) { res.message = "Choose a shop category"; continue; }
+                if (!(it.sell_price > 0)) { res.message = "No selling price in Qbizo"; continue; }
+
+                var prep = exec("EXEC dbo.prepareQbizoProduct @item, @brand, @user",
+                    p("item", SqlDbType.BigInt, it.item_id), p("brand", SqlDbType.NVarChar, it.brand), p("user", SqlDbType.Int, request.user));
+                if (prep.message != "OK") { res.message = prep.message; continue; }
+
+                var ean = ProductPhotoFinder.IsBarcode(it.ean?.Trim()) ? it.ean!.Trim() : null;
+                StoredPhoto? photo = null;
+                if (ean != null)
+                {
+                    try { photo = await iweb.storeFoundPhoto(ean, ct); }
+                    catch (OperationCanceledException) { throw; }
+                    catch { photo = null; }   // photo sites down: add the product without a photo
+                }
+
+                var sku = string.IsNullOrWhiteSpace(it.code) ? "QB" + it.item_id : it.code.Trim();
+                var price = it.sell_price!.Value;
+                var hsn = it.hsn?.Trim();
+                var json = JsonSerializer.Serialize(new
+                {
+                    pr_name = name,
+                    pr_category = it.category,
+                    pr_brand = prep.id,
+                    pr_hsn = hsn != null && hsn.Length <= 10 && Regex.IsMatch(hsn, "^[0-9]+$") ? hsn : null,
+                    pr_show_online_yn = photo != null || !request.online_only_with_photo ? "Y" : "N",
+                    pr_featured_yn = request.featured ? "Y" : "N",
+                    pr_new_arrival_yn = request.new_arrival ? "Y" : "N",
+                    pr_active_yn = "Y",
+                    variants = new[] { new {
+                        pv_sku = sku.Length > 40 ? sku[..40] : sku,
+                        pv_barcode = ean,
+                        pv_price = price,
+                        pv_mrp = it.mrp > price ? it.mrp : null,
+                        pv_cost = it.purchase_price > 0 ? it.purchase_price : null,
+                        pv_is_default_yn = "Y",
+                        pv_active_yn = "Y",
+                        opening_stock = it.stock > 0 ? Math.Floor(it.stock.Value) : 0m,
+                    } },
+                    images = photo == null ? Array.Empty<object>() : new object[] { new { pi_file = photo.file, pi_alt = name, pi_sort = 0 } },
+                });
+                var r = icat.saveProduct(json, request.user);
+                res.id = r.id;
+                res.message = r.message;
+                if (r.id <= 0) continue;
+                exec("EXEC dbo.linkQbizoProduct @product, @item, @credit",
+                    p("product", SqlDbType.Int, r.id), p("item", SqlDbType.BigInt, it.item_id), p("credit", SqlDbType.NVarChar, photo?.credit));
+                res.photo = photo?.source;
+                res.online = photo != null || !request.online_only_with_photo;
+            }
+            return results;
+        }
+
+        public List<long> linkedItems() => db.Database.SqlQueryRaw<long>("EXEC dbo.getQbizoLinkedItems").AsEnumerable().ToList();
+
+        public async Task<DbResult> syncFromQbizo(CancellationToken ct)
+        {
+            var linked = linkedItems().ToHashSet();
+            if (linked.Count == 0) return new DbResult { id = 0, message = "No shop product is linked to a Qbizo item" };
+
+            var res = await qbizo.runReport(new QbizoReportRequest { name = "shopStock", @params = new() }, ct);
+            if (!res.ok) return new DbResult { id = 0, message = res.message ?? "Qbizo is not reachable" };
+            static decimal? dec(Dictionary<string, object?> r, string k) => r.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v, CultureInfo.InvariantCulture) : null;
+            var rows = (res.sets?.FirstOrDefault() ?? new())
+                .Where(r => r.TryGetValue("item_id", out var v) && v != null && linked.Contains(Convert.ToInt64(v, CultureInfo.InvariantCulture)))
+                .Select(r => new { item = Convert.ToInt64(r["item_id"], CultureInfo.InvariantCulture), price = dec(r, "sell_price"), mrp = dec(r, "mrp"), stock = dec(r, "stock") ?? 0 })
+                .ToList();
+            if (rows.Count == 0) return new DbResult { id = 0, message = "Linked items not found in Qbizo" };   // items deleted there: leave the products as they are
+            var r = exec("EXEC dbo.shopSyncFromQbizo @json, @user", p("json", SqlDbType.NVarChar, JsonSerializer.Serialize(rows)), p("user", SqlDbType.Int, null));
+            return new DbResult { id = rows.Count, message = $"{rows.Count} products updated from Qbizo, stock changed on {r.id}" };
+        }
+
+        public async Task<DbResult> findProductPhoto(int product, CancellationToken ct)
+        {
+            var d = icat.getProduct(product);
+            if (d == null) return new DbResult { id = 0, message = "Product not found" };
+            var barcode = d.variants.Select(v => v.TryGetValue("pv_barcode", out var b) ? b?.ToString()?.Trim() : null)
+                                    .FirstOrDefault(ProductPhotoFinder.IsBarcode);
+            if (barcode == null) return new DbResult { id = 0, message = "This product has no barcode. Add the barcode (EAN) on its variant first." };
+            var photo = await iweb.storeFoundPhoto(barcode, ct);
+            if (photo == null) return new DbResult { id = 0, message = "No photo found online for barcode " + barcode + ". Please upload your own photo." };
+            var r = exec("EXEC dbo.addFoundProductPhoto @product, @file, @credit",
+                p("product", SqlDbType.Int, product), p("file", SqlDbType.VarChar, photo.file), p("credit", SqlDbType.NVarChar, photo.credit));
+            return r.id > 0 ? new DbResult { id = product, message = "Photo added from " + photo.source } : r;
+        }
+
+        /// <summary>"DAIRY MILK MRP 20" → "Dairy Milk": drop MRP tags, tidy spaces, title case.</summary>
+        private static string CleanName(string? s)
+        {
+            var t = Regex.Replace(s ?? "", @"\bMRP\s*\.?\s*\d+(\.\d+)?\b", "", RegexOptions.IgnoreCase);
+            t = Regex.Replace(t, @"\s+", " ").Trim();
+            if (t.Length == 0) t = (s ?? "Product").Trim();
+            t = CultureInfo.GetCultureInfo("en-IN").TextInfo.ToTitleCase(t.ToLowerInvariant());
+            return t.Length > 150 ? t[..150] : t;
+        }
+    }
+}

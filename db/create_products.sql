@@ -186,6 +186,15 @@ CREATE TABLE dbo.ProductImages
     pi_sort     INT           NOT NULL CONSTRAINT DF_ProductImages_Sort DEFAULT (0)    -- lowest = main photo
 );
 GO
+-- Added for Catalog > Products > Add from Qbizo (create_shop_qbizo_import.sql):
+--   pi_credit     : credit for a photo taken from an open product database (CC BY-SA: shown on the shop), NULL for own photos
+--   pv_qbizo_item : Qbizo ItemMaster.ItemID of the variant; price, MRP and stock follow Qbizo (one variant per Qbizo item)
+IF COL_LENGTH('dbo.ProductImages', 'pi_credit') IS NULL ALTER TABLE dbo.ProductImages ADD pi_credit NVARCHAR(200) NULL;
+IF COL_LENGTH('dbo.ProductVariants', 'pv_qbizo_item') IS NULL ALTER TABLE dbo.ProductVariants ADD pv_qbizo_item BIGINT NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_ProductVariants_Qbizo')
+    CREATE UNIQUE INDEX UX_ProductVariants_Qbizo ON dbo.ProductVariants (pv_qbizo_item) WHERE pv_qbizo_item IS NOT NULL;
+GO
 
 -- Fixed product facts used as shop filters (Material: Brass, Gender: Women …)
 IF OBJECT_ID('dbo.ProductSpecs', 'U') IS NULL
@@ -777,13 +786,16 @@ BEGIN
     WHERE pv_product = @id AND pv_is_default_yn = 'Y'
       AND pv_id <> (SELECT TOP 1 pv_id FROM dbo.ProductVariants WHERE pv_product = @id AND pv_is_default_yn = 'Y' ORDER BY CASE WHEN pv_active_yn = 'Y' THEN 0 ELSE 1 END, pv_sort, pv_id);
 
-    -- images (full replace)
+    -- images (full replace); a photo kept by file name keeps its credit (photos from open product databases)
+    DECLARE @credits TABLE (pi_file VARCHAR(100), pi_credit NVARCHAR(200));
+    INSERT INTO @credits SELECT pi_file, MAX(pi_credit) FROM dbo.ProductImages WHERE pi_product = @id AND pi_credit IS NOT NULL GROUP BY pi_file;
     DELETE FROM dbo.ProductImages WHERE pi_product = @id;
-    INSERT INTO dbo.ProductImages (pi_product, pi_variant, pi_file, pi_alt, pi_sort)
-    SELECT @id, n.new_id, i.pi_file, NULLIF(LTRIM(RTRIM(i.pi_alt)), ''), ISNULL(i.pi_sort, CAST(j.[key] AS INT))
+    INSERT INTO dbo.ProductImages (pi_product, pi_variant, pi_file, pi_alt, pi_sort, pi_credit)
+    SELECT @id, n.new_id, i.pi_file, NULLIF(LTRIM(RTRIM(i.pi_alt)), ''), ISNULL(i.pi_sort, CAST(j.[key] AS INT)), c.pi_credit
     FROM OPENJSON(@json, '$.images') j
     CROSS APPLY OPENJSON(j.value) WITH (pi_file VARCHAR(100), pi_alt NVARCHAR(150), pi_variant_index INT, pi_sort INT) i
     LEFT JOIN @v n ON n.idx = i.pi_variant_index
+    LEFT JOIN @credits c ON c.pi_file = i.pi_file
     WHERE ISNULL(i.pi_file, '') <> '';
 
     -- specs (full replace)

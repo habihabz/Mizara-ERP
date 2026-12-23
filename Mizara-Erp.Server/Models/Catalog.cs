@@ -31,6 +31,43 @@ namespace Mizara_Erp.Server.Models
         public string search { get; set; } = "";
     }
 
+    /// <summary>Catalog > Products > Add from Qbizo: the picked Qbizo items (rows of the "webCatalog" report) with the shop category chosen for each.</summary>
+    public class ShopImportRequest
+    {
+        public List<ShopImportItem> items { get; set; } = new();
+        /// <summary>Show online only the items whose real photo was found (others are saved hidden until a photo is added).</summary>
+        public bool online_only_with_photo { get; set; } = true;
+        public bool featured { get; set; }
+        public bool new_arrival { get; set; }
+        public int user { get; set; }
+    }
+
+    public class ShopImportItem
+    {
+        public long item_id { get; set; }
+        public string? code { get; set; }
+        public string? name { get; set; }
+        public string? brand { get; set; }
+        public string? ean { get; set; }
+        public string? hsn { get; set; }
+        public decimal? sell_price { get; set; }
+        public decimal? mrp { get; set; }
+        public decimal? purchase_price { get; set; }
+        public decimal? stock { get; set; }
+        public int category { get; set; }
+    }
+
+    public class ShopImportResult
+    {
+        public long item_id { get; set; }
+        public string? name { get; set; }
+        public int id { get; set; }
+        public string? message { get; set; }
+        /// <summary>Where the photo came from, or null when none was found.</summary>
+        public string? photo { get; set; }
+        public bool online { get; set; }
+    }
+
     public class StockAdjustRequest
     {
         public int variant { get; set; }

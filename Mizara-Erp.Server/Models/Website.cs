@@ -141,34 +141,8 @@ namespace Mizara_Erp.Server.Models
     }
 
     /// <summary>Website Products > Add from Qbizo: the chosen Qbizo items (rows of the webCatalog report) and their collections.</summary>
-    public class WebImportRequest
-    {
-        public List<WebImportItem> items { get; set; } = new();
-        public bool featured { get; set; }
-        public int user { get; set; }
-    }
-
-    public class WebImportItem
-    {
-        public long item_id { get; set; }
-        public string? name { get; set; }
-        public string? brand { get; set; }
-        public string? ean { get; set; }
-        public decimal? sell_price { get; set; }
-        public decimal? mrp { get; set; }
-        public decimal? stock { get; set; }
-        public int collection { get; set; }
-    }
-
-    public class WebImportResult
-    {
-        public long item_id { get; set; }
-        public string? name { get; set; }
-        public int id { get; set; }
-        public string? message { get; set; }
-        /// <summary>Where the photo came from, or null when none was found.</summary>
-        public string? photo { get; set; }
-    }
+    /// <summary>A product photo found online by barcode and stored in the website image folder.</summary>
+    public record StoredPhoto(string file, string credit, string source);
 
     /// <summary>Public contact form. <c>website</c> is a hidden honeypot field: real visitors leave it empty.</summary>
     public class WebEnquiryForm

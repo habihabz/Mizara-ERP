@@ -143,6 +143,17 @@ export class ProductImage {
   pi_variant: number | null = null;     // saved pv_id (read)
   variantRef: ProductVariant | null = null;   // editor: which variant row the photo belongs to
   pi_sort = 0;
+  pi_credit: string | null = null;      // photo from an open product database (shown on the shop)
+}
+
+/** Result of Catalog > Products > Add from Qbizo, one per picked item. */
+export interface ShopImportResult {
+  item_id: number;
+  name: string;
+  id: number;
+  message: string;
+  photo: string | null;
+  online: boolean;
 }
 
 export interface ProductDetail {

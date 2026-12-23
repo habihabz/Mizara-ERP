@@ -564,7 +564,23 @@ const REPORTS = {
   },
 
   /** One item in full: item, stock per warehouse, batches, prices per unit, barcodes, sales per month, latest movements. */
-  // Items in stock for the website import (same as QbizoRepository.cs "webCatalog").
+  // Price and stock of every active item, for the online shop's 30-minute sync (same as QbizoRepository.cs "shopStock").
+  shopStock: {
+    params: () => ({}),
+    sql: `${RU}
+      ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                   FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                   WHERE b.IsDeleted = 0 GROUP BY b.ItemID)
+      SELECT im.ItemID AS item_id, CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp,
+             CAST(CASE WHEN st.stock > 0 THEN st.stock ELSE 0 END AS DECIMAL(18,3)) AS stock
+      FROM dbo.ItemMaster im
+      LEFT JOIN st ON st.ItemID = im.ItemID
+      OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.MRP FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                   WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                   ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+      WHERE im.IsDeleted = 0`,
+  },
+  // Items in stock for the online shop import (same as QbizoRepository.cs "webCatalog").
   webCatalog: {
     params: () => ({}),
     sql: `${RU}
@@ -574,7 +590,8 @@ const REPORTS = {
       SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
              br.brand, COALESCE(bc.ean, bc2.ean) AS ean,
              CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(NULLIF(pr.MRP, 0) AS DECIMAL(18,2)) AS mrp,
-             CAST(st.stock AS DECIMAL(18,3)) AS stock
+             CAST(st.stock AS DECIMAL(18,3)) AS stock, CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price,
+             NULLIF(LTRIM(RTRIM(im.HSNCode)), N'') AS hsn
       FROM dbo.ItemMaster im
       JOIN st ON st.ItemID = im.ItemID AND st.stock > 0
       LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
@@ -588,7 +605,7 @@ const REPORTS = {
       OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(x.Barcode)) AS ean FROM dbo.ItemBarcodes x
                    WHERE x.ItemID = im.ItemID AND x.IsDeleted = 0 AND LEN(LTRIM(RTRIM(ISNULL(x.Barcode, N'')))) BETWEEN 8 AND 14
                      AND LTRIM(RTRIM(x.Barcode)) NOT LIKE N'%[^0-9]%') bc2
-      OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.MRP FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+      OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.MRP, p.PurchasePrice FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
                    WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
                    ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
       WHERE im.IsActive = 1 AND im.IsDeleted = 0

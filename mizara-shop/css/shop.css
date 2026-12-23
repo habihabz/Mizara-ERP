@@ -163,6 +163,27 @@ h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
 .brands-row a:hover { border-color: var(--gold); }
 .brands-row img { max-height: 48px; width: auto; }
 
+/* ---------- Home: products first ---------- */
+.home-strip { background: linear-gradient(100deg, var(--green-deep), var(--green)); color: #fff; }
+.home-strip .container { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; flex-wrap: wrap; padding-top: 1.1rem; padding-bottom: 1.1rem; }
+.home-strip h1 { color: #fff; font-size: clamp(1.45rem, 2.6vw, 2rem); margin: 0; }
+.home-strip p { margin: .15rem 0 0; color: #d6e6de; font-size: .92rem; }
+.home-perks { list-style: none; margin: 0; padding: 0; display: flex; gap: .5rem 1.4rem; flex-wrap: wrap; font-size: .85rem; color: var(--gold-light); }
+.home-perks li { display: flex; align-items: center; gap: .4rem; }
+.home-perks svg { width: 18px; height: 18px; }
+.home-cats { padding-top: 1.1rem; }
+.cat-chips { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .4rem; scrollbar-width: thin; }
+.cat-chip { flex: none; display: flex; align-items: center; gap: .5rem; border: 1px solid var(--line); border-radius: 40px; padding: .3rem .95rem .3rem .3rem; background: #fff; font-size: .88rem; font-weight: 500; white-space: nowrap; transition: border-color .2s, background .2s; }
+.cat-chip:hover { border-color: var(--gold); background: var(--ivory); }
+.cat-chip img, .cat-chip i { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--sand); display: flex; align-items: center; justify-content: center; color: var(--gold-dark); }
+.cat-chip i svg { width: 18px; height: 18px; }
+.home-products { padding-top: 1.2rem; padding-bottom: 2.4rem; }
+.home-tabs { display: flex; gap: .5rem; overflow-x: auto; margin-bottom: 1.1rem; border-bottom: 1px solid var(--line); }
+.home-tabs h2 { margin: 0 0 .6rem; font-size: 1.6rem; }
+.home-tabs button { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; padding: .55rem .9rem; font-weight: 500; color: var(--muted); margin-bottom: -1px; }
+.home-tabs button.on { color: var(--green-deep); border-bottom-color: var(--gold); }
+.home-products .more { text-align: center; margin-top: 1.6rem; }
+
 /* ---------- Product cards ---------- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 1.4rem 1.1rem; }
 .row-scroll { display: grid; grid-auto-flow: column; grid-auto-columns: 232px; gap: 1.1rem; overflow-x: auto; justify-content: start; padding-bottom: .5rem; scroll-snap-type: x mandatory; }
@@ -175,6 +196,9 @@ h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
 .card:hover .pic img:first-child { transform: scale(1.03); }
 .card .noimg { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--gold); }
 .card .noimg img { width: 40%; height: auto; opacity: .35; }
+.pic-credit { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 2px 6px; font-size: .6rem; line-height: 1.3; color: #fff; background: rgba(0, 0, 0, .38); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery .g-credit { grid-column: -2 / -1; }
+.g-credit { font-size: .72rem; color: var(--muted); margin: .35rem 0 0; min-height: 1em; }
 .badges { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 2; }
 .badge { font-size: .68rem; font-weight: 600; letter-spacing: .05em; padding: 2px 8px; border-radius: 3px; text-transform: uppercase; background: var(--gold); color: var(--green-deep); }
 .badge.off { background: var(--green); color: #fff; }
@@ -351,6 +375,12 @@ h2 { font-size: clamp(1.5rem, 2.6vw, 2rem); }
   .row-scroll { grid-auto-columns: 46%; }
   .cat-circles { grid-template-columns: repeat(4, 1fr); gap: .7rem; }
   .cat-circle span { font-size: .75rem; }
+  .home-strip .container { padding-top: .8rem; padding-bottom: .8rem; }
+  .home-strip p { display: none; }
+  .home-perks { font-size: .78rem; }
+  .cat-chip { font-size: .8rem; padding-right: .75rem; }
+  .cat-chip img, .cat-chip i { width: 28px; height: 28px; }
+  .home-tabs button { padding: .5rem .6rem; font-size: .88rem; }
   .card .name { font-size: .86rem; }
   .card .add .btn { font-size: .66rem; padding: .5rem .3rem; }
   .site-footer .container { grid-template-columns: 1fr; }

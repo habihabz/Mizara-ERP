@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { DbResult } from '../models/dbresult.model';
-import { WebCollection, WebEnquiry, WebImageResult, WebImportResult, WebProduct, WebSetting, WebSlide } from '../models/website.model';
+import { WebCollection, WebEnquiry, WebImageResult, WebProduct, WebSetting, WebSlide } from '../models/website.model';
 
 /** Shop website content (WebsiteController). Images are served publicly by /api/Public/image/<name>. */
 @Injectable({
@@ -66,9 +66,6 @@ export class IWebsiteService {
     return this.http.post<DbResult>(`${this.apiUrl}/syncWebProductsFromQbizo`, {});
   }
   /** Adds Qbizo items (webCatalog rows + collection) as website products; branded items with a barcode get their real photo when found. */
-  importProductsFromQbizo(items: any[], featured: boolean, user: number): Observable<WebImportResult[]> {
-    return this.http.post<WebImportResult[]>(`${this.apiUrl}/importWebProductsFromQbizo`, { items, featured, user });
-  }
   /** Looks up the product's real photo by its barcode in the open product databases. */
   findProductPhoto(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(`${this.apiUrl}/findWebProductPhoto`, { id });
