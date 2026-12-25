@@ -38,7 +38,7 @@
                 <thead><tr><th>Staff</th><th>Shop</th><th>Status</th><th>Start</th><th>End</th><th class="text-right">Hours</th><th>Check-in</th><th>Note</th><th></th></tr></thead>
                 <tbody>
                     <tr *ngFor="let s of board.staff">
-                        <td><b>{{ s.e_name }}</b> <small class="text-muted">{{ s.e_code }}</small></td>
+                        <td><b>{{ s.e_name }}</b><small class="text-muted" *ngIf="s.e_code">&nbsp;-&nbsp;{{ s.e_code }}</small></td>
                         <td>{{ s.shop_name }}<small class="text-muted" *ngIf="s.a_id && s.shop_name !== s.home_shop_name"> (home {{ s.home_shop_name }})</small></td>
                         <td><span class="att-pill" [class.working]="s.status === 'Working'" [class.done]="s.status === 'Finished'" [class.none]="s.status === 'Not started'">{{ s.status }}</span></td>
                         <td class="att-time">
