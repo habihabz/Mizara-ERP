@@ -118,8 +118,8 @@ export class ProductsComponent implements OnInit {
     },
     { headerName: 'Variants', field: 'pr_variant_count', width: 90, cellStyle: { textAlign: 'right' } },
     {
-      headerName: 'Online', field: 'pr_show_online_yn', width: 160,
-      valueFormatter: p => p.value === 'Y' ? ('Shown' + (p.data.pr_featured_yn === 'Y' ? ' ★' : '') + (p.data.pr_anti_tarnish_yn === 'Y' ? ' · Anti-tarnish' : '')) : 'Hidden'
+      headerName: 'Online', field: 'pr_show_online_yn', width: 100,
+      valueFormatter: p => p.value === 'Y' ? ('Shown' + (p.data.pr_featured_yn === 'Y' ? ' ★' : '')) : 'Hidden'
     },
     { headerName: 'Status', field: 'pr_active_yn', width: 90, valueFormatter: p => p.value === 'Y' ? 'Active' : 'Inactive' },
     {

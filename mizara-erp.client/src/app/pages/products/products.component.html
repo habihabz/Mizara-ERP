@@ -380,10 +380,6 @@
               <input type="checkbox" class="custom-control-input" id="prNew" [checked]="product.pr_new_arrival_yn === 'Y'" (change)="yn('pr_new_arrival_yn', $event)">
               <label class="custom-control-label" for="prNew">New arrival</label>
             </div>
-            <div class="custom-control custom-switch mb-2" title="Shown in the Anti-Tarnish collection on mizarafancy.com and the online shop, with a badge">
-              <input type="checkbox" class="custom-control-input" id="prAntiTarnish" [checked]="product.pr_anti_tarnish_yn === 'Y'" (change)="yn('pr_anti_tarnish_yn', $event)">
-              <label class="custom-control-label" for="prAntiTarnish">Anti-tarnish jewellery <small class="text-muted">(showcased on the website &amp; shop)</small></label>
-            </div>
             <div class="custom-control custom-switch mb-3">
               <input type="checkbox" class="custom-control-input" id="prCod" [checked]="product.pr_cod_yn === 'Y'" (change)="yn('pr_cod_yn', $event)">
               <label class="custom-control-label" for="prCod">Cash on delivery allowed</label>

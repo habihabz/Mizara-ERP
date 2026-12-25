@@ -16,7 +16,7 @@ Customer-facing e-commerce site. Plain HTML/CSS/JS (no build step), same brand a
 ## Pages & URLs (Nginx maps clean URLs to the html files)
 | URL | File | Shows |
 | :--- | :--- | :--- |
-| `/` | `index.html` (`data-page="home"`) | **Products first**: slim strip (shop name, tagline, delivery / COD), **Anti-Tarnish band** (rail of `flag=tarnish` products, "Arriving soon" panel when none), large category tiles, product grid with tabs All / Anti-Tarnish (`pr_anti_tarnish_yn`) / New arrivals (`pr_new_arrival_yn`) / Offers (MRP > price) / Trending (`pr_featured_yn`) — a tab shows only when it has products — 24 per page + "Show more", brands |
+| `/` | `index.html` (`data-page="home"`) | **Products first**: slim strip (shop name, tagline, delivery / COD), **Featured picks band** (rail of `flag=featured` products — ticked "Featured (home page)" in the ERP; hidden when none), large category tiles, product grid with tabs All / New arrivals (`pr_new_arrival_yn`) / Offers (MRP > price) / Trending (`pr_featured_yn`) — a tab shows only when it has products — 24 per page + "Show more", brands |
 | `/c/<category-slug>`, `/shop`, `/search?q=` | `shop.html` (`list`) | Breadcrumb, sub-category chips, filters (category drill-down, price, brand, filterable attributes with swatches, in stock), sort, "show more" paging. Filters live in the query string (`brands`, `values`, `min`, `max`, `stock`, `flag`, `sort`) |
 | `/p/<product-slug>[?v=<pv_id>]` | `product.html` (`product`) | Gallery (variant photos first, zoom), option picker (sold-out combinations struck through), price/MRP/% off, "only N left" (< 6), qty, add / buy now / wishlist, perks (COD, return days), description, specs, related |
 | `/cart` | `cart.html` | Lines re-priced by `POST /api/Store/getCart` (sold out / removed lines flagged, qty capped to stock, max 10) |
@@ -37,7 +37,7 @@ SEO: per page title / description / canonical / robots (filtered or search listi
 
 ## API
 - `StoreController` (`/api/Store/`, anonymous, rate limit "store" 300/min/IP) → `IStore` / `StoreRepository` (multi-result-set SPs → JSON):
-  `GET getCategories`, `GET getBrands`, `GET getProducts?category&q&brands&values&min&max&stock=1&flag (featured | new | sale | tarnish)&sort&page&size` → `{meta, items, breadcrumb, categories, brands, facets}`, `GET getProduct?slug` → `{product, variants, options, images, specs, breadcrumb, related}` (404 when not online), `GET suggest?q`, `POST getCart {variants:[pv_id]}`, `GET sitemap`.
+  `GET getCategories`, `GET getBrands`, `GET getProducts?category&q&brands&values&min&max&stock=1&flag (featured | new | sale)&sort&page&size` → `{meta, items, breadcrumb, categories, brands, facets}`, `GET getProduct?slug` → `{product, variants, options, images, specs, breadcrumb, related}` (404 when not online), `GET suggest?q`, `POST getCart {variants:[pv_id]}`, `GET sitemap`.
 - Exempt from the origin gate in `Program.cs` like `/api/Public/` — **return only what `vw_ShopProducts` publishes: never cost, exact stock, or other private data.**
 - Photos: `/api/Public/image/<file>` (uploaded in the ERP product form, or found by barcode). Photos from open product databases carry `pr_image_credit` / `pi_credit`, shown on the card and under the gallery photo (CC BY-SA).
 - SQL: `db/create_shop.sql` — view `vw_ShopProducts` (visible = active + "sell online" + ≥ 1 active variant + category active & online), SPs `shopGetCategories`, `shopGetBrands`, `shopGetProducts`, `shopGetProduct`, `shopSuggest`, `shopGetCart`, `shopGetSitemap`.

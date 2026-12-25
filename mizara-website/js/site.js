@@ -4,7 +4,7 @@
 
    GET  /api/Public/getSite              settings, slides, collections, featured products
    GET  /api/Public/getProducts?collection=<slug>
-   GET  /api/Public/getShowcase           online-shop products for the home page (anti-tarnish, new, trending, offers)
+   GET  /api/Public/getShowcase           online-shop products for the home page (featured, new arrivals, offers)
    GET  /api/Public/image/<file>
    POST /api/Public/sendEnquiry          contact form
    Nginx on mizarafancy.com proxies /api/Public/ to the ERP API, so calls are same-origin.
@@ -389,8 +389,7 @@
       ? '<img src="' + esc(imgUrl(p.pr_image)) + '" alt="' + esc(p.pr_name) + '" loading="lazy">' +
         (p.pr_image2 ? '<img class="alt" src="' + esc(imgUrl(p.pr_image2)) + '" alt="" loading="lazy">' : '')
       : '<span class="ph">' + ICONS.gem + '</span>';
-    var badges = (p.pr_anti_tarnish_yn === 'Y' && !opts.noAt ? '<span class="pb at">Anti-tarnish</span>' : '') +
-      (off >= 5 ? '<span class="pb off">' + off + '% off</span>' : '') +
+    var badges = (off >= 5 ? '<span class="pb off">' + off + '% off</span>' : '') +
       (p.pr_new_arrival_yn === 'Y' ? '<span class="pb">New</span>' : '');
     return '<a class="pcard' + (opts.cls ? ' ' + opts.cls : '') + '" href="' + esc(shopProductUrl(p)) + '">' +
       '<span class="pcard-img">' + pics + '<span class="pbadges">' + badges + '</span><span class="pcard-cta">View in shop &rarr;</span></span>' +
@@ -438,16 +437,16 @@
     });
   }
   function homeShowcase() {
-    if ($('atShop')) $('atShop').href = shopUrl().replace(/\/+$/, '') + '/shop?flag=tarnish';
+    if ($('atShop')) $('atShop').href = shopUrl().replace(/\/+$/, '') + '/shop?flag=featured';
     if ($('freshShop')) $('freshShop').href = shopUrl();
     getJson(API + 'getShowcase').then(function (d) {
       d = d || {};
-      var at = d.anti_tarnish || [];
+      var at = d.featured || [];
       if (at.length) {
-        $('atRail').innerHTML = at.map(function (p) { return shopCard(p, { noAt: true, cls: 'dark' }); }).join('');
+        $('atRail').innerHTML = at.map(function (p) { return shopCard(p, { cls: 'dark' }); }).join('');
         initRail($('atRail'), $('atNav'));
       }
-      var tabs = [['New arrivals', d.new_arrivals || []], ['Trending', d.trending || []], ['Offers', d.offers || []]]
+      var tabs = [['New arrivals', d.new_arrivals || []], ['Offers', d.offers || []]]
         .filter(function (t) { return t[1].length; });
       if (tabs.length) {
         $('fresh').hidden = false;
@@ -476,12 +475,12 @@
 
   // ---------- Pages ----------
   function pageHome(site) {
-    // Slides: the built-in Anti-Tarnish slide (index.html) stays first; ERP slides follow it
+    // Slides: the built-in welcome slide (index.html) stays first; ERP slides follow it
     var slides = site.slides || [];
     var hero = $('hero');
     if (slides.length && hero) {
       var html = slides.map(function (s, i) {
-        i = i + 1;   // after the anti-tarnish slide: no slide here carries the page's <h1>
+        i = i + 1;   // after the welcome slide: no slide here carries the page's <h1>
         var btnText = fixText(s.sl_button_text || 'WhatsApp Us');
         var link = fixLink(safeUrl(s.sl_button_link)) || waHref();
         var ext = /^https?:/i.test(link);

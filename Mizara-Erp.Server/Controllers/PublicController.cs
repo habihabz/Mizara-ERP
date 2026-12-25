@@ -50,21 +50,23 @@ namespace Mizara_Erp.Server.Controllers
 
         // Products showcased on the website home page, from the online shop catalog (same public card data as
         // /api/Store/getProducts: name, slug, price, MRP, photos, in stock Y/N — no cost, no exact stock).
-        // anti_tarnish = products ticked "Anti-tarnish" in ERP Catalog; new / trending fill the rest of the page.
+        // featured = products ticked "Featured (home page)" in ERP Catalog > Products (the owner picks them);
+        // new arrivals and offers fill the "Fresh picks" tabs.
         [HttpGet("getShowcase")]
         public IActionResult getShowcase()
         {
             cache(120);
-            List<Dictionary<string, object?>> items(string flag, int size)
+            List<Dictionary<string, object?>> items(string? flag, int size, string? sort = null)
             {
-                try { return istore.getProducts(new StoreQuery { flag = flag, size = size, stock = "1" }).ElementAtOrDefault(1) ?? new(); }
+                try { return istore.getProducts(new StoreQuery { flag = flag, sort = sort, size = size, stock = "1" }).ElementAtOrDefault(1) ?? new(); }
                 catch (Exception ex) { logger.LogWarning(ex, "Showcase {Flag} failed", flag); return new(); }
             }
+            var featured = items("featured", 12);
+            if (featured.Count == 0) featured = items(null, 12, "new");   // nothing ticked yet: newest products
             return Ok(new
             {
-                anti_tarnish = items("tarnish", 12),
+                featured,
                 new_arrivals = items("new", 8),
-                trending = items("featured", 8),
                 offers = items("sale", 8),
             });
         }

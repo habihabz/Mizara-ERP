@@ -119,7 +119,6 @@ CREATE TABLE dbo.Products
     pr_show_online_yn   CHAR(1)        NOT NULL CONSTRAINT DF_Products_Online DEFAULT ('N'),
     pr_featured_yn      CHAR(1)        NOT NULL CONSTRAINT DF_Products_Featured DEFAULT ('N'),
     pr_new_arrival_yn   CHAR(1)        NOT NULL CONSTRAINT DF_Products_New DEFAULT ('N'),
-    pr_anti_tarnish_yn  CHAR(1)        NOT NULL CONSTRAINT DF_Products_AntiTarnish DEFAULT ('N'),   -- ticked by hand: showcased on the website / shop
     pr_cod_yn           CHAR(1)        NOT NULL CONSTRAINT DF_Products_Cod DEFAULT ('Y'),   -- cash on delivery allowed
     pr_return_days      INT            NOT NULL CONSTRAINT DF_Products_Return DEFAULT (0),   -- 0 = not returnable
     pr_seo_title        NVARCHAR(150)  NULL,
@@ -133,9 +132,12 @@ CREATE TABLE dbo.Products
     CONSTRAINT UQ_Products_Slug UNIQUE (pr_slug)
 );
 GO
--- Dec 2026: anti-tarnish jewellery tick (set by hand in ERP Catalog > Products; not known in Qbizo)
-IF COL_LENGTH('dbo.Products', 'pr_anti_tarnish_yn') IS NULL
-    ALTER TABLE dbo.Products ADD pr_anti_tarnish_yn CHAR(1) NOT NULL CONSTRAINT DF_Products_AntiTarnish DEFAULT ('N');
+-- Dec 2026: the anti-tarnish tick was taken out again (the owner picks showcased products with Featured)
+IF COL_LENGTH('dbo.Products', 'pr_anti_tarnish_yn') IS NOT NULL
+BEGIN
+    IF OBJECT_ID('DF_Products_AntiTarnish', 'D') IS NOT NULL ALTER TABLE dbo.Products DROP CONSTRAINT DF_Products_AntiTarnish;
+    ALTER TABLE dbo.Products DROP COLUMN pr_anti_tarnish_yn;
+END
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_Products_Category')
     CREATE INDEX IX_Products_Category ON dbo.Products (pr_category, pr_active_yn, pr_show_online_yn);
@@ -546,7 +548,7 @@ BEGIN
     ;WITH sub AS (SELECT cat_id FROM dbo.Categories WHERE cat_id = @category
                   UNION ALL SELECT c.cat_id FROM dbo.Categories c JOIN sub s ON c.cat_parent = s.cat_id)
     SELECT p.pr_id, p.pr_code, p.pr_name, p.pr_slug, p.pr_category, p.pr_brand, p.pr_unit, p.pr_gst_rate, p.pr_hsn,
-           p.pr_show_online_yn, p.pr_featured_yn, p.pr_new_arrival_yn, p.pr_anti_tarnish_yn, p.pr_active_yn, p.pr_cre_date, p.pr_upd_date,
+           p.pr_show_online_yn, p.pr_featured_yn, p.pr_new_arrival_yn, p.pr_active_yn, p.pr_cre_date, p.pr_upd_date,
            c.cat_name AS pr_category_name, m.ma_name AS pr_brand_name,
            v.variant_count AS pr_variant_count, v.min_price AS pr_min_price, v.max_price AS pr_max_price,
            v.total_stock AS pr_stock, v.low_count AS pr_low_stock_count, v.skus AS pr_skus,
@@ -699,7 +701,7 @@ BEGIN
     ;WITH j AS (SELECT * FROM OPENJSON(@json) WITH (
         pr_unit NVARCHAR(20), pr_short_desc NVARCHAR(500), pr_description NVARCHAR(MAX), pr_tags NVARCHAR(400), pr_hsn VARCHAR(10),
         pr_gst_rate DECIMAL(5,2), pr_weight_g INT, pr_length_cm DECIMAL(6,1), pr_width_cm DECIMAL(6,1), pr_height_cm DECIMAL(6,1),
-        pr_show_online_yn CHAR(1), pr_featured_yn CHAR(1), pr_new_arrival_yn CHAR(1), pr_anti_tarnish_yn CHAR(1), pr_cod_yn CHAR(1), pr_return_days INT,
+        pr_show_online_yn CHAR(1), pr_featured_yn CHAR(1), pr_new_arrival_yn CHAR(1), pr_cod_yn CHAR(1), pr_return_days INT,
         pr_seo_title NVARCHAR(150), pr_seo_description NVARCHAR(300), pr_active_yn CHAR(1)))
     MERGE dbo.Products AS t
     USING (SELECT * FROM j) AS s ON t.pr_id = @id
@@ -710,20 +712,18 @@ BEGIN
         pr_weight_g = s.pr_weight_g, pr_length_cm = s.pr_length_cm, pr_width_cm = s.pr_width_cm, pr_height_cm = s.pr_height_cm,
         pr_show_online_yn = CASE WHEN s.pr_show_online_yn = 'Y' THEN 'Y' ELSE 'N' END, pr_featured_yn = CASE WHEN s.pr_featured_yn = 'Y' THEN 'Y' ELSE 'N' END,
         pr_new_arrival_yn = CASE WHEN s.pr_new_arrival_yn = 'Y' THEN 'Y' ELSE 'N' END, pr_cod_yn = CASE WHEN s.pr_cod_yn = 'N' THEN 'N' ELSE 'Y' END,
-        pr_anti_tarnish_yn = CASE WHEN s.pr_anti_tarnish_yn = 'Y' THEN 'Y' ELSE 'N' END,
         pr_return_days = ISNULL(s.pr_return_days, 0), pr_seo_title = NULLIF(LTRIM(RTRIM(s.pr_seo_title)), ''),
         pr_seo_description = NULLIF(LTRIM(RTRIM(s.pr_seo_description)), ''), pr_active_yn = CASE WHEN s.pr_active_yn = 'N' THEN 'N' ELSE 'Y' END,
         pr_upd_by = @user, pr_upd_date = dbo.GetGulfTime()
     WHEN NOT MATCHED THEN INSERT
         (pr_code, pr_name, pr_slug, pr_category, pr_brand, pr_unit, pr_short_desc, pr_description, pr_tags, pr_hsn, pr_gst_rate,
-         pr_weight_g, pr_length_cm, pr_width_cm, pr_height_cm, pr_show_online_yn, pr_featured_yn, pr_new_arrival_yn, pr_anti_tarnish_yn, pr_cod_yn,
+         pr_weight_g, pr_length_cm, pr_width_cm, pr_height_cm, pr_show_online_yn, pr_featured_yn, pr_new_arrival_yn, pr_cod_yn,
          pr_return_days, pr_seo_title, pr_seo_description, pr_active_yn, pr_cre_by)
     VALUES (@code, @name, @slug, @category, @brand, NULLIF(s.pr_unit, ''), NULLIF(LTRIM(RTRIM(s.pr_short_desc)), ''), NULLIF(LTRIM(RTRIM(s.pr_description)), ''),
          NULLIF(LTRIM(RTRIM(s.pr_tags)), ''), NULLIF(LTRIM(RTRIM(s.pr_hsn)), ''), ISNULL(s.pr_gst_rate, 0),
          s.pr_weight_g, s.pr_length_cm, s.pr_width_cm, s.pr_height_cm,
          CASE WHEN s.pr_show_online_yn = 'Y' THEN 'Y' ELSE 'N' END, CASE WHEN s.pr_featured_yn = 'Y' THEN 'Y' ELSE 'N' END,
-         CASE WHEN s.pr_new_arrival_yn = 'Y' THEN 'Y' ELSE 'N' END, CASE WHEN s.pr_anti_tarnish_yn = 'Y' THEN 'Y' ELSE 'N' END,
-         CASE WHEN s.pr_cod_yn = 'N' THEN 'N' ELSE 'Y' END,
+         CASE WHEN s.pr_new_arrival_yn = 'Y' THEN 'Y' ELSE 'N' END, CASE WHEN s.pr_cod_yn = 'N' THEN 'N' ELSE 'Y' END,
          ISNULL(s.pr_return_days, 0), NULLIF(LTRIM(RTRIM(s.pr_seo_title)), ''), NULLIF(LTRIM(RTRIM(s.pr_seo_description)), ''),
          CASE WHEN s.pr_active_yn = 'N' THEN 'N' ELSE 'Y' END, @user);
     IF @id = 0 SET @id = CAST(SCOPE_IDENTITY() AS INT);
