@@ -561,7 +561,7 @@ namespace Mizara_Erp.Server.Repository
             // Lines of one bill.
             ["billItems"] = (p => new Args { id = Math.Max(1, Math.Min(int.MaxValue, Num(p, "id") ?? 0)) }, $"""
                 {RU}
-                SELECT x.SlNo AS sl, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
+                SELECT x.SlNo AS sl, x.ItemCode AS item_id, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
                        x.Discount AS discount, x.NetTotal AS total, x.Profit AS profit, pg.GroupName AS item_group
                 FROM dbo.SalesDetails x
                 JOIN dbo.SalesHeader h ON h.TransactionID = x.TransactionID AND h.IsActive = 1 AND h.IsDeleted = 0
@@ -593,7 +593,7 @@ namespace Mizara_Erp.Server.Repository
                 CROSS APPLY (SELECT SUM(x.NetTotal) AS line_sales, SUM(x.NetTotal - x.Profit) AS cost, SUM(x.Profit) AS profit
                              FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) t
                 WHERE s.TransactionID = @tid;
-                SELECT x.SlNo AS sl, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
+                SELECT x.SlNo AS sl, x.ItemCode AS item_id, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
                        x.Discount AS discount, x.NetTotal AS total,
                        x.NetTotal - x.Profit AS cost, CASE WHEN x.Quantity <> 0 THEN (x.NetTotal - x.Profit) / x.Quantity END AS unit_cost,
                        x.Profit AS gp, CASE WHEN x.NetTotal <> 0 THEN x.Profit * 100.0 / x.NetTotal END AS gp_pct,

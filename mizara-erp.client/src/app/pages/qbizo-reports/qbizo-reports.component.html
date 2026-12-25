@@ -864,7 +864,7 @@
               <th class="text-right" title="Margin after this line's share of the bill discount (shared by line total)">Margin after disc.</th>
               <th class="text-right" title="GP % after the bill discount = margin after disc. / (line total − its share of the discount)">GP % after disc.</th></tr></thead>
             <tbody>
-              <tr *ngFor="let x of billItems; let n = index">
+              <tr *ngFor="let x of billItems; let n = index" class="qb-click" (click)="openBillItem(x)" title="Click to see this item: stock, photos, purchases">
                 <td>{{ n + 1 }}</td><td><b>{{ x.item }}</b> <small class="text-muted">{{ x.code }}</small></td><td>{{ x.item_group }}</td>
                 <td class="text-right">{{ num(x.qty) }}</td><td class="text-right">{{ money(x.price) }}</td><td class="text-right">{{ x.discount ? money(x.discount) : '' }}</td>
                 <td class="text-right"><b>{{ money(x.total) }}</b></td>

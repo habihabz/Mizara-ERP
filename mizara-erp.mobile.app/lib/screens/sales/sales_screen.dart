@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/sales_provider.dart';
 
 /// Sales tab: shop (counter) sales from Qbizo for a period, compared with the period before.
@@ -580,7 +581,7 @@ class _SalesScreenState extends State<SalesScreen> {
           if (i > 0) const Divider(height: 16, color: AppTheme.border),
           // tap an item: its stock, photos, purchases and suppliers
           InkWell(
-            onTap: Fmt.toInt(rows[i]['item_id']) > 0
+            onTap: Fmt.toInt(rows[i]['item_id']) > 0 && context.read<AuthProvider>().can('items')
                 ? () => Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -646,7 +647,8 @@ class _SalesScreenState extends State<SalesScreen> {
                   ],
                 ),
                 const SizedBox(width: 2),
-                const Icon(Icons.chevron_right, size: 18, color: AppTheme.textMuted),
+                if (context.read<AuthProvider>().can('items'))
+                  const Icon(Icons.chevron_right, size: 18, color: AppTheme.textMuted),
               ],
             ),
           ),

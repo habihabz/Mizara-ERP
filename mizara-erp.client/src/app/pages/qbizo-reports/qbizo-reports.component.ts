@@ -1240,6 +1240,11 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
 
   /** Opens the item in Items & Stock (stock, photos, purchases, suppliers); the totals row has no code. */
   openItem(i: any) { if (i?.code) this.router.navigate(['/qbizo-items'], { queryParams: { q: i.code } }); }
+  /** A line in the bill popup: close the popup, then open the item. */
+  openBillItem(x: any) {
+    if (!x?.code) return;
+    $('#qbBillsModal').one('hidden.bs.modal', () => this.openItem(x)).modal('hide');
+  }
 
   /** Opens one recent bill with its items; the back arrow lists that day's bills. */
   async openRecentBill(b: any) {
