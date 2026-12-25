@@ -74,6 +74,8 @@
 /* margins tab */
 .qb-mfilter label { font-size: 12px; color: #555; margin-bottom: 2px; }
 .qb-mfilter .form-group { margin-bottom: 8px; }
+.qb-click { cursor: pointer; }
+@media (min-width: 1200px) { .qb-sup-modal { max-width: 1240px; } }
 .qb-note { font-size: 12px; color: #777; margin: 4px 0 0; }
 .qb-note .g-red { color: #d9534f; font-weight: 700; }
 .qb-note .g-amber { color: #c27c0e; font-weight: 700; }

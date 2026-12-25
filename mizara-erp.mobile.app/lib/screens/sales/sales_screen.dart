@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'recent_bills.dart';
 import 'sales_mix_screen.dart';
+import 'supplier_sales_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
@@ -211,6 +212,24 @@ class _SalesScreenState extends State<SalesScreen> {
               ),
               icon: const Icon(Icons.insights_rounded, size: 18),
               label: const Text('By category, group, brand · GP % by period'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SupplierSalesScreen(
+                    range: s.range,
+                    previous: SalesProvider.previousFor(s.period, s.range),
+                    periodLabel: s.period == SalesPeriod.custom
+                        ? (s.range.start == s.range.end
+                              ? Fmt.day(s.range.start)
+                              : '${Fmt.day(s.range.start)} – ${Fmt.day(s.range.end)}')
+                        : s.period.label,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.local_shipping_outlined, size: 18),
+              label: const Text('By supplier · share, profit, GP % and products'),
             ),
           ],
         ),

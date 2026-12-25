@@ -560,6 +560,69 @@
       </div>
     </ng-container>
 
+    <!-- ═════════════ SALES BY SUPPLIER ═════════════ -->
+    <ng-container *ngIf="tab === 'suppliers'">
+      <div class="x_panel qb-mfilter">
+        <div class="form-row">
+          <div class="form-group col-lg-3 col-md-4 col-sm-6">
+            <label>Category</label>
+            <select class="form-control form-control-sm" [(ngModel)]="supCat" (change)="applySuppliers()">
+              <option value="">All categories</option>
+              <option *ngFor="let c of supCats" [value]="c">{{ c }}</option>
+            </select>
+          </div>
+          <div class="form-group col-lg col-md-5 col-sm-6">
+            <label>Search</label>
+            <input type="text" class="form-control form-control-sm" [(ngModel)]="supSearch" (input)="applySuppliers()" placeholder="supplier, item or code">
+          </div>
+          <div class="form-group col-lg-auto col-md-3 col-sm-6 qb-check">
+            <label><input type="checkbox" [(ngModel)]="supCompare" (change)="loadTab()"> Compare with previous period</label>
+          </div>
+        </div>
+      </div>
+
+      <ng-container *ngTemplateOutlet="viewBar; context: { extra: null, summary: true }"></ng-container>
+      <div *ngIf="view === 'summary'">
+        <div class="qb-kpis">
+          <div class="kpi main"><small>Sales (line totals)</small><b>{{ money(sk.sales) }}</b>
+            <span class="chg" *ngIf="supCompare && change(sk.sales, sk.prevSales) as c" [class.dn]="c < 0">{{ arrow(c) }} <em>vs {{ money(sk.prevSales) }} before</em></span></div>
+          <div class="kpi gold"><small>Profit</small><b>{{ money(sk.profit) }}</b>
+            <span class="sub">GP {{ sk.gp == null ? '–' : (sk.gp | number:'1.1-1') + '%' }}<ng-container *ngIf="supCompare && sk.prevGp != null"> · before {{ sk.prevGp | number:'1.1-1' }}%</ng-container></span></div>
+          <div class="kpi"><small>Suppliers sold</small><b>{{ sk.suppliers | number }}</b>
+            <span class="sub">{{ sk.items | number }} items · {{ supCat || 'all categories' }}</span></div>
+          <div class="kpi"><small>Top 3 suppliers</small><b>{{ sk.top3 == null ? '–' : (sk.top3 | number:'1.0-0') + '%' }}</b>
+            <span class="sub">of sales</span></div>
+          <div class="kpi qb-click" *ngFor="let g of supTop; let i = index" (click)="showSupplier(g)" title="Click to see the products"><small>#{{ i + 1 }} supplier</small>
+            <b style="font-size:18px">{{ cut(g.supplier, 22) }}</b>
+            <span class="sub">{{ money(g.sales) }} · {{ gpText(g.share) }} of sales · GP {{ g.gp == null ? '–' : (g.gp | number:'1.1-1') + '%' }}</span></div>
+        </div>
+      </div>
+      <div class="row" *ngIf="view === 'graph'">
+        <div class="col-lg-7">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Top suppliers <small>sales and GP % · click a bar for its products</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('supbar', 'qbizo-sales-by-supplier')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-supbar"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="x_panel">
+            <div class="qb-ph"><h2>Share of sales <small>top 8</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('supshare', 'qbizo-supplier-share')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="qb-chart xtall"><canvas id="qb-supshare"></canvas></div>
+          </div>
+        </div>
+      </div>
+      <div class="x_panel" [hidden]="view !== 'table'">
+        <div class="qb-ph"><h2>Sales by supplier <small>{{ sk.suppliers | number }} suppliers{{ supCat ? ' · ' + supCat : '' }} · GP {{ sk.gp == null ? '–' : (sk.gp | number:'1.1-1') + '%' }} · click a supplier for its products</small></h2>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(supGrid, 'qbizo-sales-by-supplier')"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #supGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
+          [rowData]="supView" [columnDefs]="supCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="supTotal"
+          [getRowStyle]="supRowStyle" [tooltipShowDelay]="300" (rowClicked)="onSupRow($event)"></ag-grid-angular>
+      </div>
+    </ng-container>
+
     <!-- ═════════════ WEEKLY OFFER PICKER ═════════════ -->
     <ng-container *ngIf="tab === 'offers'">
 
@@ -804,6 +867,29 @@
   </div>
 </div>
 
+<!-- Sales by supplier: products of one supplier -->
+<div class="modal fade" id="qbSupModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-xl qb-sup-modal" role="document">
+    <div class="modal-content" *ngIf="supOpen as s">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fa fa-truck"></i> {{ s.supplier }}
+          <small class="text-muted"><ng-container *ngIf="s.phone">{{ s.phone }} · </ng-container>{{ money(s.sales) }} sales ({{ gpText(s.share) }} of all) ·
+            profit {{ money(s.profit) }} · GP {{ gpText(s.gp) || '–' }}<ng-container *ngIf="supCat"> · {{ supCat }}</ng-container></small></h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <small class="text-muted">{{ from }} to {{ to }} · click an item to open it in Items &amp; Stock</small>
+          <button type="button" class="btn btn-success btn-sm" (click)="exportGrid(supItemGrid, 'qbizo-supplier-' + s.supplier_id + '-items')"><i class="fa fa-file-excel-o"></i> Excel</button>
+        </div>
+        <ag-grid-angular #supItemGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height:60vh;"
+          [rowData]="supItems" [columnDefs]="supItemCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="supItemTotal"
+          [getRowStyle]="totalRowStyle" [tooltipShowDelay]="300" (rowClicked)="onSupItemRow($event)" (gridReady)="supItemsReady($event)"></ag-grid-angular>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Info: how the numbers on the current report are worked out (kept off the page so the report has the space) -->
 <div class="modal fade" id="qbInfoModal" tabindex="-1" role="dialog">
   <div class="modal-dialog modal-lg" role="document">
@@ -877,6 +963,20 @@
             <li><b>Brand</b> is the brand on the item's batch in Qbizo; <b>GENERAL</b> = no brand set.</li>
             <li><b>Periods</b> adds sales and GP % for each month, week (starting Monday) or day of the chosen dates (by day: up to about 4 months).</li>
             <li><b>Previous period</b> = the same length of time just before the chosen dates (the month before for This month / Last month). <b>GP change</b> is in percentage points.</li>
+          </ul>
+        </ng-container>
+
+        <ng-container *ngIf="tab === 'suppliers'">
+          <h6>Sales by supplier</h6>
+          <ul>
+            <li>Each bill line goes to the supplier its <b>batch</b> was bought from (the first purchase bill of that batch). A batch without a purchase bill goes to the item's latest supplier;
+              stock with no purchase bill at all shows as <b>No purchase bill (opening stock)</b>.</li>
+            <li><b>Sales</b> = bill line totals after discounts in the chosen dates; <b>Profit</b> = Qbizo's profit on those lines. Returns are not taken off.</li>
+            <li><b>Share</b> = the supplier's sales ÷ all sales shown × 100; <b>Profit share</b> the same for profit. <b>GP %</b> = profit ÷ sales × 100
+              (<span class="g-red">red</span> under 10%, <span class="g-amber">amber</span> under 25%).</li>
+            <li><b>Bills</b> = bills with at least one item of that supplier (a bill with items of two suppliers counts for both); not shown when a category is chosen.</li>
+            <li><b>Previous period</b> = the same length of time just before the chosen dates. <b>GP change</b> is in percentage points.</li>
+            <li>Click a supplier (row, bar or slice) to see its products: qty, sales, share of the supplier, profit, GP %, average price sold at, price-list cost and price, and stock now.</li>
           </ul>
         </ng-container>
 

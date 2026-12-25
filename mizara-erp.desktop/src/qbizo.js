@@ -269,6 +269,53 @@ const REPORTS = {
       FROM l GROUP BY period, category, item_group, brand ORDER BY period, sales DESC`,
   },
 
+  /** Sales by supplier (same as QbizoRepository.cs "supplierSales"). */
+  supplierSales: {
+    params: range,
+    sql: `${RU}
+      -- Sales by supplier: each bill line in [@from, @to] goes to the supplier its batch was bought from (the first purchase
+      -- bill of that batch); a batch without a purchase bill goes to the item's latest supplier; none at all = 0 (opening stock).
+      -- 1 one row per supplier and item: qty, line sales (NetTotal, after discounts), Qbizo profit, bills, the item's stock now
+      --   (without the Damage warehouse) and price-list prices; 2 bills per supplier (a bill with 2 suppliers' items counts for both).
+      DECLARE @l TABLE (supplier_id BIGINT, item_id BIGINT, TransactionID BIGINT, qty DECIMAL(18,3), sales DECIMAL(18,2), profit DECIMAL(18,2));
+      ;WITH ${S},
+      bs AS (SELECT ItemBatchID, LedgerID FROM (SELECT ItemBatchID, LedgerID, ROW_NUMBER() OVER (PARTITION BY ItemBatchID ORDER BY TransactionDate, TransactionID) AS rn
+                                                FROM dbo.StockMovement WHERE VoucherType = 2 AND ISNULL(IsDeleted, 0) = 0 AND LedgerID IS NOT NULL) a WHERE rn = 1),
+      isup AS (SELECT ItemID, LedgerID FROM (SELECT ItemID, LedgerID, ROW_NUMBER() OVER (PARTITION BY ItemID ORDER BY TransactionDate DESC, TransactionID DESC) AS rn
+                                             FROM dbo.StockMovement WHERE VoucherType = 2 AND ISNULL(IsDeleted, 0) = 0 AND LedgerID IS NOT NULL) a WHERE rn = 1)
+      INSERT @l (supplier_id, item_id, TransactionID, qty, sales, profit)
+      SELECT COALESCE(bs.LedgerID, isup.LedgerID, 0), x.ItemCode, x.TransactionID, x.Quantity, x.NetTotal, x.Profit
+      FROM s JOIN dbo.SalesDetails x ON x.TransactionID = s.TransactionID
+      LEFT JOIN bs ON bs.ItemBatchID = x.ItemBatchID
+      LEFT JOIN isup ON isup.ItemID = x.ItemCode;
+      ;WITH g AS (SELECT supplier_id, item_id, SUM(qty) AS qty, SUM(sales) AS sales, SUM(profit) AS profit, COUNT(DISTINCT TransactionID) AS bills
+                  FROM @l GROUP BY supplier_id, item_id),
+      st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+             WHERE b.IsDeleted = 0 AND b.ItemID IN (SELECT item_id FROM g) GROUP BY b.ItemID)
+      SELECT g.supplier_id,
+             CASE WHEN g.supplier_id = 0 THEN N'No purchase bill (opening stock)'
+                  ELSE ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', g.supplier_id)) END AS supplier,
+             COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N''), NULLIF(LTRIM(RTRIM(sp.ContactPhone)), N''), NULLIF(LTRIM(RTRIM(sp.WorkPhone)), N'')) AS phone,
+             g.item_id, im.ItemCode AS code, im.ItemName AS item, ISNULL(pc.CategoryName, N'Other') AS category, ISNULL(pg.GroupName, N'Other') AS item_group,
+             ISNULL(br.brand, N'GENERAL') AS brand,
+             CAST(g.qty AS DECIMAL(18,3)) AS qty, CAST(g.sales AS DECIMAL(18,2)) AS sales, CAST(g.profit AS DECIMAL(18,2)) AS profit, g.bills,
+             CAST(ISNULL(st.stock, 0) AS DECIMAL(18,3)) AS stock, CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(pr.PurchasePrice AS DECIMAL(18,2)) AS purchase_price
+      FROM g
+      LEFT JOIN dbo.ItemMaster im ON im.ItemID = g.item_id
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+      LEFT JOIN st ON st.ItemID = g.item_id
+      OUTER APPLY (SELECT TOP 1 p.PersonName, p.Mobile, p.Phone, p.ContactPhone, p.WorkPhone FROM dbo.Persons p WHERE p.LedgerID = g.supplier_id AND g.supplier_id <> 0) sp
+      OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches b JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID
+                   WHERE b.ItemID = g.item_id AND b.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY b.ItemBatchID DESC) br
+      OUTER APPLY (SELECT TOP 1 p.SalesPrice, p.PurchasePrice FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                   WHERE b.ItemID = g.item_id AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                   ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+      ORDER BY supplier, g.sales DESC;
+      SELECT supplier_id, COUNT(DISTINCT TransactionID) AS bills FROM @l GROUP BY supplier_id;`,
+  },
+
   /** Payment methods. */
   payments: {
     params: range,

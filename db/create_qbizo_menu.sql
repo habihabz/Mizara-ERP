@@ -69,12 +69,24 @@ CROSS JOIN (SELECT 1 AS role_id UNION SELECT r_id FROM dbo.Roles WHERE r_name = 
             UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link = 'qbizo-reports') x
 WHERE m.m_link = 'qbizo-sales-mix' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
 
+-- Sales by Supplier: each sale goes to the supplier its batch was bought from; contribution, profit, GP % per supplier
+-- and its items (same component, route data tab = 'suppliers'). Given to role 1, the Owner role and every role that has Qbizo Sales Reports.
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-supplier-sales')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Sales by Supplier', 'qbizo-supplier-sales', '', @menuId, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT x.role_id, m.m_id, 1, dbo.GetGulfTime()
+FROM dbo.Menus m
+CROSS JOIN (SELECT 1 AS role_id UNION SELECT r_id FROM dbo.Roles WHERE r_name = 'Owner'
+            UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link = 'qbizo-reports') x
+WHERE m.m_link = 'qbizo-supplier-sales' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
+
 -- Owner also needs the Offline ERP parent menu to see its pages in the sidebar.
 INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
 SELECT r.r_id, @menuId, 1, dbo.GetGulfTime() FROM dbo.Roles r
 WHERE r.r_name = 'Owner' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu x WHERE x.rm_role = r.r_id AND x.rm_menu = @menuId);
 
-SELECT m_id, m_name, m_link, m_parrent FROM dbo.Menus WHERE m_id = @menuId OR m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-ageing', 'qbizo-sales-mix');
+SELECT m_id, m_name, m_link, m_parrent FROM dbo.Menus WHERE m_id = @menuId OR m_link IN ('qbizo-reports', 'qbizo-margins', 'qbizo-forecast', 'qbizo-ageing', 'qbizo-sales-mix', 'qbizo-supplier-sales');
 GO
 
 /* Who may read Qbizo through the server API: an active admin, or an active user whose role has the qbizo-reports, qbizo-margins, qbizo-forecast, qbizo-customers or qbizo-items menu. */

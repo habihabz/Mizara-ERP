@@ -9,7 +9,7 @@ import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 declare var $: any;
 
-type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast' | 'mix' | 'offers';
+type Tab = 'dashboard' | 'daily' | 'monthly' | 'items' | 'margins' | 'ageing' | 'forecast' | 'mix' | 'offers' | 'suppliers';
 
 const GREEN = '#07533D', GREEN_DEEP = '#043325', GOLD = '#CFA86E', GOLD_DARK = '#A9844A', TEAL = '#669999';
 const PALETTE = ['#07533D', '#CFA86E', '#669999', '#A9844A', '#2e8b6e', '#E8CF9F', '#4f6d7a', '#c97b63', '#8fb9a8', '#d4a5a5', '#7a6c5d', '#b5c99a'];
@@ -417,7 +417,195 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     setTimeout(() => this.drawCharts(), 50);
   }
 
-  private gpText = (v: any) => v == null ? '' : Number(v).toFixed(1) + '%';
+  // ───────── Sales by supplier (route qbizo-supplier-sales, tab 'suppliers'; Qbizo report supplierSales) ─────────
+  supRows: any[] = [];          // set 1: one row per supplier and item
+  supPrevRows: any[] = [];      // the same for the period just before
+  private supBills = new Map<number, number>();   // set 2: bills per supplier
+  supCompare = true;
+  supCat = '';
+  supSearch = '';
+  supCats: string[] = [];
+  supView: any[] = [];
+  supTop: any[] = [];
+  supTotal: any[] = [];
+  supCols: ColDef[] = [];
+  sk = { sales: 0, profit: 0, gp: null as number | null, prevSales: 0, prevGp: null as number | null, suppliers: 0, items: 0, top3: null as number | null };
+  supOpen: any = null;          // supplier shown in the products modal
+  supItems: any[] = [];
+  supItemTotal: any[] = [];
+  @ViewChild('supGrid') supGrid?: AgGridAngular;
+  @ViewChild('supItemGrid') supItemGrid?: AgGridAngular;
+
+  private async loadSuppliers() {
+    const [cur, prev] = await Promise.all([
+      this.qbizo.report('supplierSales', { from: this.from, to: this.to }),
+      this.supCompare ? this.qbizo.report('supplierSales', this.prevRange()) : Promise.resolve(null),
+    ]);
+    if (!cur.ok) { this.fail(cur); return; }
+    this.supRows = cur.sets![0];
+    this.supBills = new Map((cur.sets![1] || []).map((b: any) => [Number(b.supplier_id), Number(b.bills)] as [number, number]));
+    this.supPrevRows = prev?.ok ? prev.sets![0] : [];
+    this.supCats = [...new Set(this.supRows.map(r => r.category as string))].sort();
+    this.applySuppliers();
+  }
+
+  /** Supplier totals from the item rows (category filter, search on supplier or item), share of sales and profit, previous period. */
+  applySuppliers() {
+    const q = this.supSearch.trim().toLowerCase();
+    const keep = (r: any) => !this.supCat || r.category === this.supCat;
+    const map = new Map<number, any>();
+    for (const r of this.supRows) {
+      if (!keep(r)) continue;
+      const id = Number(r.supplier_id);
+      let g = map.get(id);
+      if (!g) map.set(id, g = { supplier_id: id, supplier: r.supplier, phone: r.phone, items: 0, qty: 0, sales: 0, profit: 0, prev_sales: 0, prev_profit: 0, find: '' });
+      g.items++; g.qty += Number(r.qty) || 0; g.sales += Number(r.sales) || 0; g.profit += Number(r.profit) || 0;
+      g.find += ` ${r.item} ${r.code}`;
+    }
+    for (const r of this.supPrevRows) {
+      if (!keep(r)) continue;
+      const g = map.get(Number(r.supplier_id));
+      if (g) { g.prev_sales += Number(r.sales) || 0; g.prev_profit += Number(r.profit) || 0; }
+    }
+    let rows = [...map.values()];
+    if (q) rows = rows.filter(g => `${g.supplier} ${g.find}`.toLowerCase().includes(q));
+    const total = rows.reduce((t, g) => t + g.sales, 0), totalProfit = rows.reduce((t, g) => t + g.profit, 0);
+    for (const g of rows) {
+      g.gp = this.gp(g.profit, g.sales);
+      g.share = total ? g.sales * 100 / total : null;
+      g.profit_share = totalProfit ? g.profit * 100 / totalProfit : null;
+      g.bills = this.supCat ? null : (this.supBills.get(g.supplier_id) ?? null);   // bills are counted per supplier, not per category
+      g.prev_gp = this.gp(g.prev_profit, g.prev_sales);
+      g.growth = g.prev_sales ? (g.sales - g.prev_sales) * 100 / g.prev_sales : null;
+      g.gp_change = g.gp != null && g.prev_gp != null ? g.gp - g.prev_gp : null;
+    }
+    rows.sort((a, b) => b.sales - a.sales);
+    this.supView = rows;
+    this.supTop = rows.slice(0, 3);
+    const t: any = { supplier: `Total (${rows.length})`, items: this.sum(rows, 'items'), qty: this.sum(rows, 'qty'), sales: total, profit: totalProfit,
+      share: 100, profit_share: 100, prev_sales: this.sum(rows, 'prev_sales'), prev_profit: this.sum(rows, 'prev_profit') };
+    t.gp = this.gp(t.profit, t.sales); t.prev_gp = this.gp(t.prev_profit, t.prev_sales);
+    t.growth = t.prev_sales ? (t.sales - t.prev_sales) * 100 / t.prev_sales : null;
+    t.gp_change = t.gp != null && t.prev_gp != null ? t.gp - t.prev_gp : null;
+    this.supTotal = [t];
+    this.sk = { sales: total, profit: totalProfit, gp: t.gp, prevSales: t.prev_sales, prevGp: t.prev_gp, suppliers: rows.length, items: t.items,
+      top3: total ? this.sum(this.supTop, 'sales') * 100 / total : null };
+    this.supCols = this.buildSupCols();
+    setTimeout(() => this.drawCharts(), 50);
+  }
+
+  private buildSupCols(): ColDef[] {
+    const pinned = (p: any) => p.node?.rowPinned;
+    const cols: ColDef[] = [
+      { headerName: 'Supplier', field: 'supplier', pinned: 'left', minWidth: 200, flex: 1, cellStyle: { fontWeight: 'bold' },
+        tooltipValueGetter: (p: any) => pinned(p) ? '' : 'Click to see the products' },
+      { headerName: 'Items', field: 'items', width: 80, type: 'rightAligned', headerTooltip: 'Items of this supplier sold in the period' },
+      { headerName: 'Qty', field: 'qty', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.num(p.value) },
+      { headerName: 'Bills', field: 'bills', width: 80, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? (pinned(p) ? '' : '–') : this.num(p.value),
+        headerTooltip: 'Bills with this supplier\'s items (not split by category)' },
+      { headerName: 'Sales', field: 'sales', width: 115, type: 'rightAligned', sort: 'desc', valueFormatter: (p: any) => this.money(p.value), cellStyle: { fontWeight: 'bold' } },
+      { headerName: 'Share', field: 'share', width: 80, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), headerTooltip: 'Share of sales' },
+      { headerName: 'Profit', field: 'profit', width: 110, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+      { headerName: 'GP %', field: 'gp', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), cellStyle: this.mixGpStyle },
+      { headerName: 'Profit share', field: 'profit_share', width: 105, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), headerTooltip: 'Share of profit' },
+    ];
+    if (this.supCompare) cols.push({ headerName: 'Previous period', children: [
+      { headerName: 'Sales', field: 'prev_sales', width: 110, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+      { headerName: 'Change', field: 'growth', width: 90, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : (p.value > 0 ? '+' : '') + Number(p.value).toFixed(1) + '%',
+        cellStyle: (p: any) => p.value == null || pinned(p) ? null as any : { color: p.value < 0 ? '#c0392b' : '#07533D' } },
+      { headerName: 'GP %', field: 'prev_gp', width: 80, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value) },
+      { headerName: 'GP change', field: 'gp_change', width: 95, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : (p.value > 0 ? '+' : '') + Number(p.value).toFixed(1) + ' pts',
+        cellStyle: (p: any) => p.value == null || pinned(p) ? null as any : { color: p.value < 0 ? '#c0392b' : '#07533D' } },
+    ] } as any);
+    return cols;
+  }
+
+  supRowStyle = (p: any): any => p.node.rowPinned ? { background: TEAL, color: '#fff', fontWeight: 'bold' } : { cursor: 'pointer' };
+  onSupRow(e: RowClickedEvent) { if (!e.node.rowPinned) this.showSupplier(e.data); }
+
+  /** Products modal: the supplier's items (category filter kept) with sales, share, profit, GP %, prices and stock now. */
+  showSupplier(g: any) {
+    const id = Number(g.supplier_id);
+    const prev = new Map<string, number>();
+    for (const r of this.supPrevRows) if (Number(r.supplier_id) === id) prev.set(String(r.item_id), (prev.get(String(r.item_id)) || 0) + (Number(r.sales) || 0));
+    const rows = this.supRows.filter(r => Number(r.supplier_id) === id && (!this.supCat || r.category === this.supCat)).map(r => {
+      const sales = Number(r.sales) || 0, profit = Number(r.profit) || 0, qty = Number(r.qty) || 0, ps = prev.get(String(r.item_id)) ?? null;
+      return { ...r, gp: this.gp(profit, sales), share: g.sales ? sales * 100 / g.sales : null, avg_price: qty ? sales / qty : null,
+        prev_sales: ps, growth: ps ? (sales - ps) * 100 / ps : null };
+    }).sort((a, b) => (Number(b.sales) || 0) - (Number(a.sales) || 0));
+    this.supOpen = g;
+    this.supItems = rows;
+    const t: any = { item: `Total (${rows.length} items)`, qty: this.sum(rows, 'qty'), sales: this.sum(rows, 'sales'), profit: this.sum(rows, 'profit'), share: 100,
+      prev_sales: this.sum(rows, 'prev_sales') };
+    t.gp = this.gp(t.profit, t.sales);
+    t.growth = t.prev_sales ? (t.sales - t.prev_sales) * 100 / t.prev_sales : null;
+    this.supItemTotal = [t];
+    $('#qbSupModal').modal('show');
+  }
+
+  supItemCols: ColDef[] = [
+    { headerName: 'Item', field: 'item', pinned: 'left', minWidth: 220, flex: 1, cellStyle: { fontWeight: 'bold' },
+      tooltipValueGetter: (p: any) => p.node?.rowPinned ? '' : `${p.data?.item} · ${p.data?.code} — click to open in Items & Stock` },
+    { headerName: 'Code', field: 'code', width: 95 },
+    { headerName: 'Category', field: 'category', width: 120 },
+    { headerName: 'Group', field: 'item_group', width: 120 },
+    { headerName: 'Brand', field: 'brand', width: 110 },
+    { headerName: 'Qty', field: 'qty', width: 75, type: 'rightAligned', valueFormatter: (p: any) => this.num(p.value) },
+    { headerName: 'Sales', field: 'sales', width: 105, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value), cellStyle: { fontWeight: 'bold' } },
+    { headerName: 'Share', field: 'share', width: 75, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), headerTooltip: 'Share of this supplier\'s sales' },
+    { headerName: 'Profit', field: 'profit', width: 100, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+    { headerName: 'GP %', field: 'gp', width: 75, type: 'rightAligned', valueFormatter: (p: any) => this.gpText(p.value), cellStyle: (p: any) => this.mixGpStyle(p) },
+    { headerName: 'Avg sold at', field: 'avg_price', width: 100, type: 'rightAligned', valueFormatter: (p: any) => p.node?.rowPinned ? '' : this.money2(p.value),
+      headerTooltip: 'Sales ÷ qty, after discounts' },
+    { headerName: 'Cost', field: 'purchase_price', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value), headerTooltip: 'Purchase price (price list)' },
+    { headerName: 'Price', field: 'sell_price', width: 85, type: 'rightAligned', valueFormatter: (p: any) => this.money2(p.value), headerTooltip: 'Selling price (price list)' },
+    { headerName: 'Stock now', field: 'stock', width: 90, type: 'rightAligned', valueFormatter: (p: any) => this.num(p.value),
+      cellStyle: (p: any) => !p.node?.rowPinned && Number(p.value) <= 0 ? { color: '#c0392b' } : null as any },
+    { headerName: 'Prev sales', field: 'prev_sales', width: 100, type: 'rightAligned', valueFormatter: (p: any) => this.money(p.value) },
+    { headerName: 'Change', field: 'growth', width: 85, type: 'rightAligned', valueFormatter: (p: any) => p.value == null ? '' : (p.value > 0 ? '+' : '') + Number(p.value).toFixed(1) + '%',
+      cellStyle: (p: any) => p.value == null || p.node?.rowPinned ? null as any : { color: p.value < 0 ? '#c0392b' : '#07533D' } },
+  ];
+
+  onSupItemRow(e: RowClickedEvent) {
+    if (e.node.rowPinned) return;
+    $('#qbSupModal').modal('hide');
+    this.router.navigate(['/qbizo-items'], { queryParams: { q: e.data.code } });
+  }
+  supItemsReady(e: any) { setTimeout(() => e.api.sizeColumnsToFit(), 350); }
+
+  private drawSupCharts() {
+    const top = this.supView.slice(0, 15);
+    this.draw('supbar', {
+      type: 'bar',
+      data: {
+        labels: top.map(g => this.cut(g.supplier, 18)),
+        datasets: [
+          { type: 'bar', label: 'Sales', data: top.map(g => g.sales), backgroundColor: GREEN, borderRadius: 4, order: 2, yAxisID: 'y' },
+          ...(this.supCompare ? [{ type: 'bar', label: 'Previous period', data: top.map(g => g.prev_sales), backgroundColor: '#c9d8d3', borderRadius: 4, order: 3, yAxisID: 'y' }] : []),
+          { type: 'line', label: 'GP %', data: top.map(g => g.gp), borderColor: GOLD, backgroundColor: GOLD, pointRadius: 4, showLine: false, order: 1, yAxisID: 'y2' },
+        ],
+      },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        onClick: (_: any, els: any[]) => { if (els.length) this.showSupplier(top[els[0].index]); },
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => c.dataset.yAxisID === 'y2' ? ` GP: ${this.gpText(c.raw)}` : ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
+        scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, y2: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { callback: (v: any) => v + '%' } }, x: { grid: { display: false } } },
+      },
+    });
+    const head = this.supView.slice(0, 8), rest = this.supView.slice(8);
+    const parts = [...head.map(g => ({ name: g.supplier, sales: g.sales })), ...(rest.length ? [{ name: `Others (${rest.length})`, sales: this.sum(rest, 'sales') }] : [])];
+    this.draw('supshare', {
+      type: 'doughnut',
+      data: { labels: parts.map(p => this.cut(p.name, 22)), datasets: [{ data: parts.map(p => p.sales), backgroundColor: PALETTE, borderWidth: 1 }] },
+      options: {
+        cutout: '55%',
+        onClick: (_: any, els: any[]) => { if (els.length && els[0].index < head.length) this.showSupplier(head[els[0].index]); },
+        plugins: { legend: { position: 'right' }, tooltip: { callbacks: { label: (c: any) => ` ${c.label}: ${this.money(c.raw)} (${this.gpText(this.sk.sales ? c.raw * 100 / this.sk.sales : null)})` } } },
+      },
+    });
+  }
+
+  gpText = (v: any) => v == null ? '' : Number(v).toFixed(1) + '%';
   private mixGpStyle = (p: any) => p.value == null || p.node?.rowPinned ? null as any
     : ({ fontWeight: 'bold', color: p.value < 10 ? '#d9534f' : p.value < 25 ? '#c27c0e' : GREEN });
   private chgStyle = (p: any) => p.value == null || p.node?.rowPinned ? null as any : ({ color: p.value < 0 ? '#d9534f' : GREEN });
@@ -878,6 +1066,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.applyAgeFilter();
     }
     if (this.tab === 'mix') await this.loadMix();
+    if (this.tab === 'suppliers') await this.loadSuppliers();
     if (this.tab === 'offers') await this.loadOffers();
     if (this.tab === 'forecast') {
       const r = await this.qbizo.report('forecast', { days: this.fcDays });
@@ -901,7 +1090,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
    *  Grids stay alive while hidden (column filters and sorting survive); chart canvases exist only in graph view. */
   view: 'summary' | 'table' | 'graph' = 'table';
   /** Reports with KPI cards get a third "Summary" view for them (and their help note). */
-  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix', 'offers'];
+  private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix', 'offers', 'suppliers'];
   private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays'];
   setView(v: 'summary' | 'table' | 'graph') {
     if (this.view === v) return;
@@ -1147,6 +1336,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     if (this.tab === 'margins') this.drawMarginCharts();
     if (this.tab === 'ageing') this.drawAgeCharts();
     if (this.tab === 'mix') this.drawMixCharts();
+    if (this.tab === 'suppliers') this.drawSupCharts();
     if (this.tab === 'offers') this.drawOfferCharts();
     if (this.tab === 'forecast') this.drawForecastCharts();
     if (this.tab === 'items') {

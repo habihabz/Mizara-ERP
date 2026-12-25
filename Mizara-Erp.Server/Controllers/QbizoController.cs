@@ -30,6 +30,7 @@ namespace Mizara_Erp.Server.Controllers
             ["topItems"] = new[] { "shop_sales" },
             ["groups"] = new[] { "shop_sales" },
             ["salesMix"] = new[] { "shop_sales" },
+            ["supplierSales"] = new[] { "shop_sales" },
             ["recentBills"] = new[] { "shop_sales" },
             ["customers"] = new[] { "qbizo_customers" },
             ["ageing"] = new[] { "stock_ageing", "weekly_offers" },
