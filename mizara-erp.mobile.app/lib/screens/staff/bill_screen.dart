@@ -101,9 +101,10 @@ class _BillScreenState extends State<BillScreen> {
                             const SizedBox(height: 3),
                             Wrap(spacing: 10, runSpacing: 2, children: [
                               _tag('Cost ${Fmt.money(l['unit_cost'])}/pc · ${Fmt.money(l['cost'])}', AppTheme.textSecondary),
-                              _tag('GP ${Fmt.money(l['gp'])} · ${_pct(l['gp_pct'])}', _gpColor(l['gp_pct'])),
+                              _tag('Margin ${Fmt.money(l['gp'])} · GP ${_pct(l['gp_pct'])}', _gpColor(l['gp_pct'])),
                               if (Fmt.toDouble(l['bill_disc_share']).abs() >= 0.01)
-                                _tag('after disc ${Fmt.money(l['gp_after'])}', Fmt.toDouble(l['gp_after']) < 0 ? AppTheme.danger : AppTheme.primary),
+                                _tag('after disc ${Fmt.money(l['gp_after'])} · GP ${_pct(_afterPct(l))}',
+                                    Fmt.toDouble(l['gp_after']) < 0 ? AppTheme.danger : AppTheme.primary),
                             ]),
                           ],
                         ]),
@@ -130,8 +131,11 @@ class _BillScreenState extends State<BillScreen> {
                   ),
                   child: Column(children: [
                     _sum('Total cost', Fmt.money(b['cost'])),
-                    _sum('GP before discount', Fmt.money(b['gp_before'])),
-                    _sum('GP after discount', '${Fmt.money(b['gp'])}  (${_pct(b['gp_pct'])})', bold: true),
+                    _sum('Margin before discount', Fmt.money(b['gp_before'])),
+                    _sum('Margin after discount', Fmt.money(b['gp'])),
+                    _sum('GP % before discount',
+                        _pct(Fmt.toDouble(b['line_sales']) != 0 ? Fmt.toDouble(b['gp_before']) * 100 / Fmt.toDouble(b['line_sales']) : null)),
+                    _sum('GP % after discount', _pct(b['gp_pct']), bold: true),
                   ]),
                 ),
               ],
@@ -140,6 +144,12 @@ class _BillScreenState extends State<BillScreen> {
         ),
       ),
     );
+  }
+
+  /// GP % of a line after its share of the bill discount.
+  double? _afterPct(QbizoRow l) {
+    final net = Fmt.toDouble(l['total']) - Fmt.toDouble(l['bill_disc_share']);
+    return net == 0 ? null : Fmt.toDouble(l['gp_after']) * 100 / net;
   }
 
   String _pct(dynamic v) => v == null ? '–' : '${Fmt.toDouble(v).toStringAsFixed(1)}%';

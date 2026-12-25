@@ -850,16 +850,19 @@
               <span [class.text-danger]="t.billDisc > 0"><small>Bill discount</small><b>{{ t.billDisc ? '−' + money(t.billDisc) : '—' }}</b></span>
               <span><small>Bill total</small><b>{{ money(bill.total) }}</b></span>
               <span><small>Total cost</small><b>{{ money(t.cost) }}</b></span>
-              <span><small>GP before discount</small><b>{{ money(t.gp) }}</b></span>
-              <span class="qb-gp-after"><small>GP after discount</small><b [class.text-danger]="t.gpAfter < 0">{{ money(t.gpAfter) }} <small>{{ pct(t.gpPct) }}</small></b></span>
+              <span><small>Margin before discount</small><b>{{ money(t.gp) }}</b></span>
+              <span><small>Margin after discount</small><b [class.text-danger]="t.gpAfter < 0">{{ money(t.gpAfter) }}</b></span>
+              <span><small>GP % before discount</small><b>{{ pct(t.sales ? t.gp * 100 / t.sales : null) }}</b></span>
+              <span class="qb-gp-after"><small>GP % after discount</small><b [class.text-danger]="(t.gpPct ?? 0) < 0">{{ pct(t.gpPct) }}</b></span>
             </ng-container>
             <span><small>Paid by</small><b>{{ bill.paid_by || '—' }}</b></span>
             <span *ngIf="bill.customer || bill.mobile"><small>Customer</small><b>{{ bill.customer }} {{ bill.mobile }}</b></span>
           </div>
           <table class="table table-sm table-striped">
             <thead><tr><th>#</th><th>Item</th><th>Group</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Discount</th><th class="text-right">Total</th>
-              <th class="text-right" title="Cost of one piece">Unit cost</th><th class="text-right">Cost</th><th class="text-right">GP</th><th class="text-right" title="GP % (margin) = GP / line total">GP %</th>
-              <th class="text-right" title="GP after this line's share of the bill discount (shared by line total)">GP after disc.</th></tr></thead>
+              <th class="text-right" title="Cost of one piece">Unit cost</th><th class="text-right">Cost</th><th class="text-right" title="Margin = line total − cost">Margin</th><th class="text-right" title="GP % = margin / line total">GP %</th>
+              <th class="text-right" title="Margin after this line's share of the bill discount (shared by line total)">Margin after disc.</th>
+              <th class="text-right" title="GP % after the bill discount = margin after disc. / (line total − its share of the discount)">GP % after disc.</th></tr></thead>
             <tbody>
               <tr *ngFor="let x of billItems; let n = index">
                 <td>{{ n + 1 }}</td><td><b>{{ x.item }}</b> <small class="text-muted">{{ x.code }}</small></td><td>{{ x.item_group }}</td>
@@ -868,7 +871,8 @@
                 <td class="text-right">{{ money(lineCost(x) / (+x.qty || 1)) }}</td><td class="text-right">{{ money(lineCost(x)) }}</td>
                 <td class="text-right" [class.text-danger]="+x.profit < 0">{{ money(x.profit) }}</td>
                 <td class="text-right" [class.text-danger]="(lineMargin(x) ?? 0) < 0">{{ pct(lineMargin(x)) }}</td>
-                <td class="text-right" [class.text-danger]="lineGpAfter(x) < 0"><b>{{ money(lineGpAfter(x)) }}</b></td>
+                <td class="text-right" [class.text-danger]="lineGpAfter(x) < 0">{{ money(lineGpAfter(x)) }}</td>
+                <td class="text-right" [class.text-danger]="(lineGpPctAfter(x) ?? 0) < 0"><b>{{ pct(lineGpPctAfter(x)) }}</b></td>
               </tr>
             </tbody>
             <tfoot *ngIf="billSum as t">
@@ -876,7 +880,7 @@
                 <td colspan="6">Total<span *ngIf="t.billDisc"> · bill discount −{{ money(t.billDisc) }} → bill {{ money(bill.total) }}</span></td>
                 <td class="text-right">{{ money(t.sales) }}</td><td></td><td class="text-right">{{ money(t.cost) }}</td>
                 <td class="text-right">{{ money(t.gp) }}</td><td class="text-right">{{ pct(t.sales ? t.gp * 100 / t.sales : null) }}</td>
-                <td class="text-right">{{ money(t.gpAfter) }} <small>({{ pct(t.gpPct) }})</small></td>
+                <td class="text-right">{{ money(t.gpAfter) }}</td><td class="text-right">{{ pct(t.gpPct) }}</td>
               </tr>
             </tfoot>
           </table>

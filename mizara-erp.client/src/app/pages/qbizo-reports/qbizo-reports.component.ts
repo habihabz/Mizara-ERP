@@ -1223,6 +1223,12 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     const t = this.billSum;
     return (+x.profit || 0) - (t && t.sales ? t.billDisc * (+x.total || 0) / t.sales : 0);
   }
+  /** GP % of a line after its share of the bill discount: margin after disc. / (line total − share). */
+  lineGpPctAfter(x: any): number | null {
+    const t = this.billSum;
+    const net = (+x.total || 0) - (t && t.sales ? t.billDisc * (+x.total || 0) / t.sales : 0);
+    return net ? this.lineGpAfter(x) * 100 / net : null;
+  }
   get billSum(): { sales: number; cost: number; gp: number; billDisc: number; gpAfter: number; gpPct: number | null } | null {
     if (!this.bill || !this.billItems.length) return null;
     const sales = this.billItems.reduce((s, x) => s + (+x.total || 0), 0);
