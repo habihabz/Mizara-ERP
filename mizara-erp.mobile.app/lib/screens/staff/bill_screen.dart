@@ -4,6 +4,8 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 
 /// A till (Qbizo) bill with its lines, by Qbizo id or printed bill number (report "bill": 1 header, 2 lines).
+/// Shows cost and GP: per line cost (line total − profit), unit cost, GP, margin and GP after its share of the bill
+/// discount; for the bill: items total, bill discount (incl. round-off), cost, GP before and after the discount.
 class BillScreen extends StatefulWidget {
   final int? id;
   final String no;
@@ -95,21 +97,61 @@ class _BillScreenState extends State<BillScreen> {
                             '${Fmt.str(l['code']).isNotEmpty ? ' · ${l['code']}' : ''}',
                             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                           ),
+                          if (l['cost'] != null) ...[
+                            const SizedBox(height: 3),
+                            Wrap(spacing: 10, runSpacing: 2, children: [
+                              _tag('Cost ${Fmt.money(l['unit_cost'])}/pc · ${Fmt.money(l['cost'])}', AppTheme.textSecondary),
+                              _tag('GP ${Fmt.money(l['gp'])} · ${_pct(l['gp_pct'])}', _gpColor(l['gp_pct'])),
+                              if (Fmt.toDouble(l['bill_disc_share']).abs() >= 0.01)
+                                _tag('after disc ${Fmt.money(l['gp_after'])}', Fmt.toDouble(l['gp_after']) < 0 ? AppTheme.danger : AppTheme.primary),
+                            ]),
+                          ],
                         ]),
                       ),
                       Text(Fmt.money(l['total']), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ]),
                   )),
               const SizedBox(height: 8),
-              if (Fmt.toDouble(b['discount']) > 0) _sum('Discount', '− ${Fmt.money(b['discount'])}'),
-              if (Fmt.toDouble(b['tax']) > 0) _sum('Tax', Fmt.money(b['tax'])),
+              if (b['line_sales'] != null) ...[
+                _sum('Items total', Fmt.money(b['line_sales'])),
+                if (Fmt.toDouble(b['bill_discount']).abs() >= 0.01) _sum('Bill discount', '− ${Fmt.money(b['bill_discount'])}'),
+              ] else if (Fmt.toDouble(b['discount']) > 0)
+                _sum('Discount', '− ${Fmt.money(b['discount'])}'),
+              if (Fmt.toDouble(b['tax']) > 0) _sum('Tax (included)', Fmt.money(b['tax'])),
               _sum('Bill total', Fmt.money(b['total']), bold: true),
+              if (b['cost'] != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primary.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.primary.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(children: [
+                    _sum('Total cost', Fmt.money(b['cost'])),
+                    _sum('GP before discount', Fmt.money(b['gp_before'])),
+                    _sum('GP after discount', '${Fmt.money(b['gp'])}  (${_pct(b['gp_pct'])})', bold: true),
+                  ]),
+                ),
+              ],
             ],
           ],
         ),
       ),
     );
   }
+
+  String _pct(dynamic v) => v == null ? '–' : '${Fmt.toDouble(v).toStringAsFixed(1)}%';
+
+  Color _gpColor(dynamic v) {
+    if (v == null) return AppTheme.textSecondary;
+    final p = Fmt.toDouble(v);
+    return p < 0 ? AppTheme.danger : p < 20 ? const Color(0xFFB45309) : AppTheme.primary;
+  }
+
+  Widget _tag(String text, Color color) =>
+      Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color));
 
   Widget _sum(String label, String value, {bool bold = false}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 4),

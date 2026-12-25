@@ -556,13 +556,24 @@ const REPORTS = {
              (SELECT SUM(x.Quantity) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS qty,
              (SELECT COUNT(*) FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) AS lines,
              s.TotalDiscount AS discount, s.TotalTax AS tax, s.GrandTotal AS total,
+             t.line_sales, t.line_sales - s.GrandTotal AS bill_discount, t.cost, t.profit AS gp_before,
+             s.GrandTotal - t.cost AS gp, CASE WHEN s.GrandTotal <> 0 THEN (s.GrandTotal - t.cost) * 100.0 / s.GrandTotal END AS gp_pct,
              STUFF((SELECT DISTINCT ', ' + ISNULL(pm.Name, 'Other') FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
                     WHERE pd.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS paid_by,
              NULLIF(LTRIM(RTRIM(ISNULL(s.PartyName, ''))), '') AS customer, NULLIF(LTRIM(RTRIM(ISNULL(s.PartyMobile, ''))), '') AS mobile
-      FROM dbo.SalesHeader s WHERE s.TransactionID = @tid;
+      FROM dbo.SalesHeader s
+      CROSS APPLY (SELECT SUM(x.NetTotal) AS line_sales, SUM(x.NetTotal - x.Profit) AS cost, SUM(x.Profit) AS profit
+                   FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) t
+      WHERE s.TransactionID = @tid;
       SELECT x.SlNo AS sl, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty, x.UnitPrice AS price,
-             x.Discount AS discount, x.NetTotal AS total
+             x.Discount AS discount, x.NetTotal AS total,
+             x.NetTotal - x.Profit AS cost, CASE WHEN x.Quantity <> 0 THEN (x.NetTotal - x.Profit) / x.Quantity END AS unit_cost,
+             x.Profit AS gp, CASE WHEN x.NetTotal <> 0 THEN x.Profit * 100.0 / x.NetTotal END AS gp_pct,
+             CASE WHEN t.line_sales <> 0 THEN (t.line_sales - h.GrandTotal) * x.NetTotal / t.line_sales ELSE 0 END AS bill_disc_share,
+             x.Profit - CASE WHEN t.line_sales <> 0 THEN (t.line_sales - h.GrandTotal) * x.NetTotal / t.line_sales ELSE 0 END AS gp_after
       FROM dbo.SalesDetails x
+      JOIN dbo.SalesHeader h ON h.TransactionID = x.TransactionID
+      CROSS APPLY (SELECT SUM(y.NetTotal) AS line_sales FROM dbo.SalesDetails y WHERE y.TransactionID = x.TransactionID) t
       LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
       WHERE x.TransactionID = @tid ORDER BY x.SlNo, x.TransactionDetailID`,
   },

@@ -1215,6 +1215,23 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     }
   }
 
+  // ── bill items: cost = line total − profit (Qbizo), the bill discount (and round-off) = line totals − bill total,
+  //    shared over the lines by line total; GP after discount = bill total − cost ──
+  lineCost(x: any): number { return (+x.total || 0) - (+x.profit || 0); }
+  lineMargin(x: any): number | null { return +x.total ? (+x.profit || 0) * 100 / +x.total : null; }
+  lineGpAfter(x: any): number {
+    const t = this.billSum;
+    return (+x.profit || 0) - (t && t.sales ? t.billDisc * (+x.total || 0) / t.sales : 0);
+  }
+  get billSum(): { sales: number; cost: number; gp: number; billDisc: number; gpAfter: number; gpPct: number | null } | null {
+    if (!this.bill || !this.billItems.length) return null;
+    const sales = this.billItems.reduce((s, x) => s + (+x.total || 0), 0);
+    const gp = this.billItems.reduce((s, x) => s + (+x.profit || 0), 0);
+    const cost = sales - gp, total = +this.bill.total || 0;
+    const billDisc = Math.round((sales - total) * 100) / 100;
+    return { sales, cost, gp, billDisc, gpAfter: total - cost, gpPct: total ? (total - cost) * 100 / total : null };
+  }
+
   /** Opens one recent bill with its items; the back arrow lists that day's bills. */
   async openRecentBill(b: any) {
     this.billDay = b.date;

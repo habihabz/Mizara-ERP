@@ -103,3 +103,7 @@
 /* Sales by category: profit and margin table under the donut */
 .qb-cat-table td, .qb-cat-table th { font-size: 12px; padding: 3px 4px; }
 .qb-cat-table .qb-cat-total td { font-weight: 700; border-top: 2px solid #669999; }
+
+/* bill items: GP after the bill discount */
+.qb-gp-after b { color: #07533D; }
+.qb-bill-foot td { font-weight: 700; background: #669999; color: #fff; }
