@@ -46,8 +46,10 @@ namespace Mizara_Erp.Server.Repository
                 if (prep.message != "OK") { res.message = prep.message; continue; }
 
                 var ean = ProductPhotoFinder.IsBarcode(it.ean?.Trim()) ? it.ean!.Trim() : null;
+                // photos taken in Product Photos (ItemPhotos) come first; only items without one are looked up online
+                var own = db.Database.SqlQueryRaw<string>("EXEC dbo.getItemPhotoFiles @item", p("item", SqlDbType.BigInt, it.item_id)).AsEnumerable().ToList();
                 StoredPhoto? photo = null;
-                if (ean != null)
+                if (own.Count == 0 && ean != null)
                 {
                     try { photo = await iweb.storeFoundPhoto(ean, ct); }
                     catch (OperationCanceledException) { throw; }
@@ -63,7 +65,7 @@ namespace Mizara_Erp.Server.Repository
                     pr_category = it.category,
                     pr_brand = prep.id,
                     pr_hsn = hsn != null && hsn.Length <= 10 && Regex.IsMatch(hsn, "^[0-9]+$") ? hsn : null,
-                    pr_show_online_yn = photo != null || !request.online_only_with_photo ? "Y" : "N",
+                    pr_show_online_yn = own.Count > 0 || photo != null || !request.online_only_with_photo ? "Y" : "N",
                     pr_featured_yn = request.featured ? "Y" : "N",
                     pr_new_arrival_yn = request.new_arrival ? "Y" : "N",
                     pr_active_yn = "Y",
@@ -77,7 +79,8 @@ namespace Mizara_Erp.Server.Repository
                         pv_active_yn = "Y",
                         opening_stock = it.stock > 0 ? Math.Floor(it.stock.Value) : 0m,
                     } },
-                    images = photo == null ? Array.Empty<object>() : new object[] { new { pi_file = photo.file, pi_alt = name, pi_sort = 0 } },
+                    images = own.Count > 0 ? own.Select((f, i) => (object)new { pi_file = f, pi_alt = name, pi_sort = i }).ToArray()
+                           : photo == null ? Array.Empty<object>() : new object[] { new { pi_file = photo.file, pi_alt = name, pi_sort = 0 } },
                 });
                 var r = icat.saveProduct(json, request.user);
                 res.id = r.id;
@@ -85,8 +88,8 @@ namespace Mizara_Erp.Server.Repository
                 if (r.id <= 0) continue;
                 exec("EXEC dbo.linkQbizoProduct @product, @item, @credit",
                     p("product", SqlDbType.Int, r.id), p("item", SqlDbType.BigInt, it.item_id), p("credit", SqlDbType.NVarChar, photo?.credit));
-                res.photo = photo?.source;
-                res.online = photo != null || !request.online_only_with_photo;
+                res.photo = own.Count > 0 ? $"{own.Count} own photo{(own.Count == 1 ? "" : "s")}" : photo?.source;
+                res.online = own.Count > 0 || photo != null || !request.online_only_with_photo;
             }
             return results;
         }

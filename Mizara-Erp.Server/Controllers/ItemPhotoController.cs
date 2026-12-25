@@ -1,0 +1,65 @@
+using Mizara_Erp.Server.Middleware;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Mizara_Erp.Server.Models;
+using Mizara_Erp.Server.Services;
+
+namespace Mizara_Erp.Server.Controllers
+{
+    /// <summary>Product photos of Qbizo items (web Catalog > Product Photos, staff app "Product Photos").
+    /// Images are shown through /api/Public/image/&lt;file&gt;.</summary>
+    [Route("api/[controller]")]
+    [ApiController]
+    [Authorize]
+    [MobileMenu("item_photos")]
+    public class ItemPhotoController : ControllerBase
+    {
+        private readonly IItemPhoto iphoto;
+        private readonly ILogger<ItemPhotoController> logger;
+
+        public ItemPhotoController(IItemPhoto _iphoto, ILogger<ItemPhotoController> _logger)
+        {
+            iphoto = _iphoto;
+            logger = _logger;
+        }
+
+        private IActionResult run(Func<object> f, string what)
+        {
+            try { return Ok(f()); }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "ItemPhoto {What} failed", what);
+                return BadRequest(new DbResult { id = 0, message = "Could not " + what });
+            }
+        }
+
+        [HttpPost("getItemPhotoCounts")]
+        public IActionResult getItemPhotoCounts() => run(() => iphoto.counts(), "load the photo list");
+
+        [HttpPost("getItemPhotos")]
+        public IActionResult getItemPhotos([FromBody] ItemPhotoRequest r) => run(() => iphoto.photos(r.item), "load the photos");
+
+        /// <summary>Multipart: fields item, code, name, barcode + one or more "files" (JPG / PNG / WEBP, 5 MB each, up to 12).</summary>
+        [HttpPost("uploadItemPhotos")]
+        [RequestSizeLimit(64 * 1024 * 1024)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 64 * 1024 * 1024)]
+        public async Task<IActionResult> uploadItemPhotos([FromForm] ItemPhotoUpload input, [FromForm] List<IFormFile> files)
+        {
+            try
+            {
+                return Ok(await iphoto.upload(input, files, User.Identity?.Name ?? ""));
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "ItemPhoto upload failed");
+                return BadRequest(new DbResult { id = 0, message = "Could not save the photos" });
+            }
+        }
+
+        [HttpPost("deleteItemPhoto")]
+        public IActionResult deleteItemPhoto([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.delete(r.id), "delete the photo");
+
+        [HttpPost("setItemPhotoMain")]
+        public IActionResult setItemPhotoMain([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.setMain(r.id), "set the main photo");
+    }
+}

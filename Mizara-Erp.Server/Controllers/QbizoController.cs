@@ -23,7 +23,8 @@ namespace Mizara_Erp.Server.Controllers
         {
             ["cashBank"] = new[] { "cash_bank" },
             ["supplierReorder"] = new[] { "reorder" },
-            ["itemSearch"] = new[] { "items" },
+            ["itemSearch"] = new[] { "items", "item_photos" },
+            ["photoItems"] = new[] { "item_photos" },
             ["itemDetail"] = new[] { "items", "reorder" },
             ["bill"] = new[] { "staff_salary", "shop_sales" },
             ["payments"] = new[] { "shop_sales" },

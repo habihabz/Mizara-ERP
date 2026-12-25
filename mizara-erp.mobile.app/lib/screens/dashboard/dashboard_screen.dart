@@ -25,6 +25,7 @@ import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
 import '../stock/stock_ageing_screen.dart';
 import '../stock/weekly_offers_screen.dart';
+import '../items/item_photos_screen.dart';
 import '../staff/attendance_screen.dart';
 import '../staff/my_attendance_screen.dart';
 import '../shops/shop_documents_screen.dart';
@@ -463,6 +464,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       Icons.hourglass_bottom_rounded,
       const Color(0xFFB45309),
       () => _push(const StockAgeingScreen()),
+    ),
+    'item_photos': _AppScreen(
+      'Product Photos',
+      'Scan, take photos',
+      Icons.photo_camera_rounded,
+      const Color(0xFF0E7490),
+      () => _push(const ItemPhotosScreen()),
     ),
     'weekly_offers': _AppScreen(
       'Weekly Offers',

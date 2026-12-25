@@ -656,6 +656,36 @@ namespace Mizara_Erp.Server.Repository
                 """),
             // Items in stock for the online shop import (ERP > Catalog > Products > Add from Qbizo): brand (ItemBatches.BrandID →
             // GeneralMaster, "GENERAL" = none), a numeric EAN / barcode (8-14 digits, used to find a product photo), prices, HSN, stock.
+            // Product Photos page / app screen: every active item (photos live in the ERP, table ItemPhotos).
+            ["photoItems"] = (_ => new Args(), $"""
+                {RU}
+                -- Every active item for Product Photos (photos are kept in the ERP): code, name, category, group, brand, barcode,
+                -- selling price (base unit, latest batch) and stock now without the Damage warehouse (0 when none).
+                ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.IsDeleted = 0 GROUP BY b.ItemID)
+                SELECT im.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, ISNULL(pc.CategoryName, N'Other') AS category, ISNULL(pg.GroupName, N'Other') AS item_group,
+                       ISNULL(br.brand, N'GENERAL') AS brand, COALESCE(bc.ean, bc2.ean) AS barcode,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price, CAST(CASE WHEN st.stock > 0 THEN st.stock ELSE 0 END AS DECIMAL(18,3)) AS stock
+                FROM dbo.ItemMaster im
+                LEFT JOIN st ON st.ItemID = im.ItemID
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches b JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL')
+                             ORDER BY b.ItemBatchID DESC) br
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(b.EANBarcode)) AS ean FROM dbo.ItemBatches b
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND LEN(LTRIM(RTRIM(ISNULL(b.EANBarcode, N'')))) BETWEEN 4 AND 20
+                             ORDER BY b.ItemBatchID DESC) bc
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(x.Barcode)) AS ean FROM dbo.ItemBarcodes x
+                             WHERE x.ItemID = im.ItemID AND x.IsDeleted = 0 AND LEN(LTRIM(RTRIM(ISNULL(x.Barcode, N'')))) BETWEEN 4 AND 20) bc2
+                OUTER APPLY (SELECT TOP 1 p.SalesPrice FROM dbo.ItemPrices p JOIN dbo.ItemBatches b ON b.ItemBatchID = p.ItemBatchID
+                             WHERE b.ItemID = im.ItemID AND b.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = im.BaseUnitID
+                             ORDER BY p.PriceCategoryID, b.ItemBatchID DESC) pr
+                WHERE im.IsActive = 1 AND im.IsDeleted = 0
+                ORDER BY ISNULL(pc.CategoryName, N'Other'), im.ItemName;
+                """),
+
             ["webCatalog"] = (_ => new Args(), $"""
                 {RU}
                 ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock

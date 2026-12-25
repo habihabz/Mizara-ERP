@@ -1,0 +1,144 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb ip-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Catalog</a></li>
+      <li class="breadcrumb-item active">Product Photos</li>
+      <li class="ip-bc-tools" *ngIf="ready">
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <!-- filters: shared by every view -->
+    <div class="x_panel ip-filter">
+      <label class="ip-scan">Scan or search
+        <div class="input-group input-group-sm">
+          <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-barcode"></i></span></div>
+          <input #searchBox type="text" class="form-control" [(ngModel)]="search" (input)="apply()" (keyup.enter)="onEnter()"
+                 placeholder="Scan a barcode (Enter opens it) or type a name / code" autofocus>
+        </div>
+      </label>
+      <label>Show
+        <select class="form-control form-control-sm" [(ngModel)]="show" (change)="apply()">
+          <option value="without">Without photo</option>
+          <option value="with">With photo</option>
+          <option value="all">All items</option>
+        </select></label>
+      <label>Category
+        <select class="form-control form-control-sm" [(ngModel)]="category" (change)="apply()">
+          <option value="">All categories</option>
+          <option *ngFor="let c of categories" [value]="c">{{ c }}</option>
+        </select></label>
+      <label class="ip-check"><input type="checkbox" [(ngModel)]="inStock" (change)="apply()"> In stock only</label>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="ip-view">
+      <button type="button" [class.on]="view === 'summary'" (click)="setView('summary')"><i class="fa fa-th-large"></i> Summary</button>
+      <button type="button" [class.on]="view === 'table'" (click)="setView('table')"><i class="fa fa-table"></i> Table</button>
+      <button type="button" [class.on]="view === 'gallery'" (click)="setView('gallery')"><i class="fa fa-picture-o"></i> Gallery</button>
+    </div>
+
+    <div class="ip-kpis" *ngIf="view === 'summary'">
+      <div class="kpi main"><small>Items</small><b>{{ k.items | number }}</b><span class="sub">{{ category || 'all categories' }}{{ inStock ? ' · in stock' : '' }}</span></div>
+      <div class="kpi"><small>Without photo</small><b class="text-danger">{{ k.without | number }}</b>
+        <span class="sub"><a href="javascript:;" (click)="show = 'without'; apply(); setView('table')">show them →</a></span></div>
+      <div class="kpi"><small>With photo</small><b class="text-success">{{ k.with | number }}</b>
+        <span class="sub"><a href="javascript:;" (click)="setView('gallery')">see the gallery →</a></span></div>
+      <div class="kpi"><small>Done</small><b>{{ k.done }}%</b><span class="sub">{{ k.photos | number }} photos taken here</span></div>
+    </div>
+
+    <div class="x_panel" [hidden]="view !== 'table'">
+      <div class="ip-ph"><h2>{{ show === 'without' ? 'Items without a photo' : show === 'with' ? 'Items with a photo' : 'All items' }}
+        <small>{{ rows.length | number }} items · click one to add or see its photos</small></h2></div>
+      <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width:100%;" [style.height.px]="gridHeight"
+        [rowData]="rows" [columnDefs]="cols" [defaultColDef]="defaultColDef" [rowHeight]="52"
+        [getRowStyle]="getRowStyle" [tooltipShowDelay]="300" (rowClicked)="onRow($event)"></ag-grid-angular>
+    </div>
+
+    <div class="x_panel" *ngIf="view === 'gallery'">
+      <div class="ip-ph"><h2>Gallery <small>{{ gallery.length | number }} items with a photo · click one to open it</small></h2></div>
+      <div class="ip-gallery">
+        <div class="ip-card" *ngFor="let g of gallery.slice(0, galleryLimit)" (click)="openItem(g)">
+          <div class="ip-card-img">
+            <img *ngIf="g.main_file" [src]="url(g.main_file)" loading="lazy" alt="">
+            <span *ngIf="!g.main_file" class="ip-shop-only" title="Photo on the shop product (found online or added in Catalog)"><i class="fa fa-shopping-bag"></i></span>
+            <span class="badge badge-dark ip-count">{{ g.total_photos }}</span>
+          </div>
+          <div class="ip-card-name">{{ g.item }}</div>
+          <small class="text-muted">{{ g.code }} · {{ money(g.sell_price) }}</small>
+        </div>
+      </div>
+      <div class="text-center mt-2" *ngIf="gallery.length > galleryLimit">
+        <button type="button" class="btn btn-light btn-sm" (click)="galleryLimit = galleryLimit + 60">Show more ({{ gallery.length - galleryLimit }} left)</button>
+      </div>
+      <div class="text-muted text-center p-4" *ngIf="!gallery.length">No item has a photo yet.</div>
+    </div>
+  </ng-container>
+
+  <div class="ip-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>
+
+<!-- one item: its photos, add more, large view -->
+<div class="modal fade" id="ipModal" tabindex="-1" role="dialog">
+  <div class="modal-dialog modal-lg" role="document">
+    <div class="modal-content" *ngIf="open as i">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="fa fa-camera"></i> {{ i.item }}
+          <small class="text-muted">{{ i.code }}<ng-container *ngIf="i.barcode"> · {{ i.barcode }}</ng-container> · {{ i.category }} · stock {{ num(i.stock) }} · {{ money(i.sell_price) }}
+            <span class="badge badge-info" *ngIf="i.product" title="Photos are added to the online shop product too">on the shop</span></small></h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="ip-big" *ngIf="big">
+          <img [src]="url(big)" alt="">
+          <button type="button" class="btn btn-light btn-sm" (click)="big = null"><i class="fa fa-times"></i> Close</button>
+        </div>
+
+        <div class="ip-actions">
+          <button type="button" class="btn btn-success" (click)="pick(true)" [disabled]="uploading > 0"><i class="fa fa-camera"></i> Take photo</button>
+          <button type="button" class="btn btn-default" (click)="pick(false)" [disabled]="uploading > 0"><i class="fa fa-upload"></i> Choose photos</button>
+          <span class="text-muted small" *ngIf="!uploading">Several at once · each photo is turned upright, cropped to the centre square and sized 1200 px · up to 12</span>
+          <span class="text-info small" *ngIf="uploading"><i class="fa fa-spinner fa-spin"></i> Adding {{ uploading }} photo{{ uploading === 1 ? '' : 's' }}…</span>
+          <input #cameraInput type="file" accept="image/*" capture="environment" hidden (change)="onFiles($event)">
+          <input #fileInput type="file" accept="image/jpeg,image/png,image/webp" multiple hidden (change)="onFiles($event)">
+        </div>
+
+        <div class="text-center p-3" *ngIf="photosLoading"><i class="fa fa-spinner fa-spin"></i></div>
+        <ng-container *ngIf="!photosLoading">
+          <h6 class="ip-h6">Photos <small class="text-muted">({{ photos.length }})</small></h6>
+          <div class="ip-photos">
+            <div class="ip-photo" *ngFor="let p of photos; let n = index" [class.main]="n === 0">
+              <img [src]="url(p.ip_file)" (click)="big = p.ip_file" alt="" title="Click to see it large">
+              <div class="ip-photo-bar">
+                <span class="badge badge-success" *ngIf="n === 0">Main</span>
+                <button type="button" class="btn btn-xs btn-light" *ngIf="n > 0" (click)="setMain(p)" title="Make this the main photo"><i class="fa fa-star-o"></i></button>
+                <button type="button" class="btn btn-xs btn-light text-danger" (click)="remove(p)" title="Delete"><i class="fa fa-trash"></i></button>
+              </div>
+              <small class="text-muted">{{ p.added_by || '' }} · {{ p.ip_cre_date | date:'dd MMM, HH:mm' }}</small>
+            </div>
+            <div class="text-muted small p-2" *ngIf="!photos.length">No photo yet. Take one or choose photos from this computer.</div>
+          </div>
+
+          <ng-container *ngIf="shopPhotos.length">
+            <h6 class="ip-h6">On the shop product <small class="text-muted">(added in Catalog or found online by barcode)</small></h6>
+            <div class="ip-photos">
+              <div class="ip-photo" *ngFor="let s of shopPhotos">
+                <img [src]="url(s.pi_file)" (click)="big = s.pi_file" alt="">
+                <small class="text-muted">{{ s.pi_credit || '' }}</small>
+              </div>
+            </div>
+          </ng-container>
+        </ng-container>
+      </div>
+    </div>
+  </div>
+</div>

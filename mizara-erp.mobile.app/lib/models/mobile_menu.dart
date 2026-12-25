@@ -31,6 +31,7 @@ class MobileScreen {
     'staff_salary',
     'shop_sales',
     'items',
+    'item_photos',
     'new_purchase',
     'purchases',
     'add_expense',

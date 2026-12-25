@@ -37,6 +37,7 @@ import { QbizoReportsComponent } from './pages/qbizo-reports/qbizo-reports.compo
 import { QbizoCustomersComponent } from './pages/qbizo-customers/qbizo-customers.component';
 import { QbizoItemsComponent } from './pages/qbizo-items/qbizo-items.component';
 import { QbizoReorderComponent } from './pages/qbizo-reorder/qbizo-reorder.component';
+import { ItemPhotosComponent } from './pages/item-photos/item-photos.component';
 import { QbizoCashBankComponent } from './pages/qbizo-cash-bank/qbizo-cash-bank.component';
 import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
 import { BankAccountsComponent } from './pages/bank-accounts/bank-accounts.component';
@@ -107,6 +108,7 @@ const routes: Routes = [
       { path: 'qbizo-margins', component: QbizoReportsComponent, data: { tab: 'margins', title: 'Item Margins & Stock' } },
       { path: 'qbizo-forecast', component: QbizoReportsComponent, data: { tab: 'forecast', title: 'Purchase Forecast' } },
       { path: 'qbizo-sales-mix', component: QbizoReportsComponent, data: { tab: 'mix', title: 'Sales by Category, Group & Brand' } },
+      { path: 'qbizo-item-photos', component: ItemPhotosComponent },
       { path: 'qbizo-supplier-sales', component: QbizoReportsComponent, data: { tab: 'suppliers', title: 'Sales by Supplier' } },
       { path: 'qbizo-offers', component: QbizoReportsComponent, data: { tab: 'offers', title: 'Weekly Offer Picker' } },
       { path: 'qbizo-ageing', component: QbizoReportsComponent, data: { tab: 'ageing', title: 'Stock Ageing' } },

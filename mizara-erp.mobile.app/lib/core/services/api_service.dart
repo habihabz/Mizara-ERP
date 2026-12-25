@@ -130,6 +130,31 @@ class ApiService {
     );
   }
 
+  /// Multipart upload of several files (all in form field [field]) with text [fields].
+  static Future<http.Response> uploadFiles(
+    String endpoint, {
+    required List<({List<int> bytes, String filename})> files,
+    Map<String, String> fields = const {},
+    String field = 'files',
+  }) async {
+    final baseUrl = await StorageService.getServerUrl();
+    final uri = Uri.parse('$baseUrl$endpoint');
+    return _send(
+      (h) async {
+        final request = http.MultipartRequest('POST', uri)
+          ..headers.addAll(h)
+          ..fields.addAll(fields);
+        for (final f in files) {
+          request.files.add(http.MultipartFile.fromBytes(field, f.bytes, filename: f.filename));
+        }
+        final streamed = await request.send().timeout(const Duration(seconds: 120));
+        return http.Response.fromStream(streamed);
+      },
+      requiresAuth: true,
+      json: false,
+    );
+  }
+
   static Future<http.Response> get(
     String endpoint, {
     bool requiresAuth = true,

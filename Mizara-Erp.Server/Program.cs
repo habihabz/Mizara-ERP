@@ -172,6 +172,7 @@ builder.Services.AddTransient<IMobileMenu, MobileMenuRepository>();
 builder.Services.AddTransient<IWebsite, WebsiteRepository>();
 builder.Services.AddTransient<ProductPhotoFinder>();   // real product photos by barcode (Open Beauty / Food / Products Facts)
 builder.Services.AddTransient<ICatalog, CatalogRepository>();
+builder.Services.AddTransient<IItemPhoto, ItemPhotoRepository>();   // product photos of Qbizo items (ItemPhotos)
 builder.Services.AddTransient<IShopQbizo, ShopQbizoRepository>();   // shop products from Qbizo (import, photos, 30-min sync)
 builder.Services.AddTransient<IStore, StoreRepository>();
 builder.Services.AddTransient<IStoreAccount, StoreAccountRepository>();
