@@ -48,6 +48,9 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   monthsBack = 12;
   hours: any[] = [];
   weekdays: any[] = [];
+  /** Weekly comparison (dashboard): always counted back from today, whatever dates are picked. Weeks start Monday. */
+  weeks: { label: string; from: string; to: string; bills: number; sales: number; net_sales: number; profit: number; gp: number | null; change: number | null; current: boolean }[] = [];
+  weekCmp: { cur: number; prev: number; change: number | null; days: number; curDays: (number | null)[]; prevDays: number[] } | null = null;
   items: any[] = [];
   itemLimit = 50;
   groups: any[] = [];
@@ -1045,7 +1048,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
         ...m, growth: i > 0 && a[i - 1].net_sales ? (m.net_sales - a[i - 1].net_sales) * 100 / a[i - 1].net_sales : null,
       }));
     }
-    if (this.tab === 'dashboard') this.loadRecent();   // bills of the chosen period, newest first
+    if (this.tab === 'dashboard') { this.loadRecent(); this.loadWeeks(); }   // bills of the chosen period, newest first; weekly comparison
     if (this.tab === 'items' || this.tab === 'dashboard') {
       const r = await this.qbizo.report('topItems', { from: this.from, to: this.to, limit: this.tab === 'items' ? this.itemLimit : 10 });
       if (!r.ok) { this.fail(r); return; }
@@ -1091,7 +1094,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   view: 'summary' | 'table' | 'graph' = 'table';
   /** Reports with KPI cards get a third "Summary" view for them (and their help note). */
   private static readonly SUMMARY_TABS: Tab[] = ['margins', 'ageing', 'forecast', 'mix', 'offers', 'suppliers'];
-  private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays'];
+  private static readonly DASH_CHARTS = ['daily', 'pay', 'cat', 'hours', 'weekdays', 'weeks'];
   setView(v: 'summary' | 'table' | 'graph') {
     if (this.view === v) return;
     this.view = v;
@@ -1199,6 +1202,68 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   }
   recentLoading = false;
   private recentLimit = 10;
+
+  /** This week so far vs the same days last week, day by day, and the last 5 weeks (each vs the week before). */
+  async loadWeeks() {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const mon = new Date(today); mon.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+    const add = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+    const start = add(mon, -35);   // 5 earlier weeks, so the oldest shown week has one to compare with
+    const r = await this.qbizo.report('daily', { from: this.iso(start), to: this.iso(today) });
+    if (!r.ok) { this.weeks = []; this.weekCmp = null; return; }
+    const byDay = new Map<string, any>(r.sets![0].map((d: any) => [String(d.day).slice(0, 10), d]));
+    const sum = (from: Date, to: Date) => {
+      const t = { bills: 0, sales: 0, net_sales: 0, profit: 0 };
+      for (let d = new Date(from); d <= to; d = add(d, 1)) {
+        const x = byDay.get(this.iso(d));
+        if (x) { t.bills += +x.bills || 0; t.sales += +x.sales || 0; t.net_sales += +x.net_sales || 0; t.profit += +x.profit || 0; }
+      }
+      return t;
+    };
+    const daysSoFar = Math.round((today.getTime() - mon.getTime()) / 86400000);   // 0 = Monday
+    const chg = (a: number, b: number) => b ? (a - b) * 100 / b : null;
+    const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    const weeks = [];
+    for (let w = 0; w < 5; w++) {
+      const from = add(mon, -7 * w), to = w === 0 ? today : add(from, 6);
+      const t = sum(from, to);
+      // this week compares with the same days of last week; full weeks with the whole week before
+      const p = sum(add(from, -7), add(to, -7));
+      weeks.push({
+        label: (w === 0 ? 'This week' : w === 1 ? 'Last week' : w + ' weeks ago') + ' · ' + fmt(from) + ' – ' + fmt(to),
+        from: this.iso(from), to: this.iso(to), ...t, gp: t.sales ? t.profit * 100 / t.sales : null,
+        change: chg(t.net_sales, p.net_sales), current: w === 0,
+      });
+    }
+    this.weeks = weeks;
+    const lastSame = sum(add(mon, -7), add(today, -7));
+    const val = (d: Date) => +(byDay.get(this.iso(d))?.net_sales || 0);
+    this.weekCmp = {
+      cur: weeks[0].net_sales, prev: lastSame.net_sales, change: chg(weeks[0].net_sales, lastSame.net_sales), days: daysSoFar + 1,
+      curDays: [0, 1, 2, 3, 4, 5, 6].map(i => i <= daysSoFar ? val(add(mon, i)) : null),
+      prevDays: [0, 1, 2, 3, 4, 5, 6].map(i => val(add(mon, i - 7))),
+    };
+    if (this.tab === 'dashboard') setTimeout(() => this.drawWeeks(), 30);
+  }
+  private drawWeeks() {
+    const w = this.weekCmp;
+    if (!w) return;
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    this.draw('weeks', {
+      type: 'bar',
+      data: {
+        labels: names,
+        datasets: [
+          { label: 'Last week', data: w.prevDays, backgroundColor: '#d9c9a3', borderRadius: 4 },
+          { label: 'This week', data: w.curDays, backgroundColor: GREEN, borderRadius: 4 },
+        ],
+      },
+      options: {
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${c.raw == null ? 'not yet' : this.money(c.raw)}` } } },
+        scales: { y: { ticks: { callback: this.moneyTick } }, x: { grid: { display: false } } },
+      },
+    });
+  }
 
   async loadRecent(more = false) {
     this.recentLimit = more ? Math.min(200, this.recentLimit + 10) : Math.max(10, this.recentLimit);
@@ -1345,6 +1410,7 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
         options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c: any) => ` ${this.money(c.raw)} per ${names[c.dataIndex]} (${wds[c.dataIndex].days} days)` } } },
                    scales: { y: { ticks: { callback: this.moneyTick } }, x: { grid: { display: false } } } },
       });
+      this.drawWeeks();
     }
     if (this.tab === 'monthly') {
       this.draw('months', {

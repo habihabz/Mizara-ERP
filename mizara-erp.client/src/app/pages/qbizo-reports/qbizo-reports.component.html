@@ -154,6 +154,30 @@
         </div>
       </div>
 
+      <div class="x_panel" *ngIf="weekCmp">
+        <div class="qb-ph"><h2>Weekly comparison</h2>
+          <span class="qb-wk-head">This week so far <b>{{ money(weekCmp.cur) }}</b> · same {{ weekCmp.days }} day{{ weekCmp.days === 1 ? '' : 's' }} last week {{ money(weekCmp.prev) }}
+            <b *ngIf="weekCmp.change != null" [class.text-success]="weekCmp.change >= 0" [class.text-danger]="weekCmp.change < 0">{{ weekCmp.change >= 0 ? '▲' : '▼' }} {{ pct(weekCmp.change < 0 ? -weekCmp.change : weekCmp.change) }}</b></span>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('weeks', 'qbizo-weekly')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+        <div class="row">
+          <div class="col-lg-5"><div class="qb-chart"><canvas id="qb-weeks"></canvas></div></div>
+          <div class="col-lg-7">
+            <table class="table table-sm qb-weeks">
+              <thead><tr><th>Week (Mon – Sun)</th><th class="text-right">Bills</th><th class="text-right">Net sales</th><th class="text-right">Profit</th><th class="text-right" title="GP % = profit / sales">GP %</th>
+                <th class="text-right" title="Net sales vs the week before (this week: vs the same days of last week)">vs week before</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let w of weeks" [class.qb-wk-now]="w.current">
+                  <td>{{ w.label }}</td><td class="text-right">{{ num(w.bills) }}</td><td class="text-right"><b>{{ money(w.net_sales) }}</b></td>
+                  <td class="text-right">{{ money(w.profit) }}</td><td class="text-right">{{ pct(w.gp) }}</td>
+                  <td class="text-right" [class.text-success]="(w.change ?? 0) >= 0" [class.text-danger]="(w.change ?? 0) < 0">
+                    {{ w.change == null ? '–' : (w.change >= 0 ? '▲ ' : '▼ ') + pct(w.change < 0 ? -w.change : w.change) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="x_panel">
         <div class="qb-ph"><h2>Top 10 items</h2><a href="javascript:;" (click)="setTab('items')">All items &amp; groups →</a></div>
         <table class="table table-sm qb-top">

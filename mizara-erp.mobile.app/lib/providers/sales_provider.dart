@@ -1,15 +1,17 @@
 import 'package:flutter/material.dart';
 import '../core/services/qbizo_api.dart';
+import 'package:intl/intl.dart';
 import '../core/utils/format.dart';
 
 /// Periods the Sales tab offers. [custom] uses [SalesProvider.customRange].
-enum SalesPeriod { today, yesterday, last7, thisMonth, lastMonth, custom }
+enum SalesPeriod { today, yesterday, last7, last30, thisMonth, lastMonth, custom }
 
 extension SalesPeriodLabel on SalesPeriod {
   String get label => switch (this) {
     SalesPeriod.today => 'Today',
     SalesPeriod.yesterday => 'Yesterday',
     SalesPeriod.last7 => 'Last 7 days',
+    SalesPeriod.last30 => 'Last 30 days',
     SalesPeriod.thisMonth => 'This month',
     SalesPeriod.lastMonth => 'Last month',
     SalesPeriod.custom => 'Custom',
@@ -20,10 +22,38 @@ extension SalesPeriodLabel on SalesPeriod {
     SalesPeriod.today => 'vs yesterday',
     SalesPeriod.yesterday => 'vs day before',
     SalesPeriod.last7 => 'vs previous 7 days',
+    SalesPeriod.last30 => 'vs previous 30 days',
     SalesPeriod.thisMonth => 'vs same days last month',
     SalesPeriod.lastMonth => 'vs month before',
     SalesPeriod.custom => 'vs previous period',
   };
+}
+
+/// One week of the weekly comparison (weeks start Monday; the current week runs up to today).
+class SalesWeek {
+  final String label;
+  final DateTime from;
+  final DateTime to;
+  final int bills;
+  final double netSales;
+  final double sales;
+  final double profit;
+
+  /// Net sales vs the week before, in % (the current week: vs the same days of last week).
+  final double? change;
+  final bool current;
+  const SalesWeek(
+    this.label,
+    this.from,
+    this.to,
+    this.bills,
+    this.netSales,
+    this.sales,
+    this.profit,
+    this.change,
+    this.current,
+  );
+  double? get gpPct => sales == 0 ? null : profit * 100 / sales;
 }
 
 /// One bar of the trend chart (an hour of one day, or a day of a range).
@@ -55,6 +85,10 @@ class SalesProvider extends ChangeNotifier {
   List<Map<String, dynamic>> _topItems = [];
   List<MapEntry<String, double>> _categories = [];
   Map<String, double> _categoryProfit = {};
+  List<SalesWeek> _weeks = [];
+  List<double?> _weekNow = [];
+  List<double> _weekBefore = [];
+  double _weekBeforeSoFar = 0;
 
   SalesPeriod get period => _period;
   DateTimeRange? get customRange => _custom;
@@ -72,6 +106,16 @@ class SalesProvider extends ChangeNotifier {
 
   /// Profit per category (same keys as [categories]); margin % = profit / sales.
   Map<String, double> get categoryProfit => _categoryProfit;
+
+  /// Weekly comparison, always counted back from today (whatever period is picked): newest week first.
+  List<SalesWeek> get weeks => _weeks;
+
+  /// Net sales Mon..Sun of this week (null = day still to come) and of last week.
+  List<double?> get weekNow => _weekNow;
+  List<double> get weekBefore => _weekBefore;
+
+  /// Last week's net sales over the same days this week has had so far.
+  double get weekBeforeSoFar => _weekBeforeSoFar;
   bool get hasData => _summary != null;
 
   DateTimeRange get range => rangeFor(_period, DateTime.now(), _custom);
@@ -95,6 +139,8 @@ class SalesProvider extends ChangeNotifier {
         return DateTimeRange(start: y, end: y);
       case SalesPeriod.last7:
         return DateTimeRange(start: today.subtract(const Duration(days: 6)), end: today);
+      case SalesPeriod.last30:
+        return DateTimeRange(start: today.subtract(const Duration(days: 29)), end: today);
       case SalesPeriod.thisMonth:
         return DateTimeRange(start: DateTime(today.year, today.month, 1), end: today);
       case SalesPeriod.lastMonth:
@@ -147,6 +193,7 @@ class SalesProvider extends ChangeNotifier {
         QbizoApi.report('payments', p),
         QbizoApi.report('topItems', {...p, 'limit': 10}),
         QbizoApi.report('groups', p),
+        QbizoApi.report('daily', _rangeParams(_weeksRange())),
       ]);
       if (gen != _gen) return; // a newer period was picked meanwhile
 
@@ -198,6 +245,7 @@ class SalesProvider extends ChangeNotifier {
       }
       _categoryProfit = profit;
       _categories = cats.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      _buildWeeks(_first(results[6]));
 
       _noAccess = false;
       _loadedAt = DateTime.now();
@@ -217,6 +265,62 @@ class SalesProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// From the Monday five weeks before this week's Monday to today: 5 weeks shown, each with the week before it.
+  static DateTime _monday(DateTime today) => today.subtract(Duration(days: today.weekday - 1));
+  DateTimeRange _weeksRange() {
+    final today = _d(DateTime.now());
+    return DateTimeRange(start: _monday(today).subtract(const Duration(days: 35)), end: today);
+  }
+
+  void _buildWeeks(List<Map<String, dynamic>> days) {
+    final byDay = <String, Map<String, dynamic>>{for (final d in days) Fmt.str(d['day']).substring(0, 10): d};
+    final today = _d(DateTime.now());
+    final mon = _monday(today);
+    DateTime add(DateTime d, int n) => DateTime(d.year, d.month, d.day + n);
+    double net(DateTime d) => Fmt.toDouble(byDay[Fmt.apiDate(d)]?['net_sales']);
+    ({int bills, double net, double sales, double profit}) sum(DateTime from, DateTime to) {
+      var bills = 0;
+      double n = 0, s = 0, p = 0;
+      for (var d = from; !d.isAfter(to); d = add(d, 1)) {
+        final x = byDay[Fmt.apiDate(d)];
+        if (x == null) continue;
+        bills += Fmt.toInt(x['bills']);
+        n += Fmt.toDouble(x['net_sales']);
+        s += Fmt.toDouble(x['sales']);
+        p += Fmt.toDouble(x['profit']);
+      }
+      return (bills: bills, net: n, sales: s, profit: p);
+    }
+
+    double? chg(double a, double b) => b == 0 ? null : (a - b) * 100 / b;
+    final f = DateFormat('d MMM');
+    _weeks = [
+      for (var w = 0; w < 5; w++)
+        () {
+          final from = add(mon, -7 * w);
+          final to = w == 0 ? today : add(from, 6);
+          final t = sum(from, to);
+          final prev = sum(add(from, -7), add(to, -7));
+          final name = w == 0 ? 'This week' : (w == 1 ? 'Last week' : '$w weeks ago');
+          return SalesWeek(
+            '$name · ${f.format(from)} – ${f.format(to)}',
+            from,
+            to,
+            t.bills,
+            t.net,
+            t.sales,
+            t.profit,
+            chg(t.net, prev.net),
+            w == 0,
+          );
+        }(),
+    ];
+    final soFar = today.difference(mon).inDays; // 0 = Monday
+    _weekNow = [for (var i = 0; i < 7; i++) i <= soFar ? net(add(mon, i)) : null];
+    _weekBefore = [for (var i = 0; i < 7; i++) net(add(mon, i - 7))];
+    _weekBeforeSoFar = sum(add(mon, -7), add(today, -7)).net;
+  }
+
   static String _hourLabel(int h) {
     final hh = h % 24;
     final suffix = hh < 12 ? 'am' : 'pm';
@@ -233,6 +337,10 @@ class SalesProvider extends ChangeNotifier {
     _topItems = [];
     _categories = [];
     _categoryProfit = {};
+    _weeks = [];
+    _weekNow = [];
+    _weekBefore = [];
+    _weekBeforeSoFar = 0;
     _loadedAt = null;
     _error = null;
     _noAccess = false;

@@ -107,3 +107,7 @@
 /* bill items: GP after the bill discount */
 .qb-gp-after b { color: #07533D; }
 .qb-bill-foot td { font-weight: 700; background: #669999; color: #fff; }
+/* weekly comparison */
+.qb-wk-head { font-size: 12px; color: #555; margin-left: auto; margin-right: 8px; }
+.qb-weeks td, .qb-weeks th { font-size: 12px; vertical-align: middle; }
+.qb-weeks .qb-wk-now td { background: #f4f9f6; font-weight: 600; }

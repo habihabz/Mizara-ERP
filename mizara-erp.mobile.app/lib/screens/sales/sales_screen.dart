@@ -187,6 +187,7 @@ class _SalesScreenState extends State<SalesScreen> {
         ),
       ),
       const SizedBox(height: 18),
+      if (s.weeks.isNotEmpty) ...[_section('WEEKLY COMPARISON', _weekly(s)), const SizedBox(height: 18)],
       _section('PAYMENTS', _payments(s.payments)),
       const SizedBox(height: 18),
       _section('TOP ITEMS', _topItems(s.topItems)),
@@ -572,6 +573,140 @@ class _SalesScreenState extends State<SalesScreen> {
       ),
     );
   }
+
+  /// This week vs last week (Mon..Sun bars) and the last 5 weeks with their change vs the week before.
+  Widget _weekly(SalesProvider s) {
+    final now = s.weeks.first.netSales;
+    final before = s.weekBeforeSoFar;
+    final change = before == 0 ? null : (now - before) * 100 / before;
+    final top = [...s.weekBefore, ...s.weekNow.whereType<double>()].fold<double>(0, math.max);
+    const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    Widget chg(double? c, {double size = 12}) => Text(
+      c == null ? '–' : '${c >= 0 ? '▲' : '▼'} ${c.abs().toStringAsFixed(1)}%',
+      style: TextStyle(
+        fontSize: size,
+        fontWeight: FontWeight.w700,
+        color: c == null ? AppTheme.textMuted : (c >= 0 ? AppTheme.success : AppTheme.danger),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            Text(
+              'This week ${Fmt.money(now, compact: true)}',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
+            ),
+            chg(change, size: 13),
+          ],
+        ),
+        Text(
+          'Same days last week ${Fmt.money(before, compact: true)}',
+          style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 96,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < 7; i++)
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          _wkBar(top == 0 ? 0 : s.weekBefore[i] / top, const Color(0xFFD9C9A3)),
+                          const SizedBox(width: 2),
+                          _wkBar(top == 0 || s.weekNow[i] == null ? 0 : s.weekNow[i]! / top, AppTheme.primary),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(names[i], style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            _legend(const Color(0xFFD9C9A3), 'Last week'),
+            const SizedBox(width: 14),
+            _legend(AppTheme.primary, 'This week'),
+          ],
+        ),
+        const Divider(height: 22, color: AppTheme.border),
+        for (final w in s.weeks)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        w.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: w.current ? FontWeight.w800 : FontWeight.w600,
+                          color: AppTheme.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${w.bills} bills · GP ${w.gpPct == null ? '–' : '${w.gpPct!.toStringAsFixed(1)}%'}',
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      Fmt.money(w.netSales, compact: true),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                    ),
+                    chg(w.change, size: 11),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _wkBar(double f, Color c) => Container(
+    width: 9,
+    height: 4 + 70 * f.clamp(0, 1),
+    decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)),
+  );
+
+  Widget _legend(Color c, String t) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 10,
+        height: 10,
+        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+      ),
+      const SizedBox(width: 5),
+      Text(t, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+    ],
+  );
 
   Widget _topItems(List<Map<String, dynamic>> rows) {
     if (rows.isEmpty) return const _Empty('No items sold in this period.');
