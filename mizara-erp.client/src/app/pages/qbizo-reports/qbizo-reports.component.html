@@ -159,7 +159,7 @@
         <table class="table table-sm qb-top">
           <thead><tr><th>#</th><th>Item</th><th>Group</th><th class="text-right">Qty</th><th class="text-right">Sales</th><th class="text-right">Profit</th><th style="width:22%"></th></tr></thead>
           <tbody>
-            <tr *ngFor="let i of items; let n = index">
+            <tr *ngFor="let i of items; let n = index" class="qb-click" (click)="openItem(i)" title="Click to see this item: stock, photos, purchases">
               <td>{{ n + 1 }}</td><td><b>{{ i.item }}</b> <small class="text-muted">{{ i.code }}</small></td><td>{{ i.item_group }}</td>
               <td class="text-right">{{ num(i.qty) }}</td><td class="text-right">{{ money(i.sales) }}</td><td class="text-right">{{ money(i.profit) }}</td>
               <td><div class="bar"><span [style.width.%]="items[0]?.sales ? i.sales * 100 / items[0].sales : 0"></span></div></td>
@@ -301,7 +301,7 @@
           </div>
           <ag-grid-angular #itemGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 520px;"
             [rowData]="items" [columnDefs]="itemCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="itemTotal"
-            [getRowStyle]="totalRowStyle"></ag-grid-angular>
+            [getRowStyle]="totalRowStyle" (rowClicked)="openItem($event.data)" [rowClass]="'qb-click'"></ag-grid-angular>
         </div>
         <div class="x_panel">
           <div class="qb-ph"><h2>Categories &amp; product groups</h2>

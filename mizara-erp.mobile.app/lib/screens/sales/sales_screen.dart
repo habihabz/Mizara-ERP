@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'recent_bills.dart';
 import 'sales_mix_screen.dart';
 import 'supplier_sales_screen.dart';
+import '../items/item_detail_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
@@ -577,63 +578,77 @@ class _SalesScreenState extends State<SalesScreen> {
       children: [
         for (var i = 0; i < rows.length; i++) ...[
           if (i > 0) const Divider(height: 16, color: AppTheme.border),
-          Row(
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: i < 3 ? AppTheme.primary.withValues(alpha: 0.12) : AppTheme.surfaceMuted,
-                  shape: BoxShape.circle,
-                ),
-                child: Text(
-                  '${i + 1}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: i < 3 ? AppTheme.primary : AppTheme.textSecondary,
+          // tap an item: its stock, photos, purchases and suppliers
+          InkWell(
+            onTap: Fmt.toInt(rows[i]['item_id']) > 0
+                ? () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          ItemDetailScreen(itemId: Fmt.toInt(rows[i]['item_id']), title: Fmt.str(rows[i]['item'])),
+                    ),
+                  )
+                : null,
+            child: Row(
+              children: [
+                Container(
+                  width: 26,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: i < 3 ? AppTheme.primary.withValues(alpha: 0.12) : AppTheme.surfaceMuted,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: i < 3 ? AppTheme.primary : AppTheme.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        Fmt.str(rows[i]['item']),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                      ),
+                      Text(
+                        [
+                          'Qty ${_qty(rows[i]['qty'])}',
+                          if (Fmt.str(rows[i]['category']).isNotEmpty) Fmt.str(rows[i]['category']),
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      Fmt.str(rows[i]['item']),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                      Fmt.money(rows[i]['sales'], compact: true),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
                     ),
                     Text(
-                      [
-                        'Qty ${_qty(rows[i]['qty'])}',
-                        if (Fmt.str(rows[i]['category']).isNotEmpty) Fmt.str(rows[i]['category']),
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                      'Profit ${Fmt.money(rows[i]['profit'], compact: true)}',
+                      style: const TextStyle(fontSize: 11, color: AppTheme.success),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    Fmt.money(rows[i]['sales'], compact: true),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                  ),
-                  Text(
-                    'Profit ${Fmt.money(rows[i]['profit'], compact: true)}',
-                    style: const TextStyle(fontSize: 11, color: AppTheme.success),
-                  ),
-                ],
-              ),
-            ],
+                const SizedBox(width: 2),
+                const Icon(Icons.chevron_right, size: 18, color: AppTheme.textMuted),
+              ],
+            ),
           ),
         ],
       ],

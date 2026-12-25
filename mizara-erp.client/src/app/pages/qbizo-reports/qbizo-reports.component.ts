@@ -1238,6 +1238,9 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
     return { sales, cost, gp, billDisc, gpAfter: total - cost, gpPct: total ? (total - cost) * 100 / total : null };
   }
 
+  /** Opens the item in Items & Stock (stock, photos, purchases, suppliers); the totals row has no code. */
+  openItem(i: any) { if (i?.code) this.router.navigate(['/qbizo-items'], { queryParams: { q: i.code } }); }
+
   /** Opens one recent bill with its items; the back arrow lists that day's bills. */
   async openRecentBill(b: any) {
     this.billDay = b.date;
