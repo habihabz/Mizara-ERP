@@ -13,7 +13,7 @@
         </div>
 
         <!-- Step 2: choose the shop to work in -->
-        <form class="login-form" *ngIf="step === 'shop'">
+        <form class="login-form" *ngIf="step === 'shop'" (ngSubmit)="chooseShop()">
           <div class="input-group">
             <label>Select your shop</label>
             <div class="shop-choices">
@@ -23,7 +23,7 @@
               </label>
             </div>
           </div>
-          <button type="button" class="btn-primary" (click)="chooseShop()">
+          <button type="submit" class="btn-primary">
             <span>Continue</span>
             <i class="fa fa-arrow-right"></i>
           </button>
@@ -32,7 +32,7 @@
           </div>
         </form>
 
-        <form class="login-form" *ngIf="step === 'login'">
+        <form class="login-form" *ngIf="step === 'login'" (ngSubmit)="onLogin()">
           <div class="input-group">
             <label for="username">Username</label>
             <div class="input-wrapper">
@@ -56,7 +56,7 @@
             <a class="forgot-password" href="/forgot-password">Forgot password?</a>
           </div>
 
-          <button type="button" class="btn-primary" (click)="onLogin()">
+          <button type="submit" class="btn-primary">
             <span>Login</span>
             <i class="fa fa-arrow-right"></i>
           </button>
