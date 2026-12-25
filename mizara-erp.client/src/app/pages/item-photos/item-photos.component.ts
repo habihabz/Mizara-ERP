@@ -11,7 +11,7 @@ import { IItemPhotoService, ItemPhoto, ItemPhotoCount, ShopPhoto } from '../../s
 declare var $: any;
 
 /**
- * Catalog > Product Photos: every Qbizo item with how many photos it has (photos are kept in the ERP, table ItemPhotos,
+ * Offline ERP > Product Photos: every Qbizo item with how many photos it has (photos are kept in the ERP, table ItemPhotos,
  * and added to the item's shop product too). Shows the items without a photo first; scan a barcode (USB scanner + Enter)
  * or click a row to open the item, take / choose several photos (aligned: right way up, centre square, 1200 px),
  * view them large, set the main one or delete. Same data as the staff app screen "Product Photos".

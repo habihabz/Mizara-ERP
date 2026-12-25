@@ -1,6 +1,6 @@
 /* =====================================================================================================
    Product photos of Qbizo items, kept in the ERP (Qbizo's own ItemImages table is empty and Qbizo is read-only).
-   Web page Catalog > Product Photos (route qbizo-item-photos) and staff app screen "Product Photos" (key item_photos):
+   Web page Offline ERP > Product Photos (route qbizo-item-photos) and staff app screen "Product Photos" (key item_photos):
    items without a photo, scan a barcode, take / upload several photos, view and delete them.
    A photo of an item that is also a shop product (ProductVariants.pv_qbizo_item) is added to the shop product's images
    too, so it shows on shop.mizarafancy.com. Files live in the website images folder (served by /api/Public/image/<file>).
@@ -132,19 +132,22 @@ BEGIN
 END
 GO
 
--- Web page Catalog > Product Photos (link starts with qbizo- so checkQbizoAccess lets the role read Qbizo)
-DECLARE @menuId INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Catalog' AND m_parrent = 0 AND m_type = 'Menu');
+-- Web page Offline ERP > Product Photos, its own menu beside Items & Stock
+-- (link starts with qbizo- so checkQbizoAccess lets the role read Qbizo)
+DECLARE @menuId INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
 IF @menuId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-item-photos')
     INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
     VALUES ('Product Photos', 'qbizo-item-photos', '', @menuId, 'MenuItem', 1, dbo.GetGulfTime());
--- role 1, the Owner role and every role that has Catalog > Products
+-- an earlier copy of this script put it under Catalog: move it
+UPDATE dbo.Menus SET m_parrent = @menuId WHERE m_link = 'qbizo-item-photos' AND @menuId IS NOT NULL AND m_parrent <> @menuId;
+-- role 1, the Owner role and every role that has Catalog > Products or Offline ERP > Items & Stock
 INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
 SELECT x.role_id, m.m_id, 1, dbo.GetGulfTime()
 FROM dbo.Menus m
 CROSS JOIN (SELECT 1 AS role_id UNION SELECT r_id FROM dbo.Roles WHERE r_name = 'Owner'
-            UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link = 'products') x
+            UNION SELECT r.rm_role FROM dbo.RoleMenu r JOIN dbo.Menus mm ON mm.m_id = r.rm_menu WHERE mm.m_link IN ('products', 'qbizo-items')) x
 WHERE m.m_link = 'qbizo-item-photos' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = x.role_id AND r.rm_menu = m.m_id);
--- the Catalog parent for those roles
+-- the Offline ERP parent for those roles
 INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
 SELECT DISTINCT r.rm_role, @menuId, 1, dbo.GetGulfTime()
 FROM dbo.RoleMenu r JOIN dbo.Menus m ON m.m_id = r.rm_menu

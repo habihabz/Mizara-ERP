@@ -30,7 +30,7 @@ Uint8List _alignPhoto(Uint8List bytes) {
 
 /// Product Photos (key item_photos): every Qbizo item with its photo count (photos are kept in the ERP and added to the
 /// item's online-shop product). Opens on the items without a photo; Scan product → camera → each confirmed photo is
-/// aligned and added. Same data as the web page Catalog > Product Photos.
+/// aligned and added. Same data as the web page Offline ERP > Product Photos.
 class ItemPhotosScreen extends StatefulWidget {
   const ItemPhotosScreen({super.key});
 

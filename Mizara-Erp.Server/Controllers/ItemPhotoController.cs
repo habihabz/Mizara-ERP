@@ -6,7 +6,7 @@ using Mizara_Erp.Server.Services;
 
 namespace Mizara_Erp.Server.Controllers
 {
-    /// <summary>Product photos of Qbizo items (web Catalog > Product Photos, staff app "Product Photos").
+    /// <summary>Product photos of Qbizo items (web Offline ERP > Product Photos, staff app "Product Photos").
     /// Images are shown through /api/Public/image/&lt;file&gt;.</summary>
     [Route("api/[controller]")]
     [ApiController]
