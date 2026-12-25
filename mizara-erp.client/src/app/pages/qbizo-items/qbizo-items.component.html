@@ -46,6 +46,14 @@
       <div class="text-muted" *ngIf="!results.length">No item matches. Try fewer words or part of the code.</div>
     </div>
 
+    <!-- photo viewer -->
+    <div class="qi-viewer" *ngIf="photoView >= 0 && photos.length" (click)="photoView = -1">
+      <img [src]="iphoto.imageUrl(photos[photoView])" (click)="$event.stopPropagation()">
+      <button type="button" class="qi-nav l" *ngIf="photos.length > 1" (click)="$event.stopPropagation(); showPhoto(photoView - 1)">&lsaquo;</button>
+      <button type="button" class="qi-nav r" *ngIf="photos.length > 1" (click)="$event.stopPropagation(); showPhoto(photoView + 1)">&rsaquo;</button>
+      <span class="qi-count">{{ photoView + 1 }} / {{ photos.length }}</span>
+    </div>
+
     <!-- detail -->
     <div #detailTop></div>
     <ng-container *ngIf="item as it">
@@ -71,6 +79,17 @@
           <div class="kpi"><small>Purchase price</small><b>{{ money(it.purchase_price) }}</b><span class="sub">margin {{ it.gp_pct != null ? qty(it.gp_pct) + '%' : '–' }}</span></div>
           <div class="kpi"><small>Sold, last 30 days</small><b>{{ qty(it.sold30) }} {{ unit }}</b><span class="sub">90 days: {{ qty(it.sold90) }}</span></div>
           <div class="kpi"><small>Last sold</small><b>{{ ago(it.last_sale) }}</b><span class="sub">all time {{ qty(it.sold_total) }} {{ unit }}</span></div>
+        </div>
+
+        <!-- product photos (ERP photos + shop images) -->
+        <div class="qi-photos">
+          <img *ngFor="let f of photos; let n = index" [src]="iphoto.imageUrl(f)" [alt]="it.item" (click)="showPhoto(n)" loading="lazy">
+          <label class="qi-add" [class.disabled]="!!photoBusy" title="Take or choose photos — each is turned upright, cropped square and saved at 1200 px">
+            <i class="fa" [ngClass]="photoBusy ? 'fa-spinner fa-spin' : 'fa-camera'"></i>
+            <span>{{ photoBusy || (photos.length ? 'Add photos' : 'No photos yet — add') }}</span>
+            <input type="file" accept="image/*" multiple hidden [disabled]="!!photoBusy" (change)="addPhotos($event)">
+          </label>
+          <a class="qi-manage" *ngIf="photos.length" routerLink="/qbizo-item-photos" [queryParams]="{ q: it.code }">Manage photos</a>
         </div>
       </div>
 

@@ -291,8 +291,9 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
   @override
   void initState() {
     super.initState();
+    // The browser version (iPhone Safari) only opens the camera from a tap, so it waits for "Take photos" there.
     _load().then((_) {
-      if (widget.startCamera && mounted) _cameraLoop();
+      if (widget.startCamera && mounted && !kIsWeb) _cameraLoop();
     });
   }
 
@@ -361,6 +362,11 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
       if (shot == null || !mounted) return;
       final added = await _upload([shot]);
       if (!mounted) return;
+      if (kIsWeb) {
+        // a browser opens the camera only straight from a tap: tap "Take photos" again for the next one
+        _toast(added ? 'Photo added (${_photos.length}). Tap Take photos for another.' : 'Photo not added');
+        return;
+      }
       final again = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -575,6 +581,98 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
 }
 
 /// Full-screen photos: swipe between them, pinch to zoom.
+/// Photos of one Qbizo item for the Items & Stock detail: a row of thumbnails (tap = full screen) and an
+/// "Add photos" tile that opens [ItemPhotoScreen]. Hidden while loading; shows only the add tile when there are none.
+class ItemPhotoStrip extends StatefulWidget {
+  final QbizoRow item; // item_id, code, item, barcode, category, stock, sell_price
+  const ItemPhotoStrip({super.key, required this.item});
+
+  @override
+  State<ItemPhotoStrip> createState() => _ItemPhotoStripState();
+}
+
+class _ItemPhotoStripState extends State<ItemPhotoStrip> {
+  List<String> _files = [];
+  String _base = '';
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      _base = await StorageService.getServerUrl();
+      final res = await ApiService.post('/api/ItemPhoto/getItemPhotos', body: {'item': Fmt.toInt(widget.item['item_id'])});
+      if (res.statusCode == 200) {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        _files = [
+          ...((j['photos'] as List?) ?? const []).map((e) => Fmt.str((e as Map)['ip_file'])),
+          ...((j['shop'] as List?) ?? const []).map((e) => Fmt.str((e as Map)['pi_file'])),
+        ].where((f) => f.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loaded = true);
+  }
+
+  String _url(String f) => '$_base/api/Public/image/${Uri.encodeComponent(f)}';
+
+  Future<void> _manage() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => ItemPhotoScreen(item: widget.item)));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: SizedBox(
+        height: 112,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            for (var n = 0; n < _files.length; n++)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => _PhotoViewer(urls: _files.map(_url).toList(), start: n))),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(_url(_files[n]), width: 112, height: 112, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => Container(
+                            width: 112, color: AppTheme.border, child: const Icon(Icons.broken_image_outlined))),
+                  ),
+                ),
+              ),
+            InkWell(
+              onTap: _manage,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 112,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.primary.withValues(alpha: 0.4)),
+                  color: AppTheme.primary.withValues(alpha: 0.05),
+                ),
+                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Icon(_files.isEmpty ? Icons.add_a_photo_outlined : Icons.photo_library_outlined, color: AppTheme.primary),
+                  const SizedBox(height: 6),
+                  Text(_files.isEmpty ? 'Add photos' : 'Photos (${_files.length})',
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primary)),
+                ]),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _PhotoViewer extends StatelessWidget {
   final List<String> urls;
   final int start;

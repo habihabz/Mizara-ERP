@@ -11,7 +11,6 @@ namespace Mizara_Erp.Server.Controllers
     [Route("api/[controller]")]
     [ApiController]
     [Authorize]
-    [MobileMenu("item_photos")]
     public class ItemPhotoController : ControllerBase
     {
         private readonly IItemPhoto iphoto;
@@ -34,13 +33,17 @@ namespace Mizara_Erp.Server.Controllers
         }
 
         [HttpPost("getItemPhotoCounts")]
+        [MobileMenu("item_photos")]
         public IActionResult getItemPhotoCounts() => run(() => iphoto.counts(), "load the photo list");
 
+        // also shown on the Items & Stock item detail (mobile key "items")
         [HttpPost("getItemPhotos")]
+        [MobileMenu("item_photos", "items")]
         public IActionResult getItemPhotos([FromBody] ItemPhotoRequest r) => run(() => iphoto.photos(r.item), "load the photos");
 
         /// <summary>Multipart: fields item, code, name, barcode + one or more "files" (JPG / PNG / WEBP, 5 MB each, up to 12).</summary>
         [HttpPost("uploadItemPhotos")]
+        [MobileMenu("item_photos", "items")]
         [RequestSizeLimit(64 * 1024 * 1024)]
         [RequestFormLimits(MultipartBodyLengthLimit = 64 * 1024 * 1024)]
         public async Task<IActionResult> uploadItemPhotos([FromForm] ItemPhotoUpload input, [FromForm] List<IFormFile> files)
@@ -57,9 +60,11 @@ namespace Mizara_Erp.Server.Controllers
         }
 
         [HttpPost("deleteItemPhoto")]
+        [MobileMenu("item_photos")]
         public IActionResult deleteItemPhoto([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.delete(r.id), "delete the photo");
 
         [HttpPost("setItemPhotoMain")]
+        [MobileMenu("item_photos")]
         public IActionResult setItemPhotoMain([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.setMain(r.id), "set the main photo");
     }
 }

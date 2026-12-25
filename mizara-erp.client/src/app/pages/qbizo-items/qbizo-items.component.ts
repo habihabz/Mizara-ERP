@@ -4,6 +4,8 @@ import { CellClickedEvent, ColDef } from 'ag-grid-community';
 import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
+import { IItemPhotoService } from '../../services/iitem-photo.service';
+import { firstValueFrom } from 'rxjs';
 
 /**
  * Offline ERP > Items & Stock: find a shop item (Qbizo) by code, name, description, alias, HSN or barcode
@@ -60,7 +62,14 @@ export class QbizoItemsComponent implements OnInit, OnDestroy {
     { headerName: 'Last sold', field: 'last_sale', width: 115, valueFormatter: p => this.date(p.value) },
   ];
 
-  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService) {
+  /** Product photos of the open item (own ItemPhotos first, then shop images); viewer index or -1. */
+  photos: string[] = [];
+  photoView = -1;
+  photoBusy = '';
+  private photoGen = 0;
+
+  constructor(iuserService: IuserService, private router: Router, private route: ActivatedRoute, public qbizo: QbizoService,
+    public iphoto: IItemPhotoService) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) this.router.navigate(['login']);
   }
@@ -137,10 +146,43 @@ export class QbizoItemsComponent implements OnInit, OnDestroy {
     this.advice = supplierAdvice(this.suppliers);
     const batchCodes = this.batches.flatMap(b => [b.ean, b.system_barcode]);
     this.codes = [...new Set([...set(4).map(b => b.barcode), ...batchCodes].filter(c => c != null && String(c).trim() !== '').map(String))];
+    this.loadPhotos(id);
     setTimeout(() => this.detailTop?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   }
 
-  closeDetail() { this.item = null; }
+  async loadPhotos(id: number) {
+    const gen = ++this.photoGen;
+    this.photos = [];
+    try {
+      const r = await firstValueFrom(this.iphoto.getPhotos(id));
+      if (gen !== this.photoGen) return;
+      this.photos = [...(r.photos ?? []).map(x => x.ip_file), ...(r.shop ?? []).map(x => x.pi_file)].filter(f => !!f);
+    } catch { /* photos are optional */ }
+  }
+
+  /** Take / choose photos for the open item: aligned (upright, centre square, 1200 px) and added. */
+  async addPhotos(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    const it = this.item;
+    if (!it || !files.length) return;
+    this.photoBusy = 'Adding ' + files.length + ' photo' + (files.length > 1 ? 's' : '') + '…';
+    try {
+      const aligned = await Promise.all(files.map(f => this.iphoto.align(f)));
+      const res = await firstValueFrom(this.iphoto.upload({ item_id: it.item_id, code: it.code, item: it.item, barcode: this.codes[0] }, aligned));
+      const bad = (res ?? []).filter(x => !(x.id > 0)).map(x => x.message);
+      if (bad.length) alert(bad.join('\n'));
+    } catch {
+      alert('Could not upload the photos. Check the connection and try again.');
+    }
+    this.photoBusy = '';
+    this.loadPhotos(it.item_id);
+  }
+
+  showPhoto(n: number) { this.photoView = (n + this.photos.length) % this.photos.length; }
+
+  closeDetail() { this.item = null; this.photos = []; this.photoView = -1; }
 
   // ── display helpers ──
   get unit(): string { return this.item?.unit ? String(this.item.unit) : ''; }

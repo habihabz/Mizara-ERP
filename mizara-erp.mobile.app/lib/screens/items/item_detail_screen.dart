@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../providers/items_provider.dart';
 import '../../widgets/kpi.dart';
+import 'item_photos_screen.dart' show ItemPhotoStrip;
 import 'items_screen.dart' show stockColor;
 import 'supplier_compare.dart';
 
@@ -133,6 +134,20 @@ class _ItemDetailScreenState extends State<ItemDetailScreen> {
         Wrap(spacing: 6, runSpacing: 6, children: [for (final f in flags) _chip(f, AppTheme.danger)]),
       ],
       const SizedBox(height: 16),
+
+      // ── photos (ERP product photos + shop images; add / take more) ──
+      ItemPhotoStrip(
+        key: ValueKey('photos-${widget.itemId}'),
+        item: {
+          'item_id': widget.itemId,
+          'code': it['code'],
+          'item': it['item'],
+          'category': it['category'],
+          'stock': it['stock'],
+          'sell_price': it['sell_price'],
+          'barcode': allCodes.isEmpty ? '' : allCodes.first,
+        },
+      ),
 
       // ── stock ──
       Container(

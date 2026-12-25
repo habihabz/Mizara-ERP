@@ -1,5 +1,5 @@
 import { Component, HostListener, OnInit, ElementRef, ViewChild } from '@angular/core';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { ColDef, RowClickedEvent } from 'ag-grid-community';
 import { forkJoin } from 'rxjs';
 import Swal from 'sweetalert2';
@@ -52,7 +52,7 @@ export class ItemPhotosComponent implements OnInit {
   @ViewChild('searchBox') searchBox?: ElementRef<HTMLInputElement>;
 
   constructor(iuserService: IuserService, private router: Router, public qbizo: QbizoService, private snack: SnackBarService,
-              public iphoto: IItemPhotoService, private host: ElementRef<HTMLElement>) {
+              public iphoto: IItemPhotoService, private host: ElementRef<HTMLElement>, private route: ActivatedRoute) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) this.router.navigate(['login']);
   }
@@ -82,6 +82,9 @@ export class ItemPhotosComponent implements OnInit {
       this.loading = false;
       this.apply();
       setTimeout(() => this.fitGrid(), 50);
+      // opened from Items & Stock "Manage photos" with ?q=<code>: open that item
+      const q = this.route.snapshot.queryParamMap.get('q');
+      if (q && !this.open) { this.search = q; this.onEnter(); }
     }, e => { this.loading = false; this.error = 'Could not load the photo counts'; console.error(e); });
   }
 
