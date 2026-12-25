@@ -202,6 +202,8 @@ builder.Services.AddTransient<IWhatsAppInvite, WhatsAppInviteRepository>();
 
 
 builder.Services.AddHttpClient();
+// Product Photos "from a web link": redirects are followed by hand so each hop is checked (ItemPhotoRepository.fetchImage)
+builder.Services.AddHttpClient("item-photo-fetch").ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Logging.AddFilter("System.Net.Http.HttpClient", LogLevel.None);
 builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Watch", LogLevel.None);

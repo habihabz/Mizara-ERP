@@ -127,6 +127,52 @@ namespace Mizara_Erp.Server.Repository
             return r.id > 0 ? new DbResult { id = product, message = "Photo added from " + photo.source } : r;
         }
 
+        public async Task<ShopImportResult?> ensureOnShop(long item, int user, CancellationToken ct)
+        {
+            if (item <= 0 || linkedItems().Contains(item)) return null;
+            var res = await qbizo.runReport(new QbizoReportRequest { name = "webCatalog", @params = new() }, ct);
+            if (!res.ok) return new ShopImportResult { item_id = item, message = res.message ?? "Qbizo is not reachable" };
+            var row = (res.sets?.FirstOrDefault() ?? new()).FirstOrDefault(r => r.TryGetValue("item_id", out var v) && v != null && Convert.ToInt64(v, CultureInfo.InvariantCulture) == item);
+            if (row == null) return new ShopImportResult { item_id = item, message = "Item not found in Qbizo" };
+            string? s(string k) => row.TryGetValue(k, out var v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+            decimal? d(string k) => row.TryGetValue(k, out var v) && v != null ? Convert.ToDecimal(v, CultureInfo.InvariantCulture) : null;
+            var it = new ShopImportItem
+            {
+                item_id = item, code = s("code"), name = s("item"), brand = s("brand"), ean = s("ean"), hsn = s("hsn"),
+                sell_price = d("sell_price"), mrp = d("mrp"), purchase_price = d("purchase_price"), stock = d("stock"),
+                category = GuessCategory(s("category"), s("item_group"), s("item")),
+            };
+            var list = await importFromQbizo(new ShopImportRequest { items = new() { it }, online_only_with_photo = true, user = user }, ct);
+            return list.FirstOrDefault();
+        }
+
+        /// <summary>Shop category for a Qbizo item from words in its Qbizo category / group / name (same rules as the web Add from Qbizo).</summary>
+        private int GuessCategory(string? category, string? group, string? item)
+        {
+            string c = (category ?? "").ToUpperInvariant(), g = (group ?? "").ToUpperInvariant(), n = (item ?? "").ToUpperInvariant();
+            var gn = g + " " + n; var all = c + " " + gn; var cg = c + " " + g;
+            bool m(string text, string pattern) => Regex.IsMatch(text, pattern);
+            var name = "Gifts & Accessories";
+            if (m(c, "GOLD COVERING|BRIDAL")) name = m(gn, "BANGLE|BRACELET|KADA") ? "Bangles & Bracelets" : "Bridal Sets";
+            else if (m(c, "JWELLERY|JEWELLERY|JEWELRY|PEARL"))
+                name = m(gn, "EAR|JHUMKA|STUD") ? "Earrings" : m(gn, "RING") ? "Rings" : m(gn, "BANGLE|BRACELET|KADA") ? "Bangles & Bracelets"
+                     : m(gn, "NECK|CHAIN|HARAM|MALA|PENDANT") ? "Necklace Sets" : "Jewellery";
+            else if (m(all, "PERFUME|ATTAR|ATHAR|DEO|MIST|FRAGRANCE"))
+                name = m(all, "ATTAR|ATHAR|ITTAR") ? "Attar" : m(all, "DEO|MIST|SPRAY") ? "Body Mist & Deo" : "Perfumes";
+            else if (m(cg, "SKIN|HAIR CARE|HYGIENE|PERSONAL|BATH|CREAM|LOTION|MOISTUR|FACE WASH|SERUM|SOAP")) name = "Skin Care";
+            else if (m(all, "COSMETIC|MAKEUP|MAKE UP|NAIL|EYE|LIP|KAJAL|FOUNDATION|COMPACT"))
+                name = m(gn, "LIP") ? "Lips" : m(gn, "EYE|KAJAL|MASCARA|LINER") ? "Eyes" : m(gn, "FACE|FOUNDATION|COMPACT|PRIMER|CONCEALER|BLUSH|POWDER") ? "Face"
+                     : m(gn, "CREAM|LOTION|MOISTUR|SERUM") ? "Skin Care" : "Cosmetics";
+            else if (m(cg, "HAIR")) name = "Hair Accessories";
+            else if (m(all, "BAG|WALLET|CLUTCH|PURSE")) name = "Bags & Clutches";
+            else if (m(all, "GIFT")) name = "Gift Sets";
+            var cats = icat.getCategories(true);
+            int? find(string x) => cats.Where(k => string.Equals(Convert.ToString(k.GetValueOrDefault("cat_name")), x, StringComparison.OrdinalIgnoreCase))
+                                       .Select(k => (int?)Convert.ToInt32(k["cat_id"], CultureInfo.InvariantCulture)).FirstOrDefault();
+            return find(name) ?? find("Gifts & Accessories")
+                ?? cats.Select(k => (int?)Convert.ToInt32(k["cat_id"], CultureInfo.InvariantCulture)).FirstOrDefault() ?? 0;
+        }
+
         /// <summary>"DAIRY MILK MRP 20" → "Dairy Milk": drop MRP tags, tidy spaces, title case.</summary>
         private static string CleanName(string? s)
         {

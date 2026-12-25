@@ -59,9 +59,30 @@ namespace Mizara_Erp.Server.Controllers
             }
         }
 
+        /// <summary>Image bytes from a web address (brand product page), for the page to align and upload.</summary>
+        [HttpPost("fetchImage")]
+        [MobileMenu("item_photos", "items")]
+        public async Task<IActionResult> fetchImage([FromBody] ItemPhotoUrlRequest r, CancellationToken ct)
+        {
+            try
+            {
+                var (bytes, type, message) = await iphoto.fetchImage(r?.url, ct);
+                return bytes == null ? BadRequest(new DbResult { id = 0, message = message }) : File(bytes, type);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "ItemPhoto fetchImage failed");
+                return BadRequest(new DbResult { id = 0, message = "Could not download the image" });
+            }
+        }
+
         [HttpPost("deleteItemPhoto")]
         [MobileMenu("item_photos")]
         public IActionResult deleteItemPhoto([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.delete(r.id), "delete the photo");
+
+        [HttpPost("deleteItemShopPhoto")]
+        [MobileMenu("item_photos")]
+        public IActionResult deleteItemShopPhoto([FromBody] ItemPhotoIdRequest r) => run(() => iphoto.deleteShopPhoto(r.id), "delete the photo");
 
         [HttpPost("setItemPhotoMain")]
         [MobileMenu("item_photos")]

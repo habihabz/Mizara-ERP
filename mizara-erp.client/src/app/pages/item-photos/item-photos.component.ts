@@ -32,6 +32,9 @@ export class ItemPhotosComponent implements OnInit {
   view: 'summary' | 'table' | 'gallery' = 'table';
   show: 'without' | 'with' | 'all' = 'without';
   category = '';
+  /** Qbizo group: the shop keeps a group's items side by side, so photos are taken group by group. */
+  group = '';
+  groups: string[] = [];
   inStock = true;
   search = '';
   categories: string[] = [];
@@ -79,6 +82,7 @@ export class ItemPhotosComponent implements OnInit {
       this.counts = new Map((c || []).map(x => [Number(x.item), x] as [number, ItemPhotoCount]));
       this.items = list.map((i: any) => this.withCounts(i));
       this.categories = [...new Set(this.items.map(i => i.category as string))].sort();
+      this.groups = [...new Set(this.items.map(i => (i.item_group || '') as string))].filter(g => g).sort();
       this.loading = false;
       this.apply();
       setTimeout(() => this.fitGrid(), 50);
@@ -94,9 +98,20 @@ export class ItemPhotosComponent implements OnInit {
     return { ...i, photos, shop_photos: shop, total_photos: Math.max(photos, shop), product: c?.product ?? null, main_file: c?.main_file ?? null };
   }
 
+  /** Category changed: groups of that category; keep the group only when it is still there. */
+  onCategory() {
+    this.groups = [...new Set(this.items.filter(i => !this.category || i.category === this.category).map(i => (i.item_group || '') as string))]
+      .filter(g => g).sort();
+    if (this.group && !this.groups.includes(this.group)) this.group = '';
+    this.apply();
+  }
+
   apply() {
     const q = this.search.trim().toLowerCase();
-    const base = this.items.filter(i => (!this.category || i.category === this.category) && (!this.inStock || Number(i.stock) > 0));
+    const base = this.items.filter(i => (!this.category || i.category === this.category) && (!this.group || i.item_group === this.group)
+      && (!this.inStock || Number(i.stock) > 0))
+      // group by group, as the items stand in the shop
+      .sort((a, b) => String(a.item_group || '').localeCompare(String(b.item_group || '')) || String(a.item || '').localeCompare(String(b.item || '')));
     const withP = base.filter(i => i.total_photos > 0);
     this.k = { items: base.length, with: withP.length, without: base.length - withP.length,
       done: base.length ? Math.round(withP.length * 100 / base.length) : 0, photos: base.reduce((s, i) => s + i.photos, 0) };
@@ -159,15 +174,38 @@ export class ItemPhotosComponent implements OnInit {
     const input = ev.target as HTMLInputElement;
     const files = Array.from(input.files || []);
     input.value = '';
+    this.send(files, false);
+  }
+
+  /** Photo from a web address: open the brand's product page, right-click the photo → Copy image address, paste it here. */
+  async fromLink() {
+    if (!this.open) return;
+    const x = await Swal.fire({
+      title: 'Photo from a web link', input: 'url', inputPlaceholder: 'https://…/product.jpg',
+      html: 'Open the product on the <b>brand\'s website</b> (or use <i>Search photo</i>), right-click the photo → <b>Copy image address</b>, and paste it here.',
+      showCancelButton: true, confirmButtonText: 'Add photo',
+    });
+    const url = String(x.value || '').trim();
+    if (!x.isConfirmed || !url) return;
+    this.uploading = 1;
+    let file: File;
+    try { file = await this.iphoto.fetchImage(url); }
+    catch (e) { this.uploading = 0; this.snack.showError(await this.iphoto.fetchError(e)); return; }
+    this.send([file], true);
+  }
+
+  /** Aligns (camera photos: centre square; web photos: fitted on white) and uploads. */
+  private async send(files: File[], fit: boolean) {
     if (!files.length || !this.open) return;
     const room = 12 - this.photos.length;
-    if (room <= 0) { this.snack.showError('This item already has 12 photos. Delete one first.'); return; }
+    if (room <= 0) { this.uploading = 0; this.snack.showError('This item already has 12 photos. Delete one first.'); return; }
     this.uploading = Math.min(files.length, room);
-    const aligned = await Promise.all(files.slice(0, room).map(f => this.iphoto.align(f)));
+    const aligned = await Promise.all(files.slice(0, room).map(f => this.iphoto.align(f, 1200, fit)));
     this.iphoto.upload(this.open, aligned).subscribe(res => {
       this.uploading = 0;
       const ok = res.filter(r => r.id > 0).length, bad = res.filter(r => r.id <= 0);
-      if (ok) this.snack.showSuccess(`${ok} photo${ok === 1 ? '' : 's'} added`);
+      const shop = res.find(r => r.shop)?.shop;
+      if (ok) this.snack.showSuccess(`${ok} photo${ok === 1 ? '' : 's'} added${shop ? ' · ' + shop : ''}`);
       if (bad.length) this.snack.showError(bad.map(b => b.message).join(' · '));
       this.loadPhotos();
     }, e => { this.uploading = 0; this.snack.showError(e?.error?.message || 'Could not upload the photos'); console.error(e); });
@@ -175,6 +213,20 @@ export class ItemPhotosComponent implements OnInit {
 
   setMain(p: ItemPhoto) {
     this.iphoto.setMain(p.ip_id).subscribe(r => { if (r.id > 0) this.loadPhotos(); else this.snack.showError(r.message); });
+  }
+
+  /** Deletes a photo of the shop product (e.g. a customer's photo found online); the product is hidden while it has none. */
+  removeShop(s: { pi_id: number; pi_file: string }) {
+    const last = this.shopPhotos.length + this.photos.length <= 1;
+    Swal.fire({ title: 'Delete this shop photo?', icon: 'warning',
+      text: last ? 'It is the only photo: the product is hidden from the online shop until you add a new one.' : 'It is removed from the online shop product.',
+      showCancelButton: true, confirmButtonText: 'Delete', confirmButtonColor: '#d33' }).then(x => {
+      if (!x.isConfirmed) return;
+      this.iphoto.deleteShopPhoto(s.pi_id).subscribe(r => {
+        if (r.id > 0) { this.snack.showSuccess('Photo deleted'); if (this.big === s.pi_file) this.big = null; this.loadPhotos(); }
+        else this.snack.showError(r.message);
+      }, () => this.snack.showError('Could not delete the photo'));
+    });
   }
 
   remove(p: ItemPhoto) {

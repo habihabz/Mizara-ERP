@@ -87,10 +87,18 @@ BEGIN
         DECLARE @id INT = CAST(SCOPE_IDENTITY() AS INT);
 
         DECLARE @product INT = (SELECT TOP 1 pv_product FROM dbo.ProductVariants WHERE pv_qbizo_item = @item);
+        DECLARE @hadImages BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.ProductImages WHERE pi_product = @product) THEN 1 ELSE 0 END;
         IF @product IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.ProductImages WHERE pi_product = @product AND pi_file = @file)
             INSERT INTO dbo.ProductImages (pi_product, pi_variant, pi_file, pi_alt, pi_sort)
             SELECT @product, NULL, @file, p.pr_name, ISNULL((SELECT MAX(pi_sort) FROM dbo.ProductImages WHERE pi_product = @product), -1) + 1
             FROM dbo.Products p WHERE p.pr_id = @product;
+        -- our own photo replaces photos found online by barcode (open product databases: often customers' hand-held shots)
+        IF @product IS NOT NULL
+            DELETE FROM dbo.ProductImages WHERE pi_product = @product AND pi_credit IS NOT NULL AND pi_file <> @file
+              AND NOT EXISTS (SELECT 1 FROM dbo.ItemPhotos x WHERE x.ip_file = dbo.ProductImages.pi_file);
+        -- a shop product kept hidden because it had no photo (Add from Qbizo) goes online with its first photo
+        IF @product IS NOT NULL AND @hadImages = 0
+            UPDATE dbo.Products SET pr_show_online_yn = 'Y' WHERE pr_id = @product AND pr_show_online_yn = 'N' AND pr_active_yn = 'Y';
         COMMIT;
         SELECT @id AS id, 'Photo added' AS message;
     END TRY
@@ -131,6 +139,38 @@ BEGIN
     UPDATE i SET pi_sort = CASE WHEN i.pi_file = @file THEN 0 ELSE i.pi_sort + 1 END
     FROM dbo.ProductImages i JOIN dbo.ProductVariants v ON v.pv_product = i.pi_product WHERE v.pv_qbizo_item = @item;
     SELECT @id AS id, 'Main photo set' AS message;
+END
+GO
+
+/* Deletes a photo of the item's shop product (e.g. a customer's photo found online by barcode) so a better one can be added.
+   message = the file to remove, or KEEP when another product / item photo still uses it.
+   A product left with no photo is hidden from the shop until one is added (addItemPhoto shows it again). */
+CREATE OR ALTER PROCEDURE dbo.deleteItemShopPhoto @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @product INT, @file VARCHAR(400);
+    SELECT @product = pi_product, @file = pi_file FROM dbo.ProductImages WHERE pi_id = @id;
+    IF @product IS NULL BEGIN SELECT 0 AS id, 'Photo not found' AS message; RETURN; END;
+    -- only photos of shop products made from Qbizo items (Product Photos works on Qbizo items)
+    IF NOT EXISTS (SELECT 1 FROM dbo.ProductVariants WHERE pv_product = @product AND pv_qbizo_item IS NOT NULL)
+    BEGIN SELECT 0 AS id, 'Delete this photo in Online Shop > Products' AS message; RETURN; END;
+    BEGIN TRY
+        BEGIN TRAN;
+        DELETE FROM dbo.ProductImages WHERE pi_id = @id;
+        DELETE FROM dbo.ItemPhotos WHERE ip_file = @file
+            AND ip_item IN (SELECT pv_qbizo_item FROM dbo.ProductVariants WHERE pv_product = @product);
+        IF NOT EXISTS (SELECT 1 FROM dbo.ProductImages WHERE pi_product = @product)
+            UPDATE dbo.Products SET pr_show_online_yn = 'N' WHERE pr_id = @product;
+        COMMIT;
+        SELECT @id AS id,
+               CASE WHEN EXISTS (SELECT 1 FROM dbo.ProductImages WHERE pi_file = @file)
+                      OR EXISTS (SELECT 1 FROM dbo.ItemPhotos WHERE ip_file = @file) THEN 'KEEP' ELSE @file END AS message;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK;
+        SELECT 0 AS id, ERROR_MESSAGE() AS message;
+    END CATCH
 END
 GO
 

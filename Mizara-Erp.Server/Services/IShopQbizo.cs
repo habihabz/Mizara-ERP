@@ -13,5 +13,8 @@ namespace Mizara_Erp.Server.Services
         List<long> linkedItems();
         /// <summary>Finds the product's real photo by its barcode and adds it to the product.</summary>
         Task<DbResult> findProductPhoto(int product, CancellationToken ct);
+        /// <summary>Product Photos: adds the Qbizo item to the shop (category guessed from its Qbizo category / group / name,
+        /// shown online with its own photos) when it is not a shop product yet; null when it already is one.</summary>
+        Task<ShopImportResult?> ensureOnShop(long item, int user, CancellationToken ct);
     }
 }

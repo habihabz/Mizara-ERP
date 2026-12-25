@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/qbizo_api.dart';
 import '../../core/services/storage_service.dart';
@@ -12,8 +13,26 @@ import 'scan_screen.dart';
 
 /// "Align" a product photo: turn it upright (camera orientation), crop the centre square, scale to 1200 × 1200 JPEG,
 /// so every product photo has the same shape and size. Runs off the UI thread; returns the original bytes on failure.
-Uint8List _alignPhoto(Uint8List bytes) {
+Uint8List _alignPhoto(Uint8List bytes) => _align(bytes, false);
+
+/// Photos from a brand website: the whole photo fitted on a white 1200 × 1200 square (not cropped).
+Uint8List _alignFit(Uint8List bytes) => _align(bytes, true);
+
+Uint8List _align(Uint8List bytes, bool fit) {
   try {
+    if (fit) {
+      final d = img.decodeImage(bytes);
+      if (d == null) return bytes;
+      final side0 = d.width > d.height ? d.width : d.height;
+      final out = side0 > 1200 ? 1200 : side0;
+      final k = out / side0;
+      final w = (d.width * k).round().clamp(1, out), h = (d.height * k).round().clamp(1, out);
+      final resized = img.copyResize(d, width: w, height: h, interpolation: img.Interpolation.average);
+      final canvas = img.Image(width: out, height: out, numChannels: 3);
+      img.fill(canvas, color: img.ColorRgb8(255, 255, 255));
+      img.compositeImage(canvas, resized, dstX: (out - w) ~/ 2, dstY: (out - h) ~/ 2);
+      return Uint8List.fromList(img.encodeJpg(canvas, quality: 90));
+    }
     final decoded = img.decodeImage(bytes);
     if (decoded == null) return bytes;
     final upright = img.bakeOrientation(decoded);
@@ -46,6 +65,7 @@ class _ItemPhotosScreenState extends State<ItemPhotosScreen> {
   String _show = 'without';
   bool _inStock = true;
   String _q = '';
+  String _group = ''; // Qbizo group: the shop keeps a group's items side by side
   String _base = '';
 
   @override
@@ -94,7 +114,70 @@ class _ItemPhotosScreenState extends State<ItemPhotosScreen> {
     return f == null || '$f'.isEmpty ? null : '$f';
   }
 
-  List<QbizoRow> get _base0 => _items.where((i) => !_inStock || Fmt.toDouble(i['stock']) > 0).toList();
+  List<QbizoRow> get _base0 => _items
+      .where((i) => (!_inStock || Fmt.toDouble(i['stock']) > 0) && (_group.isEmpty || Fmt.str(i['item_group']) == _group))
+      .toList()
+    ..sort((a, b) {
+      final g = Fmt.str(a['item_group']).compareTo(Fmt.str(b['item_group']));
+      return g != 0 ? g : Fmt.str(a['item']).compareTo(Fmt.str(b['item']));
+    });
+
+  /// Group picker: every group with how many of its items still need a photo.
+  Future<void> _pickGroup() async {
+    final need = <String, int>{}, all = <String, int>{};
+    for (final i in _items.where((i) => !_inStock || Fmt.toDouble(i['stock']) > 0)) {
+      final g = Fmt.str(i['item_group']);
+      if (g.isEmpty) continue;
+      all[g] = (all[g] ?? 0) + 1;
+      if (_photos(i) == 0) need[g] = (need[g] ?? 0) + 1;
+    }
+    final groups = all.keys.toList()..sort();
+    var filter = '';
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) {
+          final shown = groups.where((g) => g.toLowerCase().contains(filter.toLowerCase())).toList();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.75,
+              child: Column(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: TextField(
+                    autofocus: false,
+                    decoration: InputDecoration(
+                        hintText: 'Find a group', prefixIcon: const Icon(Icons.search_rounded), isDense: true,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                    onChanged: (v) => set(() => filter = v),
+                  ),
+                ),
+                ListTile(dense: true, title: const Text('All groups'), onTap: () => Navigator.pop(ctx, '')),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (_, n) {
+                      final g = shown[n];
+                      return ListTile(
+                        dense: true,
+                        selected: g == _group,
+                        title: Text(g),
+                        trailing: Text('${need[g] ?? 0} of ${all[g]} need a photo',
+                            style: TextStyle(fontSize: 11, color: (need[g] ?? 0) > 0 ? AppTheme.danger : AppTheme.textSecondary)),
+                        onTap: () => Navigator.pop(ctx, g),
+                      );
+                    },
+                  ),
+                ),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+    if (picked != null && mounted) setState(() => _group = picked);
+  }
 
   List<QbizoRow> get _filtered {
     final q = _q.trim().toLowerCase();
@@ -207,6 +290,13 @@ class _ItemPhotosScreenState extends State<ItemPhotosScreen> {
                 for (final e in const {'without': 'Without photo', 'with': 'With photo', 'all': 'All'}.entries)
                   ChoiceChip(label: Text(e.value), selected: _show == e.key, onSelected: (_) => setState(() => _show = e.key)),
                 FilterChip(label: const Text('In stock'), selected: _inStock, onSelected: (v) => setState(() => _inStock = v)),
+                InputChip(
+                  avatar: const Icon(Icons.category_outlined, size: 16),
+                  label: Text(_group.isEmpty ? 'Group: all' : _group, overflow: TextOverflow.ellipsis),
+                  selected: _group.isNotEmpty,
+                  onPressed: _pickGroup,
+                  onDeleted: _group.isEmpty ? null : () => setState(() => _group = ''),
+                ),
               ]),
               const SizedBox(height: 8),
               if (_loading && _items.isEmpty)
@@ -254,7 +344,7 @@ class _ItemPhotosScreenState extends State<ItemPhotosScreen> {
         ),
         title: Text(Fmt.str(i['item']).trim(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
         subtitle: Text(
-            '${Fmt.str(i['code'])}${Fmt.str(i['barcode']).isEmpty ? '' : ' · ${Fmt.str(i['barcode'])}'} · stock ${Fmt.qty(i['stock'])}',
+            '${Fmt.str(i['code'])}${Fmt.str(i['barcode']).isEmpty ? '' : ' · ${Fmt.str(i['barcode'])}'}${Fmt.str(i['item_group']).isEmpty ? '' : ' · ${Fmt.str(i['item_group'])}'} · stock ${Fmt.qty(i['stock'])}',
             style: const TextStyle(fontSize: 11)),
         trailing: n > 0
             ? Chip(label: Text('$n'), visualDensity: VisualDensity.compact)
@@ -319,7 +409,7 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
   String _url(String f) => '$_base/api/Public/image/${Uri.encodeComponent(f)}';
 
   /// Aligns and uploads photos; true when at least one was added.
-  Future<bool> _upload(List<XFile> files) async {
+  Future<bool> _upload(List<XFile> files, {bool fit = false}) async {
     if (files.isEmpty) return false;
     final room = 12 - _photos.length;
     if (room <= 0) {
@@ -331,7 +421,7 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
     try {
       final parts = <({List<int> bytes, String filename})>[];
       for (var n = 0; n < take.length; n++) {
-        final aligned = await compute(_alignPhoto, await take[n].readAsBytes());
+        final aligned = await compute(fit ? _alignFit : _alignPhoto, await take[n].readAsBytes());
         parts.add((bytes: aligned, filename: 'photo_$n.jpg'));
       }
       final res = await ApiService.uploadFiles('/api/ItemPhoto/uploadItemPhotos', files: parts, fields: {
@@ -345,6 +435,8 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
       final bad = list.where((r) => Fmt.toInt(r['id']) <= 0).map((r) => Fmt.str(r['message'])).toList();
       if (res.statusCode != 200) _toast('Could not upload (${res.statusCode})');
       if (bad.isNotEmpty) _toast(bad.join(' · '));
+      final shop = list.map((r) => Fmt.str(r['shop'])).firstWhere((s) => s.isNotEmpty, orElse: () => '');
+      if (shop.isNotEmpty) _toast(shop);
       await _load();
       return ok > 0;
     } catch (_) {
@@ -391,9 +483,90 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
     }
   }
 
+  /// Photo from a brand website: paste the image address (long-press the photo → Copy image address).
+  Future<void> _fromLink() async {
+    final ctrl = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Photo from a web link'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text("Open the product on the brand's website (or tap Search), long-press the photo → Copy image address, and paste it here.",
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          const SizedBox(height: 10),
+          TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(hintText: 'https://…/product.jpg', border: OutlineInputBorder(), isDense: true)),
+        ]),
+        actions: [
+          TextButton.icon(
+              onPressed: () => launchUrl(
+                  Uri.parse('https://www.google.com/search?tbm=isch&q=${Uri.encodeComponent('${Fmt.str(_i['item']).trim()} official product')}'),
+                  mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.search_rounded),
+              label: const Text('Search')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: const Text('Add photo')),
+        ],
+      ),
+    );
+    if (url == null || url.isEmpty || !mounted) return;
+    setState(() => _uploading = 1);
+    try {
+      final res = await ApiService.post('/api/ItemPhoto/fetchImage', body: {'url': url});
+      if (res.statusCode != 200) {
+        String m = 'Could not download the image';
+        try {
+          m = Fmt.str((jsonDecode(res.body) as Map)['message']);
+        } catch (_) {}
+        setState(() => _uploading = 0);
+        _toast(m);
+        return;
+      }
+      final ok = await _upload([XFile.fromData(res.bodyBytes, name: 'web.jpg')], fit: true);
+      if (ok) _toast('Photo added');
+    } catch (_) {
+      if (mounted) setState(() => _uploading = 0);
+      _toast('Could not download the image');
+    }
+  }
+
   Future<void> _setMain(Map<String, dynamic> p) async {
     final res = await ApiService.post('/api/ItemPhoto/setItemPhotoMain', body: {'id': Fmt.toInt(p['ip_id'])});
     if (res.statusCode == 200) await _load();
+  }
+
+  /// Deletes a shop product photo (e.g. a customer's photo found online) so the brand photo can be added instead.
+  Future<void> _deleteShop(Map<String, dynamic> s) async {
+    final last = _photos.length + _shop.length <= 1;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this shop photo?'),
+        content: Text(last
+            ? 'It is the only photo: the product is hidden from the online shop until you add a new one.'
+            : 'It is removed from the online shop product.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.danger),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final res = await ApiService.post('/api/ItemPhoto/deleteItemShopPhoto', body: {'id': Fmt.toInt(s['pi_id'])});
+    String msg = 'Could not delete the photo';
+    if (res.statusCode == 200) {
+      try {
+        final j = jsonDecode(res.body) as Map;
+        msg = Fmt.toInt(j['id']) > 0 ? 'Photo deleted' : Fmt.str(j['message']);
+      } catch (_) {}
+    }
+    _toast(msg);
+    await _load();
   }
 
   Future<void> _delete(Map<String, dynamic> p) async {
@@ -448,6 +621,12 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
               onPressed: _uploading > 0 ? null : _gallery,
               icon: const Icon(Icons.photo_library_outlined),
               label: const Text('Gallery'),
+            ),
+            const SizedBox(width: 4),
+            IconButton.outlined(
+              tooltip: 'From web link (brand website)',
+              onPressed: _uploading > 0 ? null : _fromLink,
+              icon: const Icon(Icons.link_rounded),
             ),
           ]),
         ),
@@ -519,10 +698,24 @@ class _ItemPhotoScreenState extends State<ItemPhotoScreen> {
                     for (var n = 0; n < _shop.length; n++)
                       GestureDetector(
                         onTap: () => _view(all, _photos.length + n),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.network(_url(Fmt.str(_shop[n]['pi_file'])), fit: BoxFit.cover),
-                        ),
+                        onLongPress: () => _deleteShop(_shop[n]),
+                        child: Stack(fit: StackFit.expand, children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.network(_url(Fmt.str(_shop[n]['pi_file'])), fit: BoxFit.cover),
+                          ),
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: IconButton.filledTonal(
+                              visualDensity: VisualDensity.compact,
+                              iconSize: 18,
+                              tooltip: 'Delete from the shop product',
+                              onPressed: () => _deleteShop(_shop[n]),
+                              icon: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
+                            ),
+                          ),
+                        ]),
                       ),
                   ],
                 ),
