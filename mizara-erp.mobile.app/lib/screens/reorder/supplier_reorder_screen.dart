@@ -73,7 +73,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
   List<QbizoRow> _series = [];
   List<QbizoRow> _designs = [];
   bool _showSeries = false;
-  bool _allSeries = false;
+  bool _allSeries = true; // complete list by default; "Need buying" narrows it
 
   @override
   void initState() {
@@ -169,8 +169,8 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
             const SizedBox(height: 8),
             if (_showSeries)
               Wrap(spacing: 8, children: [
-                ChoiceChip(label: const Text('Need buying'), selected: !_allSeries, onSelected: (_) => setState(() => _allSeries = false)),
                 ChoiceChip(label: const Text('All series'), selected: _allSeries, onSelected: (_) => setState(() => _allSeries = true)),
+                ChoiceChip(label: const Text('Need buying'), selected: !_allSeries, onSelected: (_) => setState(() => _allSeries = false)),
               ])
             else
             Wrap(

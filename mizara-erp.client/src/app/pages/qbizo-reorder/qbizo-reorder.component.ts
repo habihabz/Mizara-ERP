@@ -53,7 +53,7 @@ export class QbizoReorderComponent implements OnInit {
   view: 'items' | 'series' = 'items';
   series: any[] = [];          // set 2
   designs: any[] = [];         // set 3
-  seriesShow = 'need';         // need = out of stock / running out / few left, all = every series
+  seriesShow = 'all';          // all = every series (default), need = out of stock / running out / few left
   seriesRows: any[] = [];
   seriesTotal: any[] = [];
   openSeries: any = null;

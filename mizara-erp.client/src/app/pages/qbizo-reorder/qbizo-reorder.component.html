@@ -31,8 +31,8 @@
           <option *ngFor="let d of [15, 30, 45, 60]" [ngValue]="d">{{ d }} days</option></select></label>
       <label *ngIf="view === 'series'">Show
         <select class="form-control form-control-sm" [(ngModel)]="seriesShow" (change)="applyFilter()">
-          <option value="need">Need buying</option>
-          <option value="all">All series</option></select></label>
+          <option value="all">All series</option>
+          <option value="need">Need buying</option></select></label>
       <label *ngIf="view === 'items'">Show
         <select class="form-control form-control-sm" [(ngModel)]="status" (change)="applyFilter()">
           <option value="All">All</option>
