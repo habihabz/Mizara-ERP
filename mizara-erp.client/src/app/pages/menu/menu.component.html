@@ -26,8 +26,8 @@
     <div class="x_content" style="display: block;">
       <ag-grid-angular #menuGrid class="ag-theme-quartz ag-theme-acmecorp" style="height: 100%; width: 100%;"
         [rowData]="menus" [columnDefs]="colDefs" [pagination]="pagination" [defaultColDef]="defaultColDef"
-        [components]="frameworkComponents" [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"  [domLayout]="domLayout"
-        [paginationPageSizeSelector]="paginationPageSizeSelector15" (gridReady)="onGridReady($event)">
+        [components]="frameworkComponents" [paginationPageSize]="15" [enableCellTextSelection]="true"  [domLayout]="domLayout"
+        [paginationPageSizeSelector]="[15, 30, 50, 100]" (gridReady)="onGridReady($event)">
       </ag-grid-angular>
     </div>
   </div>

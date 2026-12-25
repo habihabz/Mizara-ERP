@@ -89,8 +89,8 @@
                     <ag-grid-angular #payrollGrid class="ag-theme-quartz ag-theme-acmecorp"
                         style="height: 100%; width: 100%;" [rowData]="reportData" [columnDefs]="colDefs"
                         [pagination]="pagination" [defaultColDef]="defaultColDef"
-                        [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true"
-                        [domLayout]="domLayout" [paginationPageSizeSelector]="paginationPageSizeSelector15"
+                        [paginationPageSize]="15" [enableCellTextSelection]="true"
+                        [domLayout]="domLayout" [paginationPageSizeSelector]="[15, 30, 50, 100]"
                         (gridReady)="onGridReady($event)" (modelUpdated)="onGridModelUpdated($event)">
                     </ag-grid-angular>
                 </div>

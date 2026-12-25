@@ -97,13 +97,13 @@ Search `btn-primary fa-search` · Clear `btn-outline-secondary fa-eraser` · Exp
 <ag-grid-angular #xGrid class="ag-theme-quartz ag-theme-acmecorp" style="height:100%;width:100%;"
   [rowData]="reportdata" [columnDefs]="colDefs" [defaultColDef]="defaultColDef"
   [enableCellTextSelection]="true" [domLayout]="domLayout" [components]="frameworkComponents"
-  [pagination]="pagination" [paginationPageSize]="paginationPageSize15"
-  [paginationPageSizeSelector]="paginationPageSizeSelector15"
+  [pagination]="pagination" [paginationPageSize]="15"
+  [paginationPageSizeSelector]="[15, 30, 50, 100]"
   [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyleScheduled"
   (filterChanged)="onFilterChanged()" (gridReady)="onGridReady($event)">
 </ag-grid-angular>
 ```
-- `defaultColDef = { sortable: true, filter: true, resizable: true }`, `domLayout = 'autoHeight'`, page size 15, selector `[15,30,50,100]`.
+- `defaultColDef = { sortable: true, filter: true, resizable: true }`, `domLayout = 'autoHeight'`, page size 15, selector `[15,30,50,100]` on **every** paginated grid (no other page sizes).
 - **Dynamic columns**: `applyDistinctFilter(this.dataTableStructure.getDatatableStructure(rows))` then `.map()` tweaks (pin key column left; `' On'` columns → date-fns `yyyy-MM-dd hh:mm:ss a`). Auto 2-decimal format when header contains price/amount/value/rate/cost/commission/fee/profit/due/vat.
 - **Distinct filter**: headers listed in `directives/distinct.filter.ts` (Category, Brand, Shop, Supplier, Payment Mode, …) get the checkbox filter — add new categorical headers there.
 - **Totals**: `getTotalRowData(rows)` → `pinnedBottomRowData`; recompute via `forEachNodeAfterFilter` in `onFilterChanged()`; style `#669999`.

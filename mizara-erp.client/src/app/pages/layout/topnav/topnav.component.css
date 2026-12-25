@@ -35,14 +35,19 @@
 @media (max-width: 480px) { .user-name { display: none; } }
 
 /* new online-shop orders */
-.order-bell a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; margin: 8px 6px 0 0; border-radius: 20px;
+.order-bell a { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; margin: 0; border-radius: 20px; height: 34px; line-height: 1; box-sizing: border-box; text-decoration: none !important;
   background: rgba(207, 168, 110, .18); color: #E8CF9F !important; font-size: 13px; position: relative; }
 .order-bell a:hover { background: rgba(207, 168, 110, .32); }
 .order-bell .bell-cnt { background: #d9534f; color: #fff; border-radius: 10px; min-width: 20px; padding: 0 6px; font-size: 11px; font-weight: 700; text-align: center; }
 @media (max-width: 767px) { .order-bell .bell-txt { display: none; } }
 
 /* desktop app: back to the start chooser */
-.apps-link a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; margin: 8px 6px 0 0; border-radius: 20px;
+.apps-link a { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; margin: 0; border-radius: 20px; height: 34px; line-height: 1; box-sizing: border-box; text-decoration: none !important;
   background: rgba(7, 83, 61, .08); color: #07533D !important; font-size: 13px; font-weight: 600; }
 .apps-link a:hover { background: rgba(7, 83, 61, .16); }
 @media (max-width: 767px) { .apps-link .bell-txt { display: none; } }
+
+/* every top-bar button on one line, same height */
+.topbar-right .shop-chip { height: 34px; box-sizing: border-box; padding-top: 0 !important; padding-bottom: 0 !important; }
+.topbar-right .ai-launch { height: 34px; box-sizing: border-box; margin: 0 !important; display: inline-flex; align-items: center; line-height: 1; }
+.topbar-right > li > a, .topbar-right > li > button, .topbar-right > li > span { margin-top: 0 !important; margin-bottom: 0 !important; }

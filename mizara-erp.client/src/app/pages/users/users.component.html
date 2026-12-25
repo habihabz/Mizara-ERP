@@ -16,8 +16,8 @@
         <ag-grid-angular #userGrid class="ag-theme-quartz ag-theme-acmecorp" style="height: 100%; width: 100%;"
           [rowData]="users" [columnDefs]="colDefs" [pagination]="pagination" [defaultColDef]="defaultColDef"
           [components]="frameworkComponents" [enableCellTextSelection]="true"
-          [paginationPageSize]="paginationPageSize15" [domLayout]="domLayout"
-          [paginationPageSizeSelector]="paginationPageSizeSelector15" (gridReady)="onGridReady($event)">
+          [paginationPageSize]="15" [domLayout]="domLayout"
+          [paginationPageSizeSelector]="[15, 30, 50, 100]" (gridReady)="onGridReady($event)">
         </ag-grid-angular>
       </div>
     </div>

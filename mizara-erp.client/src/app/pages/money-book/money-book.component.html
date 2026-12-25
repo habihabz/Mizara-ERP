@@ -65,7 +65,7 @@
 
             <ag-grid-angular #bookGrid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
                 [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef"
-                [pagination]="true" [paginationPageSize]="50" [paginationPageSizeSelector]="[50, 100, 500, 2000]"
+                [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
                 [enableCellTextSelection]="true" [domLayout]="domLayout"
                 [pinnedBottomRowData]="pinnedRows" [getRowStyle]="getRowStyle"
                 (gridReady)="onGridReady(bookGrid)" (rowClicked)="onRowClicked($event)">

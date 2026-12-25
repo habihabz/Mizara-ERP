@@ -68,8 +68,8 @@
       <div *ngIf="!rows.length" class="text-muted p-2">No products found.</div>
       <ag-grid-angular *ngIf="rows.length" #grid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
         [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
-        [domLayout]="domLayout" [rowHeight]="50" [pagination]="true" [paginationPageSize]="50"
-        [paginationPageSizeSelector]="[20, 50, 100, 500]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
+        [domLayout]="domLayout" [rowHeight]="50" [pagination]="true" [paginationPageSize]="15"
+        [paginationPageSizeSelector]="[15, 30, 50, 100]" [enableCellTextSelection]="true" (gridReady)="onGridReady($event)">
       </ag-grid-angular>
     </div>
   </div>

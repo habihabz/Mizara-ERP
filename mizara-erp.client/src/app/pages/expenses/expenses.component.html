@@ -83,8 +83,8 @@
                     <ag-grid-angular #expenseGrid class="ag-theme-quartz ag-theme-acmecorp"
                         style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
                         [pagination]="true" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
-                        [paginationPageSize]="20" [enableCellTextSelection]="true" [domLayout]="domLayout"
-                        [paginationPageSizeSelector]="[20, 50, 100, 500]"
+                        [paginationPageSize]="15" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                        [paginationPageSizeSelector]="[15, 30, 50, 100]"
                         [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
                         (modelUpdated)="onGridModelUpdated()">
                     </ag-grid-angular>

@@ -69,8 +69,8 @@
     <div *ngIf="!advances.length && !loading">No advances for this month.</div>
     <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
       [rowData]="advances" [columnDefs]="advanceCols" [defaultColDef]="defaultColDef" [components]="components"
-      [pinnedBottomRowData]="advanceTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="20"
-      [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true">
+      [pinnedBottomRowData]="advanceTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="15"
+      [paginationPageSizeSelector]="[15, 30, 50, 100]" [enableCellTextSelection]="true">
     </ag-grid-angular>
   </div>
 
@@ -80,8 +80,8 @@
     <div *ngIf="!purchases.length && !loading">No staff purchases for this month.</div>
     <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
       [rowData]="purchases" [columnDefs]="purchaseCols" [defaultColDef]="defaultColDef" [components]="components"
-      [pinnedBottomRowData]="purchaseTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="20"
-      [paginationPageSizeSelector]="[20, 50, 100]" [enableCellTextSelection]="true">
+      [pinnedBottomRowData]="purchaseTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="15"
+      [paginationPageSizeSelector]="[15, 30, 50, 100]" [enableCellTextSelection]="true">
     </ag-grid-angular>
   </div>
 </div>

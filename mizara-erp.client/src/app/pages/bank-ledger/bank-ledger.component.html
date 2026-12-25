@@ -94,8 +94,8 @@
                         <ag-grid-angular #ledgerGrid class="ag-theme-quartz ag-theme-acmecorp"
                             style="height: 100%; width: 100%;" [rowData]="rows" [columnDefs]="colDefs"
                             [pagination]="true" [defaultColDef]="defaultColDef"
-                            [paginationPageSize]="50" [enableCellTextSelection]="true" [domLayout]="domLayout"
-                            [paginationPageSizeSelector]="[50, 100, 500, 2000]"
+                            [paginationPageSize]="15" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                            [paginationPageSizeSelector]="[15, 30, 50, 100]"
                             [pinnedBottomRowData]="pinnedBottomRowData" [getRowStyle]="getRowStyle"
                             (modelUpdated)="onGridModelUpdated()">
                         </ag-grid-angular>

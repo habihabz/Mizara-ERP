@@ -18,8 +18,8 @@
             <ag-grid-angular #countrycodeGrid class="ag-theme-quartz ag-theme-acmecorp"
                 style="height: 100%; width: 100%;" [rowData]="countrycodes" [columnDefs]="colDefs"
                 [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
-                [paginationPageSize]="paginationPageSize15" [enableCellTextSelection]="true" [domLayout]="domLayout"
-                [paginationPageSizeSelector]="paginationPageSizeSelector15" (gridReady)="onGridReady($event)">
+                [paginationPageSize]="15" [enableCellTextSelection]="true" [domLayout]="domLayout"
+                [paginationPageSizeSelector]="[15, 30, 50, 100]" (gridReady)="onGridReady($event)">
             </ag-grid-angular>
         </div>
     </div>

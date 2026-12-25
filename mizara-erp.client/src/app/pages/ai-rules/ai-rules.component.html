@@ -25,8 +25,8 @@
                 <ag-grid-angular #aiRuleGrid class="ag-theme-quartz ag-theme-acmecorp"
                     style="height: 100%; width: 100%;" [rowData]="aiRules" [columnDefs]="colDefs"
                     [pagination]="pagination" [defaultColDef]="defaultColDef" [components]="frameworkComponents"
-                    [enableCellTextSelection]="true" [paginationPageSize]="paginationPageSize10" [domLayout]="domLayout"
-                    [paginationPageSizeSelector]="paginationPageSizeSelector10" (gridReady)="onGridReady($event)">
+                    [enableCellTextSelection]="true" [paginationPageSize]="15" [domLayout]="domLayout"
+                    [paginationPageSizeSelector]="[15, 30, 50, 100]" (gridReady)="onGridReady($event)">
                 </ag-grid-angular>
             </div>
 
