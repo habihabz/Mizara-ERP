@@ -17,7 +17,7 @@
   <link rel="icon" href="images/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="images/icon.png">
   <link rel="apple-touch-icon" href="images/icon.png">
-  <meta name="theme-color" content="#07533D">
+  <meta name="theme-color" content="#360E1A">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
@@ -32,10 +32,10 @@
   <section class="hero" id="hero" aria-roledescription="carousel" aria-label="Highlights">
     <div class="slide is-active slide-alt-1">
       <div class="container slide-content">
-        <p class="eyebrow">Jewellery · Cosmetics · Perfumes</p>
-        <h1>Sparkle for every occasion</h1>
-        <p class="lead">Necklace sets, earrings, bangles and rings, makeup and perfumes – all under one roof.</p>
-        <a class="btn btn-gold" href="https://shop.mizarafancy.com">Shop online</a>
+        <p class="eyebrow">New · Anti-Tarnish Jewellery</p>
+        <h1>Shine that <em>stays with you</em></h1>
+        <p class="lead">Anti-tarnish necklaces, earrings, bangles and rings made for everyday wear – plus makeup and perfumes, all under one roof.</p>
+        <a class="btn btn-gold" href="#anti-tarnish">Explore the collection</a>
       </div>
     </div>
     <div class="hero-gem" aria-hidden="true"><img src="images/mark-light.png" alt=""></div>
@@ -57,6 +57,36 @@
         <div><b>Gift wrapping</b><small>Ready to give</small></div></div>
       <div class="promise"><span class="ico"><svg viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span>
         <div><b>Honest prices</b><small>Fair for every budget</small></div></div>
+    </div>
+  </section>
+
+  <!-- Anti-tarnish showcase: products ticked "Anti-tarnish jewellery" in ERP Catalog > Products (GET /api/Public/getShowcase) -->
+  <section class="section at-show" id="anti-tarnish" aria-labelledby="atTitle">
+    <div class="at-glow" aria-hidden="true"></div>
+    <div class="container at-grid">
+      <div class="at-intro reveal">
+        <p class="eyebrow">The Anti-Tarnish Collection</p>
+        <h2 id="atTitle">Jewellery that <em>keeps its shine</em></h2>
+        <p class="at-lead">Pieces made to stay bright through everyday wear – to work, to college, to every celebration.</p>
+        <ul class="at-points">
+          <li><span>✦</span>Keeps its colour and shine</li>
+          <li><span>✦</span>Light and comfortable all day</li>
+          <li><span>✦</span>Gift-ready, at honest prices</li>
+        </ul>
+        <div class="at-actions">
+          <a class="btn btn-gold" id="atShop" href="https://shop.mizarafancy.com/shop?flag=tarnish">Shop anti-tarnish</a>
+          <a class="btn btn-outline-light" data-wa href="contact.html">Ask on WhatsApp</a>
+        </div>
+      </div>
+      <div class="at-stage reveal">
+        <div class="rail" id="atRail" aria-live="polite">
+          <div class="rail-empty"><img src="images/mark-light.png" alt=""><b>New pieces arriving soon</b><span>Our anti-tarnish collection is being added. Visit the store or message us to see it first.</span></div>
+        </div>
+        <div class="rail-nav" id="atNav" hidden>
+          <button type="button" class="rail-btn" data-dir="-1" aria-label="Previous">&lsaquo;</button>
+          <button type="button" class="rail-btn" data-dir="1" aria-label="Next">&rsaquo;</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -91,6 +121,19 @@
         <a class="btn btn-gold" id="catVisit" href="contact.html" target="_blank" rel="noopener">Visit our store</a>
         <a class="btn btn-outline" id="catShop" href="https://shop.mizarafancy.com">Shop online</a>
       </div>
+    </div>
+  </section>
+
+  <!-- Fresh in the online shop: new arrivals / trending / offers (tabs) -->
+  <section class="section fresh" id="fresh" hidden>
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">From Our Online Shop</p>
+        <h2>Fresh picks for you</h2>
+      </div>
+      <div class="fresh-tabs" id="freshTabs" role="tablist"></div>
+      <div class="pgrid" id="freshGrid"></div>
+      <div class="cat-cta"><a class="btn btn-gold" id="freshShop" href="https://shop.mizarafancy.com">See everything in the shop</a></div>
     </div>
   </section>
 

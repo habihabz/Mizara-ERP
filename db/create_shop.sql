@@ -17,7 +17,7 @@ SELECT p.pr_id, p.pr_code, p.pr_name, p.pr_slug, p.pr_short_desc, p.pr_tags,
        p.pr_brand,
        CASE WHEN m.ma_active_yn = 'Y' THEN m.ma_name END AS pr_brand_name,
        CASE WHEN m.ma_active_yn = 'Y' THEN m.ma_slug END AS pr_brand_slug,
-       p.pr_featured_yn, p.pr_new_arrival_yn, p.pr_cod_yn, p.pr_return_days, p.pr_cre_date,
+       p.pr_featured_yn, p.pr_new_arrival_yn, p.pr_anti_tarnish_yn, p.pr_cod_yn, p.pr_return_days, p.pr_cre_date,
        d.pv_id AS pr_variant, d.pv_price AS pr_price, d.pv_mrp AS pr_mrp,
        a.min_price AS pr_min_price, a.max_price AS pr_max_price, a.variant_count AS pr_variant_count, a.stock AS pr_stock,
        i1.pi_file AS pr_image, i2.pi_file AS pr_image2, i1.pi_credit AS pr_image_credit
@@ -134,6 +134,7 @@ BEGIN
     FROM dbo.vw_ShopProducts v
     WHERE (@cat IS NULL OR v.pr_category IN (SELECT cat_id FROM #sub))
       AND (ISNULL(@flag, '') = '' OR (@flag = 'featured' AND v.pr_featured_yn = 'Y') OR (@flag = 'new' AND v.pr_new_arrival_yn = 'Y')
+           OR (@flag = 'tarnish' AND v.pr_anti_tarnish_yn = 'Y')
            OR (@flag = 'sale' AND v.pr_mrp > v.pr_price))
       AND NOT EXISTS (
           SELECT 1 FROM @words w
@@ -181,7 +182,7 @@ BEGIN
     -- 2 items
     SELECT pr_id, pr_name, pr_slug, pr_brand_name, pr_category_name, pr_variant, pr_price, pr_mrp, pr_min_price, pr_max_price,
            pr_variant_count, CASE WHEN pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, pr_image, pr_image2, pr_image_credit,
-           pr_featured_yn, pr_new_arrival_yn
+           pr_featured_yn, pr_new_arrival_yn, pr_anti_tarnish_yn
     FROM #f
     ORDER BY
         CASE WHEN ISNULL(@sort, '') IN ('', 'popular') THEN CASE WHEN pr_stock > 0 THEN 0 ELSE 1 END END,
@@ -286,7 +287,7 @@ BEGIN
     DECLARE @parent INT = (SELECT cat_parent FROM dbo.Categories WHERE cat_id = @cat);
     SELECT TOP 8 v.pr_id, v.pr_name, v.pr_slug, v.pr_brand_name, v.pr_variant, v.pr_price, v.pr_mrp, v.pr_min_price, v.pr_max_price,
            v.pr_variant_count, CASE WHEN v.pr_stock > 0 THEN 'Y' ELSE 'N' END AS pr_in_stock, v.pr_image, v.pr_image2, v.pr_image_credit,
-           v.pr_featured_yn, v.pr_new_arrival_yn
+           v.pr_featured_yn, v.pr_new_arrival_yn, v.pr_anti_tarnish_yn
     FROM dbo.vw_ShopProducts v
     LEFT JOIN dbo.Categories c ON c.cat_id = v.pr_category
     WHERE @id IS NOT NULL AND v.pr_id <> @id AND (v.pr_category = @cat OR (@parent IS NOT NULL AND (c.cat_parent = @parent OR v.pr_category = @parent)))

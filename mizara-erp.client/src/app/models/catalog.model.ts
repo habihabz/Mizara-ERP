@@ -72,6 +72,7 @@ export interface ProductRow {
   pr_show_online_yn: string;
   pr_featured_yn: string;
   pr_new_arrival_yn: string;
+  pr_anti_tarnish_yn?: string;
   pr_active_yn: string;
   pr_variant_count: number;
   pr_min_price: number | null;
@@ -110,6 +111,7 @@ export class Product {
   pr_show_online_yn = 'Y';
   pr_featured_yn = 'N';
   pr_new_arrival_yn = 'Y';
+  pr_anti_tarnish_yn = 'N';
   pr_cod_yn = 'Y';
   pr_return_days = 7;
   pr_seo_title: string | null = null;

@@ -39,6 +39,7 @@
     ret: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
     gem: svg('<path d="M6 3h12l3 6-9 12L3 9l3-6z"/><path d="M3 9h18M9 3l3 6 3-6M12 9v12"/>'),
     box: svg('<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>'),
+    spark: svg('<path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2z"/>'),
     sad: svg('<circle cx="12" cy="12" r="9"/><path d="M8 15s1.5-1.5 4-1.5 4 1.5 4 1.5M9 9.5h.01M15 9.5h.01"/>'),
     wa: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.5 14.4c-.3-.1-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.1-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.4-.5c.2-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.1.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.1-.3-.2-.6-.4zM12 21.8c-1.8 0-3.5-.5-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4C2.7 15.6 2.2 13.8 2.2 12 2.2 6.6 6.6 2.2 12 2.2S21.8 6.6 21.8 12 17.4 21.8 12 21.8zM12 0C5.4 0 0 5.4 0 12c0 2.1.6 4.2 1.6 6L0 24l6.2-1.6c1.8 1 3.8 1.5 5.8 1.5 6.6 0 12-5.4 12-12S18.6 0 12 0z"/></svg>',
     ig: svg('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>'),
@@ -172,7 +173,7 @@
     const credit = p.pr_image && p.pr_image_credit ? `<span class="pic-credit">${esc(p.pr_image_credit)}</span>` : '';
     return `<div class="card${out ? ' out' : ''}">
       <a class="pic" href="${href}">${pics}${credit}</a>
-      <div class="badges">${out ? '<span class="badge out">Sold out</span>' : ''}${off ? `<span class="badge off">${off}% off</span>` : ''}${p.pr_new_arrival_yn === 'Y' ? '<span class="badge">New</span>' : ''}</div>
+      <div class="badges">${out ? '<span class="badge out">Sold out</span>' : ''}${off ? `<span class="badge off">${off}% off</span>` : ''}${p.pr_anti_tarnish_yn === 'Y' ? '<span class="badge at">Anti-tarnish</span>' : ''}${p.pr_new_arrival_yn === 'Y' ? '<span class="badge">New</span>' : ''}</div>
       <button type="button" class="heart${Wish.has(p.pr_slug) ? ' on' : ''}" data-wish="${esc(JSON.stringify(wishSnap(p)))}" aria-label="Save to wishlist">${I.heart}</button>
       <div class="info">
         ${p.pr_brand_name ? `<span class="brand">${esc(p.pr_brand_name)}</span>` : ''}
@@ -238,7 +239,7 @@
       <header class="site-header">
         <div class="container hdr">
           <button type="button" class="menu-btn" id="menu-open" aria-label="Menu">${I.menu}</button>
-          <a class="logo" href="/" aria-label="${esc(shopName())} – home"><img src="/images/logo.png" alt="${esc(shopName())}" width="140" height="46"></a>
+          <a class="logo" href="/" aria-label="${esc(shopName())} – home"><img src="/images/logo-light.png" alt="${esc(shopName())}" width="140" height="46"></a>
           <div class="search" role="search">
             <form id="search-form" action="/search" autocomplete="off">
               <input id="q" name="q" type="search" value="${esc(q)}" placeholder="Search earrings, lipstick, perfume…" aria-label="Search products" maxlength="100">
@@ -255,6 +256,7 @@
           </nav>
         </div>
         <nav class="catbar" aria-label="Categories"><div class="container"><ul>
+          <li class="at-link hidden"><a href="/shop?flag=tarnish"${new URLSearchParams(location.search).get('flag') === 'tarnish' ? ' class="on"' : ''}>${I.spark} Anti-Tarnish</a></li>
           ${mega}
           <li><a href="/shop?flag=new">New In</a></li>
           <li><a href="/shop?flag=sale">Offers</a></li>
@@ -263,7 +265,7 @@
       <div class="drawer" id="drawer" aria-hidden="true">
         <div class="drawer-head"><b>Shop by category</b><button type="button" id="menu-close" aria-label="Close">×</button></div>
         ${tree(null)}
-        <ul><li><a href="/shop?flag=new">New In</a></li><li><a href="/shop?flag=sale">Offers</a></li><li><a href="/wishlist">Wishlist</a></li>
+        <ul><li class="at-link hidden"><a href="/shop?flag=tarnish">Anti-Tarnish Jewellery</a></li><li><a href="/shop?flag=new">New In</a></li><li><a href="/shop?flag=sale">Offers</a></li><li><a href="/wishlist">Wishlist</a></li>
             <li><a href="https://mizarafancy.com">About the store</a></li></ul>
       </div>`;
 
@@ -279,7 +281,11 @@
     $('#menu-close').addEventListener('click', closeDrawer);
     initSearch();
     updateCounts();
+    // the Anti-Tarnish link shows once at least one such product is online
+    tarnishCount().then(n => { if (n > 0) $$('.at-link').forEach(li => li.classList.remove('hidden')); });
   }
+  const tarnishCount = () => getJSON(`${API}/Store/getProducts?flag=tarnish&size=1`, 'mz_at_count', 300)
+    .then(d => d?.meta?.total ?? (d?.items?.length || 0)).catch(() => 0);
 
   function initSearch() {
     const form = $('#search-form'), input = $('#q'), box = $('#suggest');
@@ -379,6 +385,18 @@
         <p>${esc(S.tagline || 'Jewellery, cosmetics, perfumes and gifts — delivered to your door.')}</p></div>
         <ul class="home-perks"><li>${I.box}<span>Delivery across India</span></li><li>${I.cash}<span>Cash on delivery</span></li></ul>
       </div></section>
+      <section class="at-band" id="h-at"><div class="container at-band-in">
+        <div class="at-copy">
+          <span class="at-eyebrow">${I.spark} New collection</span>
+          <h2>Anti-Tarnish <em>Jewellery</em></h2>
+          <p>Shine that stays — water-friendly, skin-friendly pieces made for everyday wear.</p>
+          <a class="btn btn-gold hidden" id="h-at-all" href="/shop?flag=tarnish">Shop the collection</a>
+        </div>
+        <div class="at-rail-wrap">
+          <div class="at-rail" id="h-at-rail"><div class="at-soon"><img src="/images/mark-light.png" alt=""><b>Arriving soon</b><span>Our anti-tarnish pieces are being added — check back shortly.</span></div></div>
+          <div class="at-nav hidden" id="h-at-nav"><button type="button" data-dir="-1" aria-label="Previous">‹</button><button type="button" data-dir="1" aria-label="Next">›</button></div>
+        </div>
+      </div></section>
       <section class="container home-cats" id="h-cats"></section>
       <section class="container home-products">
         <div class="home-tabs" id="h-tabs" role="tablist"></div>
@@ -390,11 +408,24 @@
     // category chips (photo when the category has one)
     let cats = CATS.filter(c => c.cat_level <= 1 && c.cat_product_count > 0);
     if (!cats.length) cats = CATS.filter(c => c.cat_level === 0);
-    $('#h-cats').innerHTML = cats.length ? `<div class="cat-chips">${cats.slice(0, 24).map(c => `
-      <a class="cat-chip" href="/c/${enc(c.cat_slug)}">${c.cat_image ? `<img src="${imgUrl(c.cat_image)}" alt="" loading="lazy">` : `<i>${I.gem}</i>`}<span>${esc(c.cat_name)}</span></a>`).join('')}</div>` : '';
+    $('#h-cats').innerHTML = cats.length ? `<div class="section-head"><h2>Shop by category</h2></div><div class="cat-tiles">${cats.slice(0, 24).map(c => `
+      <a class="cat-tile" href="/c/${enc(c.cat_slug)}"><span class="ct-pic">${c.cat_image ? `<img src="${imgUrl(c.cat_image)}" alt="" loading="lazy">` : `<i>${I.gem}</i>`}</span><span class="ct-name">${esc(c.cat_name)}</span>${c.cat_product_count > 0 ? `<span class="ct-n">${Number(c.cat_product_count)} items</span>` : ''}</a>`).join('')}</div>` : '';
+
+    // anti-tarnish showcase: product rail when products exist, otherwise "arriving soon"
+    getJSON(`${API}/Store/getProducts?flag=tarnish&size=16`).then(d => {
+      const list = d?.items || [];
+      if (!list.length) return;
+      const rail = $('#h-at-rail');
+      rail.innerHTML = list.map(card).join('');
+      $('#h-at-all').classList.remove('hidden');
+      const nav = $('#h-at-nav');
+      nav.classList.remove('hidden');
+      const step = dir => rail.scrollBy({ left: dir * (rail.clientWidth * 0.8), behavior: 'smooth' });
+      $$('button', nav).forEach(b => b.addEventListener('click', () => step(Number(b.dataset.dir))));
+    }).catch(() => { /* keep the arriving-soon panel */ });
 
     // product grid with tabs; a tab shows only when it has products
-    const tabs = [['All products', 'sort=new'], ['New arrivals', 'flag=new'], ['Offers', 'flag=sale'], ['Trending', 'flag=featured']];
+    const tabs = [['All products', 'sort=new'], ['Anti-Tarnish', 'flag=tarnish'], ['New arrivals', 'flag=new'], ['Offers', 'flag=sale'], ['Trending', 'flag=featured']];
     let cur = tabs[0], page = 1, items = [], total = 0;
     async function load(append) {
       const btn = $('#h-more button');
@@ -450,7 +481,7 @@
 
   /* ---------- listing: /c/<slug>, /search?q=, /shop?flag= ---------- */
   const FILTER_KEYS = ['q', 'brands', 'values', 'min', 'max', 'stock', 'flag', 'sort'];
-  const FLAG_TITLES = { featured: 'Trending now', new: 'New arrivals', sale: 'Offers' };
+  const FLAG_TITLES = { featured: 'Trending now', new: 'New arrivals', sale: 'Offers', tarnish: 'Anti-Tarnish Jewellery' };
   let LS = {}, listPage = 1, listData = null, listItems = [];
 
   function readListState() {
@@ -720,6 +751,7 @@
           <div class="pinfo">
             ${p.pr_brand_name ? `<a class="brand" href="/shop?brands=${enc(p.pr_brand_slug)}">${esc(p.pr_brand_name)}</a>` : ''}
             <h1>${esc(p.pr_name)}</h1>
+            ${p.pr_anti_tarnish_yn === 'Y' ? `<a class="at-tag" href="/shop?flag=tarnish">${I.spark}<span><b>Anti-tarnish</b> · keeps its shine, made for everyday wear</span></a>` : ''}
             ${p.pr_short_desc ? `<p class="short">${esc(p.pr_short_desc)}</p>` : ''}
             <div class="price" id="p-price"></div>
             <div class="tax">Inclusive of all taxes</div>
@@ -1358,7 +1390,7 @@
     try { await loadRazorpay(); } catch { toast('Could not open the payment window. Check your connection.'); setTimeout(() => location.href = orderPage, 1500); return; }
     const rzp = new window.Razorpay({
       key: pay.key, amount: pay.amount, currency: pay.currency, name: pay.name, description: pay.description, order_id: pay.order_id,
-      prefill: pay.prefill || {}, theme: { color: '#07533D' },
+      prefill: pay.prefill || {}, theme: { color: '#360E1A' },
       handler: async resp => {
         const v = await postJSON(`${ORD}/verify`, resp).catch(() => ({ ok: false }));
         location.href = orderPage + (v.ok ? '?paid=1' : '?verify=1');

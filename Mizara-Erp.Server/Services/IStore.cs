@@ -24,7 +24,7 @@ namespace Mizara_Erp.Server.Services
         public decimal? min { get; set; }
         public decimal? max { get; set; }
         public string? stock { get; set; }     // "1" = in stock only
-        public string? flag { get; set; }      // featured / new / sale
+        public string? flag { get; set; }      // featured / new / sale / tarnish (anti-tarnish jewellery)
         public string? sort { get; set; }      // new / price_asc / price_desc / name
         public int page { get; set; } = 1;
         public int size { get; set; } = 24;

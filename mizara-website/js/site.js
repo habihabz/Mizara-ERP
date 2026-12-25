@@ -4,6 +4,7 @@
 
    GET  /api/Public/getSite              settings, slides, collections, featured products
    GET  /api/Public/getProducts?collection=<slug>
+   GET  /api/Public/getShowcase           online-shop products for the home page (anti-tarnish, new, trending, offers)
    GET  /api/Public/image/<file>
    POST /api/Public/sendEnquiry          contact form
    Nginx on mizarafancy.com proxies /api/Public/ to the ERP API, so calls are same-origin.
@@ -377,6 +378,94 @@
     return c ? c.wc_icon : 'gem';
   }
 
+  // ---------- Online-shop products (home showcase) ----------
+  // Card data comes from the shop catalog (public fields only); every card opens the product in the online shop.
+  function shopProductUrl(p) { return shopUrl().replace(/\/+$/, '') + '/p/' + encodeURIComponent(p.pr_slug || ''); }
+  function shopCard(p, opts) {
+    opts = opts || {};
+    var price = Number(p.pr_price), mrp = Number(p.pr_mrp);
+    var off = mrp > price && price > 0 ? Math.round((mrp - price) * 100 / mrp) : 0;
+    var pics = p.pr_image
+      ? '<img src="' + esc(imgUrl(p.pr_image)) + '" alt="' + esc(p.pr_name) + '" loading="lazy">' +
+        (p.pr_image2 ? '<img class="alt" src="' + esc(imgUrl(p.pr_image2)) + '" alt="" loading="lazy">' : '')
+      : '<span class="ph">' + ICONS.gem + '</span>';
+    var badges = (p.pr_anti_tarnish_yn === 'Y' && !opts.noAt ? '<span class="pb at">Anti-tarnish</span>' : '') +
+      (off >= 5 ? '<span class="pb off">' + off + '% off</span>' : '') +
+      (p.pr_new_arrival_yn === 'Y' ? '<span class="pb">New</span>' : '');
+    return '<a class="pcard' + (opts.cls ? ' ' + opts.cls : '') + '" href="' + esc(shopProductUrl(p)) + '">' +
+      '<span class="pcard-img">' + pics + '<span class="pbadges">' + badges + '</span><span class="pcard-cta">View in shop &rarr;</span></span>' +
+      '<span class="pcard-body">' + (p.pr_category_name || p.pr_brand_name ? '<span class="pcard-cat">' + esc(p.pr_brand_name || p.pr_category_name) + '</span>' : '') +
+      '<span class="pcard-name">' + esc(p.pr_name) + '</span>' +
+      '<span class="pcard-price">' + (price > 0 ? priceText(price) : '') + (off >= 5 ? '<s>' + priceText(mrp) + '</s>' : '') + '</span></span></a>';
+  }
+  // Horizontal rail with arrows (and gentle auto-scroll that stops when the visitor touches it)
+  function initRail(rail, nav) {
+    if (!rail) return;
+    var step = function () { var c = rail.querySelector('.pcard'); return c ? c.getBoundingClientRect().width + 18 : 280; };
+    var update = function () {
+      if (!nav) return;
+      nav.hidden = rail.scrollWidth <= rail.clientWidth + 4;
+    };
+    if (nav) nav.addEventListener('click', function (e) {
+      var b = e.target.closest('.rail-btn'); if (!b) return;
+      stop();
+      rail.scrollBy({ left: step() * Number(b.getAttribute('data-dir')), behavior: 'smooth' });
+    });
+    var timer = null;
+    function stop() { clearInterval(timer); timer = null; }
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      timer = setInterval(function () {
+        if (rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 4) rail.scrollTo({ left: 0, behavior: 'smooth' });
+        else rail.scrollBy({ left: step(), behavior: 'smooth' });
+      }, 4200);
+      ['pointerdown', 'wheel', 'touchstart', 'mouseenter', 'focusin'].forEach(function (ev) { rail.addEventListener(ev, stop, { passive: true }); });
+    }
+    window.addEventListener('resize', update); update();
+  }
+  function seoShopItems(list) {
+    if (!list || !list.length) return;
+    var cur = (S.currency_code || 'INR').toUpperCase(), base = siteBase();
+    jsonLd('ld-products', {
+      '@context': 'https://schema.org', '@type': 'ItemList',
+      itemListElement: list.slice(0, 30).map(function (p, i) {
+        return { '@type': 'ListItem', position: i + 1, url: shopProductUrl(p), item: {
+          '@type': 'Product', name: p.pr_name, url: shopProductUrl(p),
+          image: p.pr_image ? base + '/api/Public/image/' + encodeURIComponent(p.pr_image) : undefined,
+          category: p.pr_category_name || undefined,
+          offers: Number(p.pr_price) > 0 ? { '@type': 'Offer', price: Number(p.pr_price).toFixed(2), priceCurrency: cur,
+            availability: p.pr_in_stock === 'N' ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock', url: shopProductUrl(p) } : undefined } };
+      })
+    });
+  }
+  function homeShowcase() {
+    if ($('atShop')) $('atShop').href = shopUrl().replace(/\/+$/, '') + '/shop?flag=tarnish';
+    if ($('freshShop')) $('freshShop').href = shopUrl();
+    getJson(API + 'getShowcase').then(function (d) {
+      d = d || {};
+      var at = d.anti_tarnish || [];
+      if (at.length) {
+        $('atRail').innerHTML = at.map(function (p) { return shopCard(p, { noAt: true, cls: 'dark' }); }).join('');
+        initRail($('atRail'), $('atNav'));
+      }
+      var tabs = [['New arrivals', d.new_arrivals || []], ['Trending', d.trending || []], ['Offers', d.offers || []]]
+        .filter(function (t) { return t[1].length; });
+      if (tabs.length) {
+        $('fresh').hidden = false;
+        var show = function (i) {
+          $('freshGrid').innerHTML = tabs[i][1].map(function (p) { return shopCard(p); }).join('');
+          document.querySelectorAll('#freshTabs button').forEach(function (b, j) { b.classList.toggle('on', j === i); b.setAttribute('aria-selected', j === i); });
+        };
+        $('freshTabs').innerHTML = tabs.length > 1 ? tabs.map(function (t, i) {
+          return '<button type="button" role="tab" data-i="' + i + '">' + esc(t[0]) + '</button>';
+        }).join('') : '';
+        $('freshTabs').onclick = function (e) { var b = e.target.closest('button'); if (b) show(Number(b.getAttribute('data-i'))); };
+        show(0);
+      }
+      seoShopItems(at.concat((tabs[0] || [0, []])[1]));
+      reveal();
+    }).catch(function () { /* showcase is optional: the page works without it */ });
+  }
+
   function whyBlock(id) {
     var el = $(id), items = pairs(S.why_points);
     if (!el || !items.length) return;
@@ -387,26 +476,26 @@
 
   // ---------- Pages ----------
   function pageHome(site) {
-    // Slides
+    // Slides: the built-in Anti-Tarnish slide (index.html) stays first; ERP slides follow it
     var slides = site.slides || [];
     var hero = $('hero');
     if (slides.length && hero) {
       var html = slides.map(function (s, i) {
+        i = i + 1;   // after the anti-tarnish slide: no slide here carries the page's <h1>
         var btnText = fixText(s.sl_button_text || 'WhatsApp Us');
         var link = fixLink(safeUrl(s.sl_button_link)) || waHref();
         var ext = /^https?:/i.test(link);
-        return '<div class="slide ' + (i === 0 ? 'is-active ' : '') + (s.sl_image ? 'has-photo' : 'slide-alt-' + (i % 3 + 1)) + '"' +
+        return '<div class="slide ' + (s.sl_image ? 'has-photo' : 'slide-alt-' + (i % 3 + 1)) + '"' +
           (s.sl_image ? ' style="background-image:url(\'' + esc(imgUrl(s.sl_image)) + '\')"' : '') + '>' +
           '<div class="container slide-content">' +
           (s.sl_eyebrow ? '<p class="eyebrow">' + esc(s.sl_eyebrow) + '</p>' : '') +
-          (i === 0 ? '<h1>' + esc(s.sl_title) + '</h1>' : '<h2 class="slide-title">' + esc(s.sl_title) + '</h2>') +
+          '<h2 class="slide-title">' + esc(s.sl_title) + '</h2>' +
           (s.sl_subtitle ? '<p class="lead">' + esc(s.sl_subtitle) + '</p>' : '') +
           '<a class="btn btn-gold" href="' + esc(link) + '"' + (ext ? ' target="_blank" rel="noopener"' : '') + '>' + esc(btnText) + '</a>' +
           '</div></div>';
       }).join('');
-      hero.querySelectorAll('.slide').forEach(function (n) { n.remove(); });
-      hero.insertAdjacentHTML('afterbegin', html);
-      if (slides.every(function (s) { return s.sl_image; })) hero.classList.add('photo-mode');
+      var first = hero.querySelector('.slide');
+      if (first) first.insertAdjacentHTML('afterend', html); else hero.insertAdjacentHTML('afterbegin', html);
     }
     startSlider();
 
@@ -426,6 +515,7 @@
     whyBlock('whyGrid');
     renderHours('hoursTable');
     renderMap('mapFrame', 'directionsBtn');
+    homeShowcase();
 
     var photo = slides.filter(function (s) { return s.sl_image; })[0];
     seoPage({
@@ -434,7 +524,6 @@
       description: S.meta_description,
       image: photo ? siteBase() + '/api/Public/image/' + encodeURIComponent(photo.sl_image) : null
     });
-    seoProducts(feat, '/');
   }
 
   function pageAbout(site) {

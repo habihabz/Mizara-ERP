@@ -1,6 +1,6 @@
 # Public shop website (`mizara-website`)
 
-Multi-page website for the shop at **https://mizarafancy.com**, with **all content managed from the ERP** (Website menu). Plain HTML/CSS/JS, no build step, brand green `#07533D` / gold `#CFA86E` (`images/logo.png`, `logo-light.png` for dark backgrounds, `mark-light.png` hero "M", `icon.png` / `favicon.ico`).
+Multi-page website for the shop at **https://mizarafancy.com**, with **all content managed from the ERP** (Website menu). Plain HTML/CSS/JS, no build step, brand **wine `#5A1A2B` (deep `#360E1A`) / gold `#CFA86E`** (`images/logo.png`, `logo-light.png` for dark backgrounds, `mark-light.png` hero "M", `icon.png` / `favicon.ico`).
 
 ## Pages
 | Page | Shows |
@@ -23,7 +23,7 @@ Settings text conventions (ERP > Website Content): `hours`, `why_points`, `about
 - Admin (JWT): `WebsiteController` → `IWebsite` / `WebsiteRepository`; pages `website-content` (settings, slides, collections tabs), `website-products`, `website-enquiries`; shared `app-web-image-picker`.
 - Products can be linked to a Qbizo item (search in the product dialog, Qbizo `itemSearch`): selling price, MRP (as old price when higher) and stock are copied by `syncWebProductsFromQbizo` (button **Update from Qbizo**) and every 30 minutes by `WebStockSyncWorker` (Qbizo `itemDetail` per item → `setWebProductsFromQbizo`). Colours are typed in the ERP (Qbizo batch colours are empty).
 - **Add from Qbizo** moved to the online shop catalog (ERP > Catalog > Products, see business-rules.md "Catalog"). Website Products keeps **Find real photo by barcode** (`findWebProductPhoto`: Open Beauty / Food / Products Facts via `Services/ProductPhotoFinder.cs`, no key, only images from those hosts, ≤ 5 MB, content-checked; CC BY-SA credit in `wp_image_credit`, cleared when you upload your own photo).
-- Public (anonymous): `PublicController` at `/api/Public/` — `GET getSite`, `GET getProducts?collection=<slug>`, `GET image/<file>`, `POST sendEnquiry` (rate limit 5 / 10 min / IP, honeypot field `website`, max 20 / day / IP in SQL). This path is exempt from the origin / mobile-key gate in `Program.cs`, so **never add private data here**.
+- Public (anonymous): `PublicController` at `/api/Public/` — `GET getSite`, `GET getProducts?collection=<slug>`, `GET getShowcase` (shop products for the home page: `anti_tarnish` 12, `new_arrivals` / `trending` / `offers` 8 each — the same public fields as the Store API, cached 120 s), `GET image/<file>`, `POST sendEnquiry` (rate limit 5 / 10 min / IP, honeypot field `website`, max 20 / day / IP in SQL). This path is exempt from the origin / mobile-key gate in `Program.cs`, so **never add private data here**.
 - Images: `<FileLocation>/website/` (server `/var/mizara/attachments/website`), JPG/PNG/WEBP ≤ 5 MB, content-checked.
 - SQL: `db/create_website.sql` (run with `sqlcmd -f 65001`).
 

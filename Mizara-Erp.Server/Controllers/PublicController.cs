@@ -18,11 +18,13 @@ namespace Mizara_Erp.Server.Controllers
     public class PublicController : ControllerBase
     {
         private readonly IWebsite iweb;
+        private readonly IStore istore;
         private readonly ILogger<PublicController> logger;
 
-        public PublicController(IWebsite _iweb, ILogger<PublicController> _logger)
+        public PublicController(IWebsite _iweb, IStore _istore, ILogger<PublicController> _logger)
         {
             iweb = _iweb;
+            istore = _istore;
             logger = _logger;
         }
 
@@ -44,6 +46,27 @@ namespace Mizara_Erp.Server.Controllers
             var slug = (collection ?? "").Trim().ToLowerInvariant();
             if (slug.Length > 100) return BadRequest();
             return Ok(iweb.getWebProducts(0, true, false, slug));
+        }
+
+        // Products showcased on the website home page, from the online shop catalog (same public card data as
+        // /api/Store/getProducts: name, slug, price, MRP, photos, in stock Y/N — no cost, no exact stock).
+        // anti_tarnish = products ticked "Anti-tarnish" in ERP Catalog; new / trending fill the rest of the page.
+        [HttpGet("getShowcase")]
+        public IActionResult getShowcase()
+        {
+            cache(120);
+            List<Dictionary<string, object?>> items(string flag, int size)
+            {
+                try { return istore.getProducts(new StoreQuery { flag = flag, size = size, stock = "1" }).ElementAtOrDefault(1) ?? new(); }
+                catch (Exception ex) { logger.LogWarning(ex, "Showcase {Flag} failed", flag); return new(); }
+            }
+            return Ok(new
+            {
+                anti_tarnish = items("tarnish", 12),
+                new_arrivals = items("new", 8),
+                trending = items("featured", 8),
+                offers = items("sale", 8),
+            });
         }
 
         // sitemap.xml for search engines (Nginx serves it at mizarafancy.com/sitemap.xml)
