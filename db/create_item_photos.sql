@@ -36,7 +36,9 @@ BEGIN
              FROM dbo.ProductVariants v LEFT JOIN dbo.ProductImages i ON i.pi_product = v.pv_product
              WHERE v.pv_qbizo_item IS NOT NULL GROUP BY v.pv_qbizo_item)
     SELECT COALESCE(o.item, s.item) AS item, ISNULL(o.photos, 0) AS photos, ISNULL(s.shop_photos, 0) AS shop_photos, s.product,
-           (SELECT TOP 1 x.ip_file FROM dbo.ItemPhotos x WHERE x.ip_item = COALESCE(o.item, s.item) ORDER BY x.ip_sort, x.ip_id) AS main_file
+           -- own main photo, else the shop product's first image (so items with shop photos show a picture too)
+           COALESCE((SELECT TOP 1 x.ip_file FROM dbo.ItemPhotos x WHERE x.ip_item = COALESCE(o.item, s.item) ORDER BY x.ip_sort, x.ip_id),
+                    (SELECT TOP 1 i.pi_file FROM dbo.ProductImages i WHERE i.pi_product = s.product ORDER BY i.pi_sort, i.pi_id)) AS main_file
     FROM own o FULL JOIN shop s ON s.item = o.item;
 END
 GO
