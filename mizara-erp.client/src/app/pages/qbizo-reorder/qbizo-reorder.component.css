@@ -22,4 +22,7 @@
 .ro-note { font-size: 11px; color: #999; margin: 4px 0 20px; }
 .ro-loading { position: fixed; right: 20px; bottom: 20px; background: #07533D; color: #fff; padding: 8px 16px; border-radius: 20px; box-shadow: 0 4px 14px rgba(0,0,0,.2); z-index: 1000; }
 .ro-grid { margin-top: 8px; }
+.ro-tabs .nav-link { cursor: pointer; }
+.ro-designs { max-height: 60vh; overflow-y: auto; }
+.ro-designs tbody tr { cursor: pointer; }
 @media (max-width: 991px) { .ro-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }

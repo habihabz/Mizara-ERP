@@ -13,6 +13,12 @@
   </div>
 
   <ng-container *ngIf="ready">
+    <ul class="nav nav-tabs ro-tabs mb-2">
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'items'" (click)="view = 'items'"><i class="fa fa-truck"></i> Items by supplier</a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'series'" (click)="view = 'series'"><i class="fa fa-th-large"></i> Design series
+        <span class="badge badge-warning" *ngIf="seriesNeed">{{ seriesNeed }}</span></a></li>
+    </ul>
+
     <div class="x_panel ro-filter">
       <label>Sales of the last
         <select class="form-control form-control-sm" [(ngModel)]="days" (change)="load()">
@@ -23,22 +29,30 @@
       <label>Order for
         <select class="form-control form-control-sm" [(ngModel)]="cover" (change)="load()">
           <option *ngFor="let d of [15, 30, 45, 60]" [ngValue]="d">{{ d }} days</option></select></label>
-      <label>Show
+      <label *ngIf="view === 'series'">Show
+        <select class="form-control form-control-sm" [(ngModel)]="seriesShow" (change)="applyFilter()">
+          <option value="need">Need buying</option>
+          <option value="all">All series</option></select></label>
+      <label *ngIf="view === 'items'">Show
         <select class="form-control form-control-sm" [(ngModel)]="status" (change)="applyFilter()">
           <option value="All">All</option>
           <option value="Out of stock">Out of stock</option>
           <option value="Running out">Running out</option>
           <option value="Below re-order level" *ngIf="hasStatus('Below re-order level')">Below re-order level</option></select></label>
-      <input type="text" class="form-control form-control-sm ro-search" [(ngModel)]="search" (input)="applyFilter()" placeholder="Search item, code or supplier">
+      <input type="text" class="form-control form-control-sm ro-search" [(ngModel)]="search" (input)="applyFilter()" [placeholder]="view === 'series' ? 'Search series, category or supplier' : 'Search item, code or supplier'">
       <span class="ro-spacer"></span>
-      <button type="button" class="btn btn-light btn-sm" (click)="expandAll(true)"><i class="fa fa-plus-square-o"></i> Open all</button>
-      <button type="button" class="btn btn-light btn-sm" (click)="expandAll(false)"><i class="fa fa-minus-square-o"></i> Close all</button>
+      <ng-container *ngIf="view === 'items'">
+        <button type="button" class="btn btn-light btn-sm" (click)="expandAll(true)"><i class="fa fa-plus-square-o"></i> Open all</button>
+        <button type="button" class="btn btn-light btn-sm" (click)="expandAll(false)"><i class="fa fa-minus-square-o"></i> Close all</button>
+      </ng-container>
+      <button *ngIf="view === 'series' && seriesRows.length" type="button" class="btn btn-light btn-sm" (click)="copySeries()"><i class="fa fa-clipboard"></i> Copy list</button>
       <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading">
         <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
     </div>
 
     <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
 
+    <ng-container *ngIf="view === 'items'">
     <div class="ro-kpis" *ngIf="rows.length" [style.grid-template-columns]="'repeat(' + (totalSaving > 0 ? 4 : 3) + ', minmax(0, 1fr))'">
       <div class="kpi main"><small>To order</small><b>{{ itemCount }} items</b><span class="sub">from {{ groups.length }} suppliers</span></div>
       <div class="kpi"><small>Out of stock</small><b class="text-danger">{{ outCount }}</b><span class="sub">{{ itemCount - outCount }} running low</span></div>
@@ -66,8 +80,62 @@
     </div>
 
     <div class="ro-note" *ngIf="rows.length">Order qty = average daily sales × {{ cover }} days − stock (items with no sales in {{ days }} days: the quantity last bought).
-      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item; hover the order qty or suppliers for details.</div>
+      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item; hover the order qty or suppliers for details.
+      Numbered one-off designs (bought on one bill only) are not listed here — see Design series.</div>
+    </ng-container>
+
+    <!-- Design series: SS NECKLACE 1, 2, 3 … counted together -->
+    <ng-container *ngIf="view === 'series'">
+      <div class="ro-kpis" *ngIf="series.length" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+        <div class="kpi main"><small>Series to buy</small><b>{{ seriesNeed }}</b><span class="sub">of {{ series.length }} numbered series</span></div>
+        <div class="kpi"><small>Sold out</small><b class="text-danger">{{ seriesOut }}</b><span class="sub">series with no piece left</span></div>
+        <div class="kpi"><small>Pieces to buy</small><b>{{ num(seriesTotal[0]?.suggested_qty || 0) }}</b><span class="sub">for {{ cover }} days of sales</span></div>
+      </div>
+      <div class="text-muted ro-empty" *ngIf="!loading && !error && !seriesRows.length">
+        {{ series.length ? 'No series needs buying now. Choose "All series" to see every one.' : 'No numbered design series found.' }}</div>
+      <div class="x_panel ro-group" *ngIf="seriesRows.length">
+        <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp ro-grid" style="width:100%; height: 560px;"
+          [rowData]="seriesRows" [columnDefs]="seriesCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="seriesTotal"
+          [getRowStyle]="getRowStyle" [tooltipShowDelay]="300" (rowClicked)="onSeriesRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      </div>
+      <div class="ro-note" *ngIf="series.length">A series = items with the same name and a number at the end (SS NECKLACE 1, SS NECKLACE 2 …). A design bought on one bill only
+        is a one-off piece: it is not in the item list, it is counted here. Status: out of stock · running out within {{ within }} days at the sales of the last {{ days }} days ·
+        few left (20% or less of the pieces bought). Buy = sales per day × {{ cover }} days − pieces in stock. Click a series to see its designs.</div>
+    </ng-container>
   </ng-container>
+
+  <!-- Designs of one series -->
+  <div class="modal fade" id="roSeriesModal" tabindex="-1" role="dialog" aria-labelledby="roSeriesLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content" *ngIf="openSeries as s">
+        <div class="modal-header">
+          <h5 class="modal-title" id="roSeriesLabel"><i class="fa fa-th-large"></i> {{ s.series }}
+            <small class="text-muted">{{ s.designs_in_stock }} of {{ s.designs }} designs in stock · {{ num(s.stock) }} pcs left · {{ num(s.sold_all) }} sold of {{ num(s.bought) }}</small></h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="modal-body">
+          <div class="table-responsive ro-designs">
+            <table class="table table-sm table-hover mb-0">
+              <thead><tr><th>Design</th><th>Code</th><th class="text-right">Bought</th><th class="text-right">Sold</th><th class="text-right">In stock</th><th>Last bought</th><th>Last sold</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let d of openDesigns" (click)="openDesign(d)" [class.text-muted]="+d.stock <= 0">
+                  <td>{{ d.item }} <span class="badge badge-light" *ngIf="+d.oneoff === 1" title="Bought on one bill only">one-off</span></td>
+                  <td>{{ d.code }}</td>
+                  <td class="text-right">{{ num(d.bought) }}</td>
+                  <td class="text-right">{{ num(d.sold_all) }}</td>
+                  <td class="text-right"><b *ngIf="+d.stock > 0">{{ num(d.stock) }}</b><span *ngIf="+d.stock <= 0" class="badge badge-danger">sold out</span></td>
+                  <td>{{ date(d.last_purchase) }}</td>
+                  <td>{{ date(d.last_sale) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer"><small class="text-muted mr-auto">Click a design to open it in Items &amp; Stock</small>
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>
+      </div>
+    </div>
+  </div>
 
   <div class="ro-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
 </div>

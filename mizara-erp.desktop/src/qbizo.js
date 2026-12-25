@@ -677,6 +677,23 @@ const REPORTS = {
       DECLARE @firstSale DATE = (SELECT CAST(MIN(TransactionDate) AS DATE) FROM dbo.StockMovement WHERE VoucherType = 1 AND ISNULL(IsDeleted, 0) = 0);
       DECLARE @effStart DATE = CASE WHEN @firstSale > @start THEN @firstSale ELSE @start END;
       DECLARE @effDays INT = CASE WHEN DATEDIFF(DAY, @effStart, @today) + 1 < 1 THEN 1 ELSE DATEDIFF(DAY, @effStart, @today) + 1 END;
+      -- Design series: items named "<name> <number>" (SS NECKLACE 1, SS NECKLACE 2 …; spaces tidied, 1–4 digits) with at
+      -- least 2 designs of the same name. A design bought on one purchase bill only is a one-off piece that will not come
+      -- again: it is left out of the item list and counted in its series (set 2; set 3 = the designs).
+      DECLARE @ser TABLE (ItemID BIGINT PRIMARY KEY, base NVARCHAR(400));
+      INSERT @ser (ItemID, base)
+      SELECT ItemID, RTRIM(LEFT(nm, LEN(nm) - p + 1))
+      FROM (SELECT ItemID, nm, PATINDEX(N'%[^0-9]%', REVERSE(nm)) AS p
+            FROM (SELECT ItemID, UPPER(LTRIM(RTRIM(REPLACE(REPLACE(REPLACE(ItemName, N'  ', N' '), N'  ', N' '), N'  ', N' ')))) AS nm
+                  FROM dbo.ItemMaster WHERE IsActive = 1 AND IsDeleted = 0 AND ISNULL(Disabled, 0) = 0) a) b
+      WHERE p BETWEEN 2 AND 5 AND LEN(nm) > p AND SUBSTRING(REVERSE(nm), p, 1) = N' '
+        AND RTRIM(LEFT(nm, LEN(nm) - p + 1)) NOT LIKE N'% MRP' AND RTRIM(LEFT(nm, LEN(nm) - p + 1)) NOT LIKE N'% RS' AND RTRIM(LEFT(nm, LEN(nm) - p + 1)) NOT LIKE N'% RS.';   -- "MRP 10" is a price, not a design
+      DELETE s FROM @ser s WHERE (SELECT COUNT(*) FROM @ser t WHERE t.base = s.base) < 2;
+      DECLARE @oneoff TABLE (ItemID BIGINT PRIMARY KEY);
+      INSERT @oneoff (ItemID)
+      SELECT s.ItemID FROM @ser s
+      WHERE (SELECT COUNT(DISTINCT m.TransactionID) FROM dbo.StockMovement m
+             WHERE m.ItemID = s.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0) <= 1;
       ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
                    FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
                    WHERE b.IsDeleted = 0 GROUP BY b.ItemID),
@@ -699,7 +716,8 @@ const REPORTS = {
             FROM dbo.ItemMaster im
             LEFT JOIN st ON st.ItemID = im.ItemID LEFT JOIN sw ON sw.ItemID = im.ItemID LEFT JOIN ls ON ls.ItemID = im.ItemID
             WHERE im.IsActive = 1 AND im.IsDeleted = 0 AND ISNULL(im.Disabled, 0) = 0
-              AND EXISTS (SELECT 1 FROM rk WHERE rk.ItemID = im.ItemID)),
+              AND EXISTS (SELECT 1 FROM rk WHERE rk.ItemID = im.ItemID)
+                              AND NOT EXISTS (SELECT 1 FROM @oneoff o WHERE o.ItemID = im.ItemID)),
       y AS (SELECT x.*, CASE WHEN x.avg_daily > 0 THEN CASE WHEN x.stock <= 0 THEN 0 ELSE x.stock / x.avg_daily END END AS days_left,
                    CASE WHEN x.stock <= 0 THEN N'Out of stock'
                         WHEN x.avg_daily > 0 AND x.stock / x.avg_daily <= @within THEN N'Running out'
@@ -733,6 +751,68 @@ const REPORTS = {
                    ORDER BY p.PriceCategoryID, ib.ItemBatchID DESC) pr
       WHERE y.status IS NOT NULL
       ORDER BY supplier, CASE y.status WHEN N'Out of stock' THEN 0 WHEN N'Running out' THEN 1 ELSE 2 END, y.days_left, y.ItemName;
+
+      -- 2. design series: designs, pieces bought / sold / in stock, sales pace, suggested pieces to buy, last supplier
+      ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                   FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                   WHERE b.IsDeleted = 0 GROUP BY b.ItemID),
+      pb AS (SELECT ItemID, SUM(BaseQuantity) AS bought, SUM(BaseQuantity * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice)) AS cost, MAX(TransactionDate) AS last_buy
+             FROM dbo.StockMovement WHERE VoucherType = 2 AND ISNULL(IsDeleted, 0) = 0 GROUP BY ItemID),
+      sa AS (SELECT ItemID, SUM(CASE WHEN VoucherType = 1 THEN BaseQuantity ELSE -BaseQuantity END) AS sold_all,
+                    SUM(CASE WHEN TransactionDate >= @effStart THEN CASE WHEN VoucherType = 1 THEN BaseQuantity ELSE -BaseQuantity END ELSE 0 END) AS sold_period,
+                    MAX(CASE WHEN VoucherType = 1 THEN TransactionDate END) AS last_sale
+             FROM dbo.StockMovement WHERE VoucherType IN (1, 3) AND ISNULL(IsDeleted, 0) = 0 AND TransactionDate < DATEADD(DAY, 1, @today) GROUP BY ItemID),
+      mem AS (SELECT s.base, s.ItemID, pc.CategoryName AS category, pg.GroupName AS item_group,
+                     CASE WHEN st.stock > 0 THEN st.stock ELSE 0 END AS stock, ISNULL(pb.bought, 0) AS bought, pb.cost, pb.last_buy,
+                     CASE WHEN sa.sold_all > 0 THEN sa.sold_all ELSE 0 END AS sold_all,
+                     CASE WHEN sa.sold_period > 0 THEN sa.sold_period ELSE 0 END AS sold_period, sa.last_sale,
+                     CASE WHEN o.ItemID IS NULL THEN 0 ELSE 1 END AS oneoff
+              FROM @ser s JOIN dbo.ItemMaster im ON im.ItemID = s.ItemID
+              LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+              LEFT JOIN st ON st.ItemID = s.ItemID LEFT JOIN pb ON pb.ItemID = s.ItemID LEFT JOIN sa ON sa.ItemID = s.ItemID
+              LEFT JOIN @oneoff o ON o.ItemID = s.ItemID),
+      g AS (SELECT base, MIN(category) AS category, MIN(item_group) AS item_group, COUNT(*) AS designs,
+                   SUM(CASE WHEN stock > 0 THEN 1 ELSE 0 END) AS designs_in_stock, SUM(oneoff) AS oneoff_designs,
+                   SUM(bought) AS bought, SUM(sold_all) AS sold_all, SUM(stock) AS stock, SUM(sold_period) AS sold,
+                   SUM(cost) / NULLIF(SUM(CASE WHEN cost IS NOT NULL THEN bought END), 0) AS avg_rate, MAX(last_buy) AS last_buy, MAX(last_sale) AS last_sale
+            FROM mem GROUP BY base),
+      h AS (SELECT g.*, g.sold * 1.0 / @effDays AS avg_daily,
+                   CASE WHEN g.sold > 0 THEN g.stock / (g.sold * 1.0 / @effDays) END AS days_left FROM g WHERE g.bought > 0),
+      k AS (SELECT h.*, CASE WHEN h.stock <= 0 THEN N'Out of stock'
+                             WHEN h.avg_daily > 0 AND h.days_left <= @within THEN N'Running out'
+                             WHEN h.stock * 5 <= h.bought THEN N'Few left' END AS status FROM h)
+      SELECT k.base AS series, k.category, k.item_group, k.designs, k.designs_in_stock, k.oneoff_designs,
+             CAST(k.bought AS DECIMAL(18,0)) AS bought, CAST(k.sold_all AS DECIMAL(18,0)) AS sold_all, CAST(k.stock AS DECIMAL(18,0)) AS stock,
+             CAST(k.sold AS DECIMAL(18,0)) AS sold, @effDays AS period_days, CAST(k.avg_daily AS DECIMAL(18,3)) AS avg_daily,
+             CAST(k.days_left AS DECIMAL(18,1)) AS days_left, k.status,
+             CAST(CASE WHEN k.avg_daily > 0 AND CEILING(k.avg_daily * @cover - k.stock) > 0 THEN CEILING(k.avg_daily * @cover - k.stock) END AS DECIMAL(18,0)) AS suggested_qty,
+             CAST(k.avg_rate AS DECIMAL(18,2)) AS avg_rate, CONVERT(CHAR(10), k.last_buy, 120) AS last_purchase, CONVERT(CHAR(10), k.last_sale, 120) AS last_sale,
+             lp.LedgerID AS supplier_id, NULLIF(LTRIM(RTRIM(sp.PersonName)), N'') AS supplier,
+             COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N''), NULLIF(LTRIM(RTRIM(sp.ContactPhone)), N''), NULLIF(LTRIM(RTRIM(sp.WorkPhone)), N'')) AS phone
+      FROM k
+      OUTER APPLY (SELECT TOP 1 m.LedgerID FROM dbo.StockMovement m JOIN @ser s2 ON s2.ItemID = m.ItemID
+                   WHERE s2.base = k.base AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 AND m.LedgerID IS NOT NULL
+                   ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = lp.LedgerID
+      ORDER BY CASE k.status WHEN N'Out of stock' THEN 0 WHEN N'Running out' THEN 1 WHEN N'Few left' THEN 2 ELSE 3 END, k.sold DESC, k.base;
+
+      -- 3. the designs of each series
+      ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                   FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                   WHERE b.IsDeleted = 0 GROUP BY b.ItemID),
+      pb AS (SELECT ItemID, SUM(BaseQuantity) AS bought, MAX(TransactionDate) AS last_buy FROM dbo.StockMovement WHERE VoucherType = 2 AND ISNULL(IsDeleted, 0) = 0 GROUP BY ItemID),
+      sa AS (SELECT ItemID, SUM(CASE WHEN VoucherType = 1 THEN BaseQuantity ELSE -BaseQuantity END) AS sold_all, MAX(CASE WHEN VoucherType = 1 THEN TransactionDate END) AS last_sale
+             FROM dbo.StockMovement WHERE VoucherType IN (1, 3) AND ISNULL(IsDeleted, 0) = 0 GROUP BY ItemID)
+      SELECT s.base AS series, s.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item,
+             CAST(CASE WHEN st.stock > 0 THEN st.stock ELSE 0 END AS DECIMAL(18,0)) AS stock, CAST(ISNULL(pb.bought, 0) AS DECIMAL(18,0)) AS bought,
+             CAST(CASE WHEN sa.sold_all > 0 THEN sa.sold_all ELSE 0 END AS DECIMAL(18,0)) AS sold_all,
+             CONVERT(CHAR(10), pb.last_buy, 120) AS last_purchase, CONVERT(CHAR(10), sa.last_sale, 120) AS last_sale,
+             CASE WHEN o.ItemID IS NULL THEN 0 ELSE 1 END AS oneoff
+      FROM @ser s JOIN dbo.ItemMaster im ON im.ItemID = s.ItemID
+      LEFT JOIN st ON st.ItemID = s.ItemID LEFT JOIN pb ON pb.ItemID = s.ItemID LEFT JOIN sa ON sa.ItemID = s.ItemID
+      LEFT JOIN @oneoff o ON o.ItemID = s.ItemID
+      WHERE ISNULL(pb.bought, 0) > 0
+      ORDER BY s.base, CASE WHEN st.stock > 0 THEN 0 ELSE 1 END, LEN(im.ItemName), im.ItemName;
 `,
   },
   itemDetail: {

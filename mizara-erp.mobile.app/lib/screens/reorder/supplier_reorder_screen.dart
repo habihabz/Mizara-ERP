@@ -51,6 +51,8 @@ class ReorderGroup {
 
 /// Reorder by supplier (Qbizo "supplierReorder"): items out of stock or running out at the current sales pace,
 /// each under the supplier with the lowest price on its latest bill, with the quantity to order.
+/// "Design series" (sets 2 and 3): numbered designs such as SS NECKLACE 1, 2, 3 counted together; one-off designs
+/// (bought on one bill) are not in the item list.
 class SupplierReorderScreen extends StatefulWidget {
   const SupplierReorderScreen({super.key});
 
@@ -68,6 +70,10 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
   bool _loading = true;
   String? _error;
   List<QbizoRow> _rows = [];
+  List<QbizoRow> _series = [];
+  List<QbizoRow> _designs = [];
+  bool _showSeries = false;
+  bool _allSeries = false;
 
   @override
   void initState() {
@@ -81,7 +87,10 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
       _error = null;
     });
     try {
-      _rows = await QbizoApi.rows('supplierReorder', {'days': _days, 'within': _within, 'cover': _cover});
+      final sets = await QbizoApi.report('supplierReorder', {'days': _days, 'within': _within, 'cover': _cover});
+      _rows = sets.isNotEmpty ? sets[0] : [];
+      _series = sets.length > 1 ? sets[1] : [];
+      _designs = sets.length > 2 ? sets[2] : [];
     } on QbizoNoAccess {
       _error = 'Your role cannot read the shop till (needs an Offline ERP menu).';
     } on QbizoSignedOut {
@@ -102,6 +111,16 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
       return '${r['item']} ${r['code']} ${r['supplier']} ${r['category']}'.toLowerCase().contains(q);
     }).toList();
   }
+
+  List<QbizoRow> get _seriesFiltered {
+    final q = _q.trim().toLowerCase();
+    return _series.where((s) {
+      if (!_allSeries && Fmt.str(s['status']).isEmpty) return false;
+      return q.isEmpty || '${s['series']} ${s['category']} ${s['supplier']}'.toLowerCase().contains(q);
+    }).toList();
+  }
+
+  int get _seriesNeed => _series.where((s) => Fmt.str(s['status']).isNotEmpty).length;
 
   @override
   Widget build(BuildContext context) {
@@ -125,9 +144,22 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
+            SegmentedButton<bool>(
+              segments: [
+                const ButtonSegment(value: false, label: Text('Items'), icon: Icon(Icons.local_shipping_outlined, size: 18)),
+                ButtonSegment(
+                    value: true,
+                    label: Text(_seriesNeed > 0 ? 'Design series ($_seriesNeed)' : 'Design series'),
+                    icon: const Icon(Icons.grid_view_rounded, size: 18)),
+              ],
+              selected: {_showSeries},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _showSeries = v.first),
+            ),
+            const SizedBox(height: 10),
             TextField(
               decoration: InputDecoration(
-                hintText: 'Search item, code or supplier',
+                hintText: _showSeries ? 'Search series or supplier' : 'Search item, code or supplier',
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -135,6 +167,12 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
               onChanged: (v) => setState(() => _q = v),
             ),
             const SizedBox(height: 8),
+            if (_showSeries)
+              Wrap(spacing: 8, children: [
+                ChoiceChip(label: const Text('Need buying'), selected: !_allSeries, onSelected: (_) => setState(() => _allSeries = false)),
+                ChoiceChip(label: const Text('All series'), selected: _allSeries, onSelected: (_) => setState(() => _allSeries = true)),
+              ])
+            else
             Wrap(
               spacing: 8,
               children: [
@@ -156,6 +194,8 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
                 padding: const EdgeInsets.all(24),
                 child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.danger)),
               )
+            else if (_showSeries)
+              ..._seriesList()
             else if (groups.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(32),
@@ -169,6 +209,140 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  List<Widget> _seriesList() {
+    final list = _seriesFiltered;
+    if (list.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+              _series.isEmpty ? 'No numbered design series found.' : 'No series needs buying now. Choose "All series" to see every one.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textSecondary)),
+        ),
+      ];
+    }
+    return [
+      const Text('Items with the same name and a number (SS NECKLACE 1, 2, 3 …). One-off designs bought once are counted here, '
+          'not in the item list. Tap a series to see its designs.',
+          style: TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+      const SizedBox(height: 8),
+      for (final s in list) _seriesCard(s),
+    ];
+  }
+
+  Widget _seriesCard(QbizoRow s) {
+    final status = Fmt.str(s['status']);
+    final color = status == 'Out of stock'
+        ? AppTheme.danger
+        : status == 'Running out'
+            ? AppTheme.warning
+            : status == 'Few left'
+                ? AppTheme.info
+                : AppTheme.success;
+    final bought = Fmt.toDouble(s['bought']);
+    final pct = bought > 0 ? (Fmt.toDouble(s['sold_all']) * 100 / bought).round() : 0;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppTheme.border)),
+      elevation: 0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _showDesigns(s),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(Fmt.str(s['series']), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                    Text(
+                        [Fmt.str(s['category']), if (Fmt.str(s['supplier']).isNotEmpty) Fmt.str(s['supplier'])]
+                            .where((x) => x.isNotEmpty)
+                            .join(' · '),
+                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                  child: Text(status.isEmpty ? 'OK' : status, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: color)),
+                ),
+              ]),
+              const SizedBox(height: 6),
+              Wrap(spacing: 12, runSpacing: 4, children: [
+                _fact('Designs', '${Fmt.toInt(s['designs_in_stock'])} / ${Fmt.toInt(s['designs'])}'),
+                _fact('Bought', Fmt.qty(s['bought'])),
+                _fact('Sold', '${Fmt.qty(s['sold_all'])} ($pct%)'),
+                _fact('In stock', Fmt.qty(s['stock']), bold: true),
+                _fact('Sold in $_days d', Fmt.qty(s['sold'])),
+                if (s['days_left'] != null && Fmt.toDouble(s['stock']) > 0) _fact('Lasts', '${Fmt.qty(s['days_left'])} days'),
+                if (s['suggested_qty'] != null) _fact('Buy', '${Fmt.qty(s['suggested_qty'])} pcs', bold: true),
+                if (s['avg_rate'] != null) _fact('Avg cost', Fmt.money(s['avg_rate'])),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showDesigns(QbizoRow s) {
+    final list = _designs.where((d) => Fmt.str(d['series']) == Fmt.str(s['series'])).toList();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.7,
+        maxChildSize: 0.95,
+        builder: (ctx, scroll) => Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(Fmt.str(s['series']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text(
+                  '${Fmt.toInt(s['designs_in_stock'])} of ${Fmt.toInt(s['designs'])} designs in stock · ${Fmt.qty(s['stock'])} pcs left · '
+                  '${Fmt.qty(s['sold_all'])} sold of ${Fmt.qty(s['bought'])}',
+                  style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            ]),
+          ),
+          Expanded(
+            child: ListView.separated(
+              controller: scroll,
+              itemCount: list.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (_, i) {
+                final d = list[i];
+                final stock = Fmt.toDouble(d['stock']);
+                return ListTile(
+                  dense: true,
+                  title: Text(Fmt.str(d['item']).trim(),
+                      style: TextStyle(fontWeight: FontWeight.w600, color: stock > 0 ? AppTheme.textPrimary : AppTheme.textMuted)),
+                  subtitle: Text(
+                      'Bought ${Fmt.qty(d['bought'])} · sold ${Fmt.qty(d['sold_all'])}'
+                      '${Fmt.toInt(d['oneoff']) == 1 ? ' · one-off' : ''}',
+                      style: const TextStyle(fontSize: 11)),
+                  trailing: stock > 0
+                      ? Text('${Fmt.qty(stock)} left', style: const TextStyle(fontWeight: FontWeight.w800))
+                      : const Text('sold out', style: TextStyle(color: AppTheme.danger, fontWeight: FontWeight.w700, fontSize: 12)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    Navigator.push(context,
+                        MaterialPageRoute(builder: (_) => ItemDetailScreen(itemId: Fmt.toInt(d['item_id']), title: Fmt.str(d['item']))));
+                  },
+                );
+              },
+            ),
+          ),
+        ]),
       ),
     );
   }

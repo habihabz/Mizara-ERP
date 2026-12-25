@@ -5,6 +5,7 @@ import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
+declare var $: any;
 
 export interface ReorderGroup { supplierId: number; supplier: string; phone: string; items: any[]; outOfStock: number; amount: number; saving: number; open: boolean; total?: any[]; }
 
@@ -30,6 +31,8 @@ export function groupReorder(rows: any[]): ReorderGroup[] {
  * Offline ERP > Reorder by Supplier: items out of stock, below re-order level or running out within N days at the
  * average daily sales, each under the supplier with the lowest price on its latest bill (Qbizo "supplierReorder"),
  * with the quantity to order for M days. Copy or WhatsApp the order per supplier. Same report as the mobile screen.
+ * Design series (set 2): numbered designs such as "SS NECKLACE 1, 2, 3"; one-off designs (bought on one bill) are not
+ * in the item list, their series shows designs, pieces bought / sold / in stock and the pieces to buy. Set 3 = designs.
  */
 @Component({
   selector: 'app-qbizo-reorder',
@@ -47,6 +50,14 @@ export class QbizoReorderComponent implements OnInit {
   search = '';
   rows: any[] = [];
   groups: ReorderGroup[] = [];
+  view: 'items' | 'series' = 'items';
+  series: any[] = [];          // set 2
+  designs: any[] = [];         // set 3
+  seriesShow = 'need';         // need = out of stock / running out / few left, all = every series
+  seriesRows: any[] = [];
+  seriesTotal: any[] = [];
+  openSeries: any = null;
+  openDesigns: any[] = [];
   qty = reorderQty;
 
   constructor(iuserService: IuserService, private router: Router, public qbizo: QbizoService, private snack: SnackBarService) {
@@ -71,8 +82,8 @@ export class QbizoReorderComponent implements OnInit {
     this.error = '';
     const r = await this.qbizo.report('supplierReorder', { days: this.days, within: this.within, cover: this.cover });
     this.loading = false;
-    if (!r.ok) { this.error = r.message || 'Could not load the reorder list'; this.rows = []; }
-    else this.rows = r.sets?.[0] ?? [];
+    if (!r.ok) { this.error = r.message || 'Could not load the reorder list'; this.rows = []; this.series = []; this.designs = []; }
+    else { this.rows = r.sets?.[0] ?? []; this.series = r.sets?.[1] ?? []; this.designs = r.sets?.[2] ?? []; }
     this.applyFilter();
   }
 
@@ -84,7 +95,34 @@ export class QbizoReorderComponent implements OnInit {
     this.groups = groupReorder(rows);
     this.groups.forEach((g, i) => g.open = open.size ? open.has(g.supplierId) : (q !== '' || i < 3));
     this.groups.forEach(g => g.total = [{ item: 'Total', _total: true, order_qty: g.items.reduce((s, i) => s + reorderQty(i), 0), amount: g.amount, saving: g.saving }]);
+    this.seriesRows = this.series.filter(s => (this.seriesShow === 'all' || s.status)
+      && (!q || `${s.series} ${s.category} ${s.item_group} ${s.supplier}`.toLowerCase().includes(q)));
+    const sum = (k: string) => this.seriesRows.reduce((t, s) => t + Number(s[k] || 0), 0);
+    this.seriesTotal = this.seriesRows.length ? [{ series: `Total (${this.seriesRows.length})`, designs: sum('designs'), designs_in_stock: sum('designs_in_stock'),
+      bought: sum('bought'), sold_all: sum('sold_all'), stock: sum('stock'), sold: sum('sold'), suggested_qty: sum('suggested_qty') }] : [];
   }
+
+  get seriesNeed() { return this.series.filter(s => s.status).length; }
+  get seriesOut() { return this.series.filter(s => s.status === 'Out of stock').length; }
+
+  /** Opens the designs of a series in the modal. */
+  showDesigns(s: any) {
+    this.openSeries = s;
+    this.openDesigns = this.designs.filter(d => d.series === s.series);
+    $('#roSeriesModal').modal('show');
+  }
+  openDesign(d: any) { $('#roSeriesModal').modal('hide'); this.router.navigate(['/qbizo-items'], { queryParams: { q: d.code } }); }
+
+  seriesText(rows: any[]): string {
+    return ['Design series to buy', ...rows.map(s => `• ${s.series} — ${s.suggested_qty != null ? this.num(s.suggested_qty) + ' pcs' : 'new designs'}`
+      + ` (${this.num(s.stock)} left of ${this.num(s.bought)}, ${this.num(s.sold)} sold in ${this.days} days)`)].join('\n');
+  }
+  async copySeries() {
+    try { await navigator.clipboard.writeText(this.seriesText(this.seriesRows)); this.snack.showSuccess('Series list copied'); }
+    catch { this.snack.showError('Could not copy'); }
+  }
+  seriesClass(s: string) { return s === 'Out of stock' ? 'badge-danger' : s === 'Running out' ? 'badge-warning' : s === 'Few left' ? 'badge-info' : 'badge-light'; }
+  pct(a: any, b: any): string { const x = Number(a), y = Number(b); return y > 0 ? Math.round(x * 100 / y) + '%' : ''; }
 
   hasStatus(s: string) { return this.rows.some(r => r.status === s); }
   get itemCount() { return this.groups.reduce((s, g) => s + g.items.length, 0); }
@@ -171,6 +209,37 @@ export class QbizoReorderComponent implements OnInit {
     p.node.rowPinned ? { background: '#669999', color: '#fff', fontWeight: 'bold' } : { cursor: 'pointer' };
 
   onRow(e: RowClickedEvent) { if (!e.node.rowPinned) this.openItem(e.data); }
+
+  // ───────── design series grid ─────────
+  seriesCols: ColDef[] = [
+    { headerName: 'Series', field: 'series', minWidth: 170, flex: 2, pinned: 'left', cellStyle: { fontWeight: '600' },
+      tooltipValueGetter: p => p.node?.rowPinned ? '' : 'Click to see the designs' },
+    { headerName: 'Category', field: 'category', minWidth: 110, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? '') },
+    { headerName: 'Status', field: 'status', minWidth: 110,
+      cellRenderer: (p: any) => p.node?.rowPinned ? '' : `<span class="badge ${this.seriesClass(p.value)}">${p.value || 'OK'}</span>` },
+    { headerName: 'Designs', colId: 'designs', type: 'rightAligned', minWidth: 95, filter: 'agNumberColumnFilter',
+      valueGetter: p => Number(p.data?.designs_in_stock || 0), valueFormatter: p => `${this.num(p.data?.designs_in_stock)} / ${this.num(p.data?.designs)}`,
+      headerTooltip: 'Designs with stock / all designs of the series' },
+    { headerName: 'Bought', field: 'bought', type: 'rightAligned', minWidth: 80, filter: 'agNumberColumnFilter', valueFormatter: p => this.num(p.value), headerTooltip: 'Pieces bought in all' },
+    { headerName: 'Sold', field: 'sold_all', type: 'rightAligned', minWidth: 75, filter: 'agNumberColumnFilter', valueFormatter: p => this.num(p.value), headerTooltip: 'Pieces sold in all' },
+    { headerName: 'In stock', field: 'stock', type: 'rightAligned', minWidth: 85, filter: 'agNumberColumnFilter', cellStyle: { fontWeight: 'bold' },
+      valueFormatter: p => this.num(p.value), headerTooltip: 'Pieces still in the shop (pending)' },
+    { headerName: '% sold', colId: 'pct', type: 'rightAligned', minWidth: 75,
+      valueGetter: p => Number(p.data?.bought) > 0 ? Number(p.data?.sold_all) / Number(p.data?.bought) : 0, valueFormatter: p => this.pct(p.data?.sold_all, p.data?.bought) },
+    { headerName: 'Sold (period)', field: 'sold', type: 'rightAligned', minWidth: 100, filter: 'agNumberColumnFilter', valueFormatter: p => this.num(p.value),
+      headerTooltip: 'Pieces sold in the chosen sales period' },
+    { headerName: 'Lasts', field: 'days_left', type: 'rightAligned', minWidth: 75,
+      valueFormatter: p => p.node?.rowPinned ? '' : (p.value != null && +p.data?.stock > 0 ? `${this.num(p.value)} d` : '–') },
+    { headerName: 'Buy', field: 'suggested_qty', type: 'rightAligned', minWidth: 70, cellStyle: { fontWeight: 'bold' }, valueFormatter: p => this.num(p.value),
+      headerTooltip: 'Pieces to buy (new designs) for the chosen days at the current sales pace' },
+    { headerName: 'Avg cost', field: 'avg_rate', type: 'rightAligned', minWidth: 85, valueFormatter: p => p.node?.rowPinned ? '' : this.money(p.value) },
+    { headerName: 'Last bought', field: 'last_purchase', minWidth: 95, valueFormatter: p => p.node?.rowPinned ? '' : this.date(p.value) },
+    { headerName: 'Supplier', field: 'supplier', minWidth: 130, flex: 1, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? ''),
+      headerTooltip: 'Supplier of the latest purchase of this series' },
+    { headerName: 'Last sold', field: 'last_sale', minWidth: 90, valueFormatter: p => p.node?.rowPinned ? '' : this.date(p.value) },
+  ];
+
+  onSeriesRow(e: RowClickedEvent) { if (!e.node.rowPinned) this.showDesigns(e.data); }
 
   fit(e: GridReadyEvent | GridSizeChangedEvent) { setTimeout(() => e.api.sizeColumnsToFit(), 0); }
 }
