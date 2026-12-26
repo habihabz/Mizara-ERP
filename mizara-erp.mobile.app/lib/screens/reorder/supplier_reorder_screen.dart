@@ -6,13 +6,17 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../items/item_detail_screen.dart';
 
-/// One supplier's share of the reorder list.
+/// How the item list is grouped: by cheapest supplier, item group or brand.
+enum ReorderBy { supplier, group, brand }
+
+/// One supplier's (or item group's / brand's) share of the reorder list.
 class ReorderGroup {
-  final int supplierId;
-  final String supplier;
+  final String key;
+  final String supplier; // panel title: the supplier, group or brand name
   final String phone;
   final List<QbizoRow> items;
-  ReorderGroup(this.supplierId, this.supplier, this.phone, this.items);
+  final ReorderBy by;
+  ReorderGroup(this.key, this.supplier, this.phone, this.items, [this.by = ReorderBy.supplier]);
 
   int get outOfStock => items.where((i) => Fmt.str(i['status']) == 'Out of stock').length;
   double get amount => items.fold(0.0, (s, i) => s + ReorderGroup.qtyFor(i) * Fmt.toDouble(i['rate']));
@@ -23,34 +27,53 @@ class ReorderGroup {
   static double qtyFor(QbizoRow i) =>
       i['suggested_qty'] != null ? Fmt.toDouble(i['suggested_qty']) : Fmt.toDouble(i['last_qty_here']);
 
-  /// Rows (already ordered by supplier on the server) → groups, most urgent supplier first.
-  static List<ReorderGroup> build(List<QbizoRow> rows) {
-    final map = <int, ReorderGroup>{};
+  static String nameFor(QbizoRow r, ReorderBy by) {
+    switch (by) {
+      case ReorderBy.group:
+        final g = Fmt.str(r['item_group']).trim();
+        return g.isEmpty ? 'No group' : g;
+      case ReorderBy.brand:
+        final b = Fmt.str(r['brand']).trim();
+        return b.isEmpty ? 'GENERAL' : b;
+      case ReorderBy.supplier:
+        return Fmt.str(r['supplier']);
+    }
+  }
+
+  /// Rows → one group per supplier, item group or brand, most out-of-stock first.
+  static List<ReorderGroup> build(List<QbizoRow> rows, [ReorderBy by = ReorderBy.supplier]) {
+    final map = <String, ReorderGroup>{};
     for (final r in rows) {
-      final id = Fmt.toInt(r['supplier_id']);
-      map.putIfAbsent(id, () => ReorderGroup(id, Fmt.str(r['supplier']), Fmt.str(r['phone']), [])).items.add(r);
+      final name = nameFor(r, by);
+      final key = by == ReorderBy.supplier ? 'S${Fmt.toInt(r['supplier_id'])}' : name.toUpperCase();
+      map.putIfAbsent(key, () => ReorderGroup(key, name, by == ReorderBy.supplier ? Fmt.str(r['phone']) : '', [], by)).items.add(r);
     }
     final list = map.values.toList()
       ..sort((a, b) {
         final c = b.outOfStock.compareTo(a.outOfStock);
-        return c != 0 ? c : b.items.length.compareTo(a.items.length);
+        if (c != 0) return c;
+        final n = b.items.length.compareTo(a.items.length);
+        return n != 0 ? n : a.supplier.compareTo(b.supplier);
       });
     return list;
   }
 
   /// Plain-text order for WhatsApp / copying.
   String orderText(String unitFallback) {
-    final b = StringBuffer('Order for $supplier\n');
+    final bySupplier = by == ReorderBy.supplier;
+    final b = StringBuffer(bySupplier ? 'Order for $supplier\n' : 'To reorder — $supplier\n');
     for (final i in items) {
       final unit = Fmt.str(i['unit']).isEmpty ? unitFallback : Fmt.str(i['unit']);
-      b.writeln('• ${Fmt.str(i['item']).trim()} (${Fmt.str(i['code'])}) — ${Fmt.qty(qtyFor(i))} $unit');
+      b.writeln('• ${Fmt.str(i['item']).trim()} (${Fmt.str(i['code'])}) — ${Fmt.qty(qtyFor(i))} $unit'
+          '${bySupplier ? '' : ' · ${Fmt.str(i['supplier']).trim()}'}');
     }
     return b.toString().trimRight();
   }
 }
 
 /// Reorder by supplier (Qbizo "supplierReorder"): items out of stock or running out at the current sales pace,
-/// each under the supplier with the lowest price on its latest bill, with the quantity to order.
+/// each under the supplier with the lowest price on its latest bill, with the quantity to order. Tabs Supplier / Group /
+/// Brand regroup the same items by cheapest supplier, item group or brand.
 /// "Design series" (sets 2 and 3): numbered designs such as SS NECKLACE 1, 2, 3 counted together; one-off designs
 /// (bought on one bill) are not in the item list.
 class SupplierReorderScreen extends StatefulWidget {
@@ -73,6 +96,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
   List<QbizoRow> _series = [];
   List<QbizoRow> _designs = [];
   bool _showSeries = false;
+  ReorderBy _by = ReorderBy.supplier;
   bool _allSeries = true; // complete list by default; "Need buying" narrows it
 
   @override
@@ -108,7 +132,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
     return _rows.where((r) {
       if (_status != 'All' && Fmt.str(r['status']) != _status) return false;
       if (q.isEmpty) return true;
-      return '${r['item']} ${r['code']} ${r['supplier']} ${r['category']}'.toLowerCase().contains(q);
+      return '${r['item']} ${r['code']} ${r['supplier']} ${r['category']} ${r['item_group']} ${r['brand']}'.toLowerCase().contains(q);
     }).toList();
   }
 
@@ -124,7 +148,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final groups = ReorderGroup.build(_filtered);
+    final groups = ReorderGroup.build(_filtered, _by);
     final items = groups.fold(0, (s, g) => s + g.items.length);
     final amount = groups.fold(0.0, (s, g) => s + g.amount);
     final out = groups.fold(0, (s, g) => s + g.outOfStock);
@@ -144,22 +168,21 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            SegmentedButton<bool>(
-              segments: [
-                const ButtonSegment(value: false, label: Text('Items'), icon: Icon(Icons.local_shipping_outlined, size: 18)),
-                ButtonSegment(
-                    value: true,
-                    label: Text(_seriesNeed > 0 ? 'Design series ($_seriesNeed)' : 'Design series'),
-                    icon: const Icon(Icons.grid_view_rounded, size: 18)),
-              ],
-              selected: {_showSeries},
-              showSelectedIcon: false,
-              onSelectionChanged: (v) => setState(() => _showSeries = v.first),
-            ),
+            // Tabs: Supplier · Group · Brand (same items, grouped differently) · Design series; wraps on small screens.
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              _tab('Supplier', Icons.local_shipping_outlined, !_showSeries && _by == ReorderBy.supplier,
+                  () => setState(() { _showSeries = false; _by = ReorderBy.supplier; })),
+              _tab('Group', Icons.account_tree_outlined, !_showSeries && _by == ReorderBy.group,
+                  () => setState(() { _showSeries = false; _by = ReorderBy.group; })),
+              _tab('Brand', Icons.sell_outlined, !_showSeries && _by == ReorderBy.brand,
+                  () => setState(() { _showSeries = false; _by = ReorderBy.brand; })),
+              _tab(_seriesNeed > 0 ? 'Design series ($_seriesNeed)' : 'Design series', Icons.grid_view_rounded, _showSeries,
+                  () => setState(() => _showSeries = true)),
+            ]),
             const SizedBox(height: 10),
             TextField(
               decoration: InputDecoration(
-                hintText: _showSeries ? 'Search series or supplier' : 'Search item, code or supplier',
+                hintText: _showSeries ? 'Search series or supplier' : 'Search item, code, group, brand or supplier',
                 prefixIcon: const Icon(Icons.search_rounded),
                 isDense: true,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -347,6 +370,16 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
     );
   }
 
+  Widget _tab(String label, IconData icon, bool selected, VoidCallback onTap) => ChoiceChip(
+        avatar: Icon(icon, size: 16, color: selected ? Colors.white : AppTheme.textSecondary),
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        selectedColor: AppTheme.primary,
+        labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: selected ? Colors.white : AppTheme.textPrimary),
+        onSelected: (_) => onTap(),
+      );
+
   Widget _summary(int items, int suppliers, int out, double amount) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -360,7 +393,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('$items items · $suppliers suppliers',
+                  Text('$items items · $suppliers ${_by == ReorderBy.group ? 'groups' : _by == ReorderBy.brand ? 'brands' : 'suppliers'}',
                       style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
                   Text('$out out of stock · ${items - out} running low',
                       style: const TextStyle(color: Colors.white70, fontSize: 12)),
@@ -381,6 +414,7 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
 
   Widget _group(ReorderGroup g) {
     return Card(
+      key: ValueKey(g.key),
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: AppTheme.border)),
       elevation: 0,
@@ -414,12 +448,12 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
                   await Clipboard.setData(ClipboardData(text: g.orderText('pcs')));
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Order list for ${g.supplier} copied'),
+                    content: Text('List for ${g.supplier} copied'),
                     behavior: SnackBarBehavior.floating,
                   ));
                 },
                 icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('Copy order'),
+                label: Text(g.by == ReorderBy.supplier ? 'Copy order' : 'Copy list'),
               ),
               if (g.phone.isNotEmpty)
                 TextButton.icon(
@@ -471,7 +505,14 @@ class _SupplierReorderScreenState extends State<SupplierReorderScreen> {
                     children: [
                       Text(Fmt.str(i['item']).trim(),
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
-                      Text('${Fmt.str(i['code'])}${Fmt.str(i['category']).isEmpty ? '' : ' · ${Fmt.str(i['category'])}'}',
+                      Text(
+                          [
+                            Fmt.str(i['code']),
+                            if (Fmt.str(i['category']).isNotEmpty) Fmt.str(i['category']),
+                            if (_by != ReorderBy.group && Fmt.str(i['item_group']).isNotEmpty) Fmt.str(i['item_group']),
+                            if (_by != ReorderBy.brand && Fmt.str(i['brand']).isNotEmpty && Fmt.str(i['brand']) != 'GENERAL') Fmt.str(i['brand']),
+                            if (_by != ReorderBy.supplier && Fmt.str(i['supplier']).isNotEmpty) Fmt.str(i['supplier']),
+                          ].join(' · '),
                           style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                     ],
                   ),

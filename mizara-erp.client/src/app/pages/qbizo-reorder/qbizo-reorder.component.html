@@ -14,8 +14,10 @@
 
   <ng-container *ngIf="ready">
     <ul class="nav nav-tabs ro-tabs mb-2">
-      <li class="nav-item"><a class="nav-link" [class.active]="view === 'items'" (click)="view = 'items'"><i class="fa fa-truck"></i> Items by supplier</a></li>
-      <li class="nav-item"><a class="nav-link" [class.active]="view === 'series'" (click)="view = 'series'"><i class="fa fa-th-large"></i> Design series
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'supplier'" (click)="setView('supplier')"><i class="fa fa-truck"></i> Items by supplier</a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'group'" (click)="setView('group')"><i class="fa fa-sitemap"></i> By group</a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'brand'" (click)="setView('brand')"><i class="fa fa-tag"></i> By brand</a></li>
+      <li class="nav-item"><a class="nav-link" [class.active]="view === 'series'" (click)="setView('series')"><i class="fa fa-th-large"></i> Design series
         <span class="badge badge-warning" *ngIf="seriesNeed">{{ seriesNeed }}</span></a></li>
     </ul>
 
@@ -33,15 +35,15 @@
         <select class="form-control form-control-sm" [(ngModel)]="seriesShow" (change)="applyFilter()">
           <option value="all">All series</option>
           <option value="need">Need buying</option></select></label>
-      <label *ngIf="view === 'items'">Show
+      <label *ngIf="view !== 'series'">Show
         <select class="form-control form-control-sm" [(ngModel)]="status" (change)="applyFilter()">
           <option value="All">All</option>
           <option value="Out of stock">Out of stock</option>
           <option value="Running out">Running out</option>
           <option value="Below re-order level" *ngIf="hasStatus('Below re-order level')">Below re-order level</option></select></label>
-      <input type="text" class="form-control form-control-sm ro-search" [(ngModel)]="search" (input)="applyFilter()" [placeholder]="view === 'series' ? 'Search series, category or supplier' : 'Search item, code or supplier'">
+      <input type="text" class="form-control form-control-sm ro-search" [(ngModel)]="search" (input)="applyFilter()" [placeholder]="view === 'series' ? 'Search series, category or supplier' : 'Search item, code, group, brand or supplier'">
       <span class="ro-spacer"></span>
-      <ng-container *ngIf="view === 'items'">
+      <ng-container *ngIf="view !== 'series'">
         <button type="button" class="btn btn-light btn-sm" (click)="expandAll(true)"><i class="fa fa-plus-square-o"></i> Open all</button>
         <button type="button" class="btn btn-light btn-sm" (click)="expandAll(false)"><i class="fa fa-minus-square-o"></i> Close all</button>
       </ng-container>
@@ -52,9 +54,9 @@
 
     <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
 
-    <ng-container *ngIf="view === 'items'">
+    <ng-container *ngIf="view !== 'series'">
     <div class="ro-kpis" *ngIf="rows.length" [style.grid-template-columns]="'repeat(' + (totalSaving > 0 ? 4 : 3) + ', minmax(0, 1fr))'">
-      <div class="kpi main"><small>To order</small><b>{{ itemCount }} items</b><span class="sub">from {{ groups.length }} suppliers</span></div>
+      <div class="kpi main"><small>To order</small><b>{{ itemCount }} items</b><span class="sub">{{ view === 'supplier' ? 'from' : 'in' }} {{ groups.length }} {{ byWord }}</span></div>
       <div class="kpi"><small>Out of stock</small><b class="text-danger">{{ outCount }}</b><span class="sub">{{ itemCount - outCount }} running low</span></div>
       <div class="kpi"><small>Order value</small><b>{{ money(totalAmount, 0) }}</b><span class="sub">at the cheapest supplier's price</span></div>
       <div class="kpi" *ngIf="totalSaving > 0"><small>Saving vs last supplier</small><b class="text-success">{{ money(totalSaving, 0) }}</b><span class="sub">by buying where it's cheapest</span></div>
@@ -71,7 +73,7 @@
           <span *ngIf="g.saving > 0" class="text-success"> · saves {{ money(g.saving, 0) }}</span></span>
         <span class="ro-spacer"></span>
         <a *ngIf="g.phone" class="btn btn-light btn-sm" [href]="'tel:' + g.phone" (click)="$event.stopPropagation()"><i class="fa fa-phone"></i> {{ g.phone }}</a>
-        <button type="button" class="btn btn-light btn-sm" (click)="copyOrder(g); $event.stopPropagation()"><i class="fa fa-clipboard"></i> Copy order</button>
+        <button type="button" class="btn btn-light btn-sm" (click)="copyOrder(g); $event.stopPropagation()"><i class="fa fa-clipboard"></i> {{ view === 'supplier' ? 'Copy order' : 'Copy list' }}</button>
         <button *ngIf="g.phone" type="button" class="btn btn-success btn-sm" (click)="whatsapp(g); $event.stopPropagation()"><i class="fa fa-whatsapp"></i> WhatsApp</button>
       </div>
       <ag-grid-angular *ngIf="g.open" class="ag-theme-quartz ag-theme-acmecorp ro-grid" style="width:100%;" domLayout="autoHeight"
@@ -80,7 +82,7 @@
     </div>
 
     <div class="ro-note" *ngIf="rows.length">Order qty = average daily sales × {{ cover }} days − stock (items with no sales in {{ days }} days: the quantity last bought).
-      Each item is listed under the supplier with the lowest cost per unit on its latest bill (same price: the more recent one). Click a row to open the item; hover the order qty or suppliers for details.
+      Each item's supplier is the one with the lowest cost per unit on its latest bill (same price: the more recent one). By group / By brand: the same items grouped by item group or brand ("GENERAL" = no brand). Click a row to open the item; hover the order qty or suppliers for details.
       Numbered one-off designs (bought on one bill only) are not listed here — see Design series.</div>
     </ng-container>
 

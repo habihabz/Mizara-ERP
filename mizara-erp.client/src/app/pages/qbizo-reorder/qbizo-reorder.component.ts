@@ -7,28 +7,36 @@ import { SnackBarService } from '../../services/isnackbar.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
 declare var $: any;
 
-export interface ReorderGroup { supplierId: number; supplier: string; phone: string; items: any[]; outOfStock: number; amount: number; saving: number; open: boolean; total?: any[]; }
+export type ReorderBy = 'supplier' | 'group' | 'brand';
+export interface ReorderGroup { key: string; supplier: string; phone: string; items: any[]; outOfStock: number; amount: number; saving: number; open: boolean; total?: any[]; }
 
 /** Quantity to order: the suggestion from the sales pace, or (no sales in the period) the quantity last bought from this supplier. */
 export function reorderQty(i: any): number { return i.suggested_qty != null ? Number(i.suggested_qty) : Number(i.last_qty_here || 0); }
 
-/** Rows (sorted by supplier on the server) → one group per supplier, the one with most out-of-stock items first. */
-export function groupReorder(rows: any[]): ReorderGroup[] {
-  const map = new Map<number, ReorderGroup>();
+/** Name of the group a row falls in: its cheapest supplier, its item group or its brand. */
+export function reorderKey(r: any, by: ReorderBy): string {
+  if (by === 'group') return String(r.item_group || '').trim() || 'No group';
+  if (by === 'brand') return String(r.brand || '').trim() || 'GENERAL';
+  return String(r.supplier ?? '');
+}
+
+/** Rows → one panel per supplier (default), item group or brand; the one with most out-of-stock items first. */
+export function groupReorder(rows: any[], by: ReorderBy = 'supplier'): ReorderGroup[] {
+  const map = new Map<string, ReorderGroup>();
   for (const r of rows) {
-    const id = Number(r.supplier_id);
-    let g = map.get(id);
-    if (!g) { g = { supplierId: id, supplier: r.supplier, phone: r.phone || '', items: [], outOfStock: 0, amount: 0, saving: 0, open: false }; map.set(id, g); }
+    const key = by === 'supplier' ? 'S' + r.supplier_id : reorderKey(r, by).toUpperCase();
+    let g = map.get(key);
+    if (!g) { g = { key, supplier: reorderKey(r, by), phone: by === 'supplier' ? (r.phone || '') : '', items: [], outOfStock: 0, amount: 0, saving: 0, open: false }; map.set(key, g); }
     g.items.push(r);
     if (r.status === 'Out of stock') g.outOfStock++;
     g.amount += reorderQty(r) * Number(r.rate || 0);
     g.saving += reorderQty(r) * Number(r.saving_per_unit || 0);
   }
-  return [...map.values()].sort((a, b) => b.outOfStock - a.outOfStock || b.items.length - a.items.length);
+  return [...map.values()].sort((a, b) => b.outOfStock - a.outOfStock || b.items.length - a.items.length || a.supplier.localeCompare(b.supplier));
 }
 
 /**
- * Offline ERP > Reorder by Supplier: items out of stock, below re-order level or running out within N days at the
+ * Offline ERP > Reorder by Supplier (tabs: by supplier / by item group / by brand / design series): items out of stock, below re-order level or running out within N days at the
  * average daily sales, each under the supplier with the lowest price on its latest bill (Qbizo "supplierReorder"),
  * with the quantity to order for M days. Copy or WhatsApp the order per supplier. Same report as the mobile screen.
  * Design series (set 2): numbered designs such as "SS NECKLACE 1, 2, 3"; one-off designs (bought on one bill) are not
@@ -50,7 +58,7 @@ export class QbizoReorderComponent implements OnInit {
   search = '';
   rows: any[] = [];
   groups: ReorderGroup[] = [];
-  view: 'items' | 'series' = 'items';
+  view: ReorderBy | 'series' = 'supplier';
   series: any[] = [];          // set 2
   designs: any[] = [];         // set 3
   seriesShow = 'all';          // all = every series (default), need = out of stock / running out / few left
@@ -89,11 +97,13 @@ export class QbizoReorderComponent implements OnInit {
 
   applyFilter() {
     const q = this.search.trim().toLowerCase();
-    const open = new Set(this.groups.filter(g => g.open).map(g => g.supplierId));
+    const by: ReorderBy = this.view === 'series' ? 'supplier' : this.view;
+    const open = this.groupedBy === by ? new Set(this.groups.filter(g => g.open).map(g => g.key)) : new Set<string>();
+    this.groupedBy = by;
     const rows = this.rows.filter(r => (this.status === 'All' || r.status === this.status)
-      && (!q || `${r.item} ${r.code} ${r.supplier} ${r.category}`.toLowerCase().includes(q)));
-    this.groups = groupReorder(rows);
-    this.groups.forEach((g, i) => g.open = open.size ? open.has(g.supplierId) : (q !== '' || i < 3));
+      && (!q || `${r.item} ${r.code} ${r.supplier} ${r.category} ${r.item_group} ${r.brand}`.toLowerCase().includes(q)));
+    this.groups = groupReorder(rows, by);
+    this.groups.forEach((g, i) => g.open = open.size ? open.has(g.key) : (q !== '' || i < 3));
     this.groups.forEach(g => g.total = [{ item: 'Total', _total: true, order_qty: g.items.reduce((s, i) => s + reorderQty(i), 0), amount: g.amount, saving: g.saving }]);
     this.seriesRows = this.series.filter(s => (this.seriesShow === 'all' || s.status)
       && (!q || `${s.series} ${s.category} ${s.item_group} ${s.supplier}`.toLowerCase().includes(q)));
@@ -101,6 +111,12 @@ export class QbizoReorderComponent implements OnInit {
     this.seriesTotal = this.seriesRows.length ? [{ series: `Total (${this.seriesRows.length})`, designs: sum('designs'), designs_in_stock: sum('designs_in_stock'),
       bought: sum('bought'), sold_all: sum('sold_all'), stock: sum('stock'), sold: sum('sold'), suggested_qty: sum('suggested_qty') }] : [];
   }
+
+  private groupedBy: ReorderBy = 'supplier';
+
+  /** Switches tab; the item tabs regroup the same rows. */
+  setView(v: ReorderBy | 'series') { this.view = v; if (v !== 'series') this.applyFilter(); }
+  get byWord(): string { return this.view === 'group' ? 'groups' : this.view === 'brand' ? 'brands' : 'suppliers'; }
 
   get seriesNeed() { return this.series.filter(s => s.status).length; }
   get seriesOut() { return this.series.filter(s => s.status === 'Out of stock').length; }
@@ -132,10 +148,12 @@ export class QbizoReorderComponent implements OnInit {
   expandAll(open: boolean) { this.groups.forEach(g => g.open = open); }
 
   orderText(g: ReorderGroup): string {
-    return [`Order for ${g.supplier}`, ...g.items.map(i => `• ${String(i.item).trim()} (${i.code}) — ${this.num(this.qty(i))} ${i.unit || 'pcs'}`)].join('\n');
+    const bySupplier = this.view === 'supplier';
+    return [bySupplier ? `Order for ${g.supplier}` : `To reorder — ${g.supplier}`, ...g.items.map(i => `• ${String(i.item).trim()} (${i.code}) — ${this.num(this.qty(i))} ${i.unit || 'pcs'}`
+      + (bySupplier ? '' : ` · ${String(i.supplier ?? '').trim()}`))].join('\n');
   }
   async copyOrder(g: ReorderGroup) {
-    try { await navigator.clipboard.writeText(this.orderText(g)); this.snack.showSuccess(`Order list for ${g.supplier} copied`); }
+    try { await navigator.clipboard.writeText(this.orderText(g)); this.snack.showSuccess(`List for ${g.supplier} copied`); }
     catch { this.snack.showError('Could not copy — select the rows and copy them instead'); }
   }
   whatsapp(g: ReorderGroup) {
@@ -149,16 +167,29 @@ export class QbizoReorderComponent implements OnInit {
   num(v: any): string { const n = Number(v); return v == null || isNaN(n) ? '' : n.toLocaleString('en-IN', { maximumFractionDigits: 3 }); }
   date(d: string) { if (!d) return ''; const x = new Date(String(d).substring(0, 10) + 'T00:00:00'); return isNaN(x.getTime()) ? d : x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }); }
 
-  // ───────── grid (one per supplier) ─────────
+  // ───────── grid (one per supplier / group / brand) ─────────
   defaultColDef: ColDef = { sortable: true, filter: true, resizable: true };
 
-  cols: ColDef[] = [
+  private colCache: { [k: string]: ColDef[] } = {};
+  /** Columns of the item tabs: the supplier tab hides nothing; group and brand add the supplier and hide their own column. */
+  get cols(): ColDef[] {
+    const v = this.view === 'series' ? 'supplier' : this.view;
+    return this.colCache[v] ??= this.baseCols.filter(c => !(v === 'group' && c.field === 'item_group') && !(v === 'brand' && c.field === 'brand'))
+      .flatMap(c => c.field === 'category' && v !== 'supplier' ? [c, this.supplierCol] : [c]);
+  }
+
+  private plain = (p: any) => p.node?.rowPinned ? '' : (p.value ?? '');
+  private supplierCol: ColDef = { headerName: 'Supplier', field: 'supplier', minWidth: 130, valueFormatter: this.plain, headerTooltip: 'Cheapest supplier on the latest bill' };
+
+  private baseCols: ColDef[] = [
     {
       headerName: 'Item', field: 'item', minWidth: 200, flex: 2, cellStyle: { fontWeight: '600' },
       tooltipValueGetter: p => p.node?.rowPinned ? '' : `${p.data?.item} · ${p.data?.code}${p.data?.category ? ' · ' + p.data.category : ''}`,
     },
     { headerName: 'Code', field: 'code', minWidth: 80, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? '') },
     { headerName: 'Category', field: 'category', minWidth: 110, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? '') },
+    { headerName: 'Group', field: 'item_group', minWidth: 110, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? '') },
+    { headerName: 'Brand', field: 'brand', minWidth: 100, valueFormatter: p => p.node?.rowPinned ? '' : (p.value ?? '') },
     {
       headerName: 'Status', field: 'status', minWidth: 120,
       cellRenderer: (p: any) => p.node?.rowPinned || !p.value ? '' : `<span class="badge ${this.statusClass(p.value)}">${p.value}</span>`,

@@ -844,7 +844,7 @@ namespace Mizara_Erp.Server.Repository
                       FROM x)
                 SELECT b.LedgerID AS supplier_id, ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', b.LedgerID)) AS supplier,
                        COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N''), NULLIF(LTRIM(RTRIM(sp.ContactPhone)), N''), NULLIF(LTRIM(RTRIM(sp.WorkPhone)), N'')) AS phone,
-                       y.ItemID AS item_id, y.ItemCode AS code, y.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group, u.UnitCode AS unit,
+                       y.ItemID AS item_id, y.ItemCode AS code, y.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group, ISNULL(br.brand, N'GENERAL') AS brand, u.UnitCode AS unit,
                        y.status, CAST(y.stock AS DECIMAL(18,3)) AS stock, CAST(y.reorder_level AS DECIMAL(18,3)) AS reorder_level,
                        CAST(y.sold AS DECIMAL(18,3)) AS sold, @effDays AS period_days, CAST(y.avg_daily AS DECIMAL(18,3)) AS avg_daily,
                        CAST(y.days_left AS DECIMAL(18,1)) AS days_left,
@@ -865,6 +865,8 @@ namespace Mizara_Erp.Server.Repository
                 LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = y.ProductGrouptID
                 LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
                 LEFT JOIN dbo.Units u ON u.UnitID = y.BaseUnitID
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches ib2 JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = ib2.BrandID
+                             WHERE ib2.ItemID = y.ItemID AND ib2.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY ib2.ItemBatchID DESC) br
                 OUTER APPLY (SELECT TOP 1 p.SalesPrice FROM dbo.ItemPrices p JOIN dbo.ItemBatches ib ON ib.ItemBatchID = p.ItemBatchID
                              WHERE ib.ItemID = y.ItemID AND ib.IsDeleted = 0 AND p.IsDeleted = 0 AND p.UnitID = y.BaseUnitID
                              ORDER BY p.PriceCategoryID, ib.ItemBatchID DESC) pr
