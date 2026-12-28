@@ -31,6 +31,7 @@
         <div class="kpi"><small>Opening stock · {{ day(s.opening_date) }}</small><b>{{ money(s.opening_stock) }}</b><span>{{ num(s.opening_pieces) }} pieces</span></div>
         <div class="kpi"><small>Purchases since</small><b class="gold">{{ money(s.purchases) }}</b><span>less returns</span></div>
         <div class="kpi"><small>Sales since</small><b>{{ money(s.sales) }}</b><span>less sales returns</span></div>
+        <div class="kpi"><small>Current stock value</small><b>{{ money(s.stock_now) }}</b><span>{{ num(s.stock_pieces) }} pcs · {{ money(s.stock_now_mrp) }} at MRP</span></div>
         <div class="kpi"><small>Expenses</small><b class="red">{{ money(s.expenses) }}</b><span>{{ expenses.length }} accounts</span></div>
         <div class="kpi main"><small>Actual balance now</small><b>{{ money(s.balance) }}</b><span>cash {{ money(s.cash_now) }} + bank {{ money(s.bank_now) }}</span></div>
       </div>
@@ -55,6 +56,15 @@
                 <tr><td>Owed to suppliers (unpaid in Qbizo)</td><td class="text-right text-danger">{{ money(s.payable_now) }}</td></tr>
                 <tr *ngIf="+s.receivable_now"><td>Due from customers</td><td class="text-right">{{ money(s.receivable_now) }}</td></tr>
                 <tr *ngIf="+s.capital_in"><td>Capital put in since opening</td><td class="text-right">{{ money(s.capital_in) }}</td></tr>
+
+                <tr class="lg-sec"><td colspan="2">What the shop holds now</td></tr>
+                <tr><td>Cash + bank</td><td class="text-right">{{ money(s.balance) }}</td></tr>
+                <tr><td>+ Current stock value at cost ({{ num(s.stock_pieces) }} pieces)</td><td class="text-right">{{ money(s.stock_now) }}</td></tr>
+                <tr class="lg-sum"><td>= Cash, bank and stock</td><td class="text-right">{{ money(s.holds) }}</td></tr>
+                <tr *ngIf="+s.receivable_now"><td>+ Due from customers</td><td class="text-right">{{ money(s.receivable_now) }}</td></tr>
+                <tr><td>− Owed to suppliers</td><td class="text-right">{{ money(s.payable_now) }}</td></tr>
+                <tr class="lg-sum big"><td>Net worth now</td><td class="text-right" [class.neg]="s.worth < 0">{{ money(s.worth) }}</td></tr>
+                <tr><td class="text-muted">Same stock at MRP (selling price)</td><td class="text-right text-muted">{{ money(s.stock_now_mrp) }}</td></tr>
 
                 <tr class="lg-sec"><td colspan="2">Stock and profit</td></tr>
                 <tr><td>Opening stock ({{ day(s.opening_date) }})</td><td class="text-right">{{ money(s.opening_stock) }}</td></tr>

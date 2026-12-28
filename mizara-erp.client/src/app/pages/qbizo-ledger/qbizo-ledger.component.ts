@@ -72,6 +72,8 @@ export class QbizoLedgerComponent implements OnInit {
         gross: n('sales') - cogs,
         net: n('sales') - cogs - n('expenses'),
         balance: n('cash_now') + n('bank_now'),
+        holds: n('cash_now') + n('bank_now') + n('stock_now'),
+        worth: n('cash_now') + n('bank_now') + n('stock_now') + n('receivable_now') - n('payable_now'),
       };
     } else this.s = null;
   }

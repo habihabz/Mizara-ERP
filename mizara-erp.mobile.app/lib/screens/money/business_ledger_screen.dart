@@ -116,6 +116,7 @@ class _BusinessLedgerScreenState extends State<BusinessLedgerScreen> {
     final balance = _n('cash_now') + _n('bank_now');
     final cogs = _n('opening_stock') + purchases - _n('stock_now');
     final gross = sales - cogs, net = gross - expenses;
+    final worth = balance + _n('stock_now') + _n('receivable_now') - _n('payable_now');
     return [
       _hero(balance),
       const SizedBox(height: 12),
@@ -134,6 +135,16 @@ class _BusinessLedgerScreenState extends State<BusinessLedgerScreen> {
         _row('Owed to suppliers (unpaid)', _m(_n('payable_now')), color: AppTheme.danger),
         if (_n('receivable_now') != 0) _row('Due from customers', _m(_n('receivable_now'))),
         if (_n('capital_in') != 0) _row('Capital put in since opening', _m(_n('capital_in'))),
+      ]),
+      const SizedBox(height: 12),
+      _card('WHAT THE SHOP HOLDS NOW', [
+        _row('Cash + bank', _m(balance)),
+        _row('+ Current stock value at cost (${Fmt.qty(_s?['stock_pieces'])} pcs)', _m(_n('stock_now'))),
+        _row('= Cash, bank and stock', _m(balance + _n('stock_now')), bold: true, line: true),
+        if (_n('receivable_now') != 0) _row('+ Due from customers', _m(_n('receivable_now'))),
+        _row('− Owed to suppliers', _m(_n('payable_now'))),
+        _row('Net worth now', _m(worth), bold: true, big: true, neg: worth < 0, line: true),
+        _row('Same stock at MRP', _m(_n('stock_now_mrp')), color: AppTheme.textSecondary),
       ]),
       const SizedBox(height: 12),
       _card('STOCK AND PROFIT', [
@@ -180,7 +191,7 @@ class _BusinessLedgerScreenState extends State<BusinessLedgerScreen> {
           child: Text(_m(balance), style: const TextStyle(color: Color(0xFFE8CF9F), fontSize: 28, fontWeight: FontWeight.w900)),
         ),
         const SizedBox(height: 6),
-        Text('cash ${_m(_n('cash_now'))} + bank ${_m(_n('bank_now'))} · opening stock ${_m(_n('opening_stock'))}',
+        Text('cash ${_m(_n('cash_now'))} + bank ${_m(_n('bank_now'))} · stock ${_m(_n('stock_now'))} at cost (${_m(_n('stock_now_mrp'))} at MRP)',
             style: const TextStyle(color: Colors.white70, fontSize: 12)),
       ],
     ),

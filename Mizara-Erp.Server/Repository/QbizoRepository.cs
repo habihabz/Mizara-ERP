@@ -1134,7 +1134,7 @@ namespace Mizara_Erp.Server.Repository
                 -- than Purchase (debit − credit). Balances now (all dates, with opening balances): Cash In Hand, Bank, Accounts Payable
                 -- (owed to suppliers), Account Receivable. Stock (StockMovement / WarehouseStocks, Damage warehouse left out):
                 -- opening stock = net pieces before @from × average purchase cost before @from (else the item purchase price);
-                -- stock now = pieces in stock × latest purchase cost (else the item purchase price).
+                -- stock now = pieces in stock × latest purchase cost (else the item purchase price); stock_now_mrp = pieces × selling price.
                 -- Sets: 1 summary, 2 expenses by account, 3 month by month, 4 income by account.
                 DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
                 DECLARE @g TABLE (GroupID INT PRIMARY KEY, root NVARCHAR(20));
@@ -1156,7 +1156,7 @@ namespace Mizara_Erp.Server.Repository
                 FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID JOIN @a a ON a.AccountID = j.LedgerID
                 WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate < @end;
                 -- stock values
-                DECLARE @open DECIMAL(18,2), @now DECIMAL(18,2), @openQty DECIMAL(18,3), @nowQty DECIMAL(18,3);
+                DECLARE @open DECIMAL(18,2), @now DECIMAL(18,2), @openQty DECIMAL(18,3), @nowQty DECIMAL(18,3), @nowMrp DECIMAL(18,2);
                 ;WITH q AS (SELECT ItemID,
                                    SUM(CASE WHEN VoucherType IN (2, 3) THEN ABS(BaseQuantity) WHEN VoucherType IN (1, 4) THEN -ABS(BaseQuantity) ELSE 0 END) AS qty,
                                    SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice) END)
@@ -1170,11 +1170,11 @@ namespace Mizara_Erp.Server.Repository
                 ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
                              FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
                              WHERE b.IsDeleted = 0 GROUP BY b.ItemID HAVING SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) > 0)
-                SELECT @now = SUM(st.stock * ISNULL(lp.cost, pr.PurchasePrice)), @nowQty = SUM(st.stock)
+                SELECT @now = SUM(st.stock * ISNULL(lp.cost, pr.PurchasePrice)), @nowQty = SUM(st.stock), @nowMrp = SUM(st.stock * ISNULL(pr.SalesPrice, 0))
                 FROM st JOIN dbo.ItemMaster im ON im.ItemID = st.ItemID
                 OUTER APPLY (SELECT TOP 1 NULLIF(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice), 0) AS cost FROM dbo.StockMovement m
                              WHERE m.ItemID = st.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
-                OUTER APPLY (SELECT TOP 1 ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                OUTER APPLY (SELECT TOP 1 ip.PurchasePrice, ip.SalesPrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
                              WHERE b.ItemID = st.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr;
                 -- 1. summary
                 SELECT CONVERT(CHAR(10), CAST(@from AS DATE), 120) AS opening_date, CONVERT(CHAR(10), CAST(@to AS DATE), 120) AS to_date,
@@ -1185,7 +1185,7 @@ namespace Mizara_Erp.Server.Repository
                        CAST(MAX(c.cash) AS DECIMAL(18,2)) AS cash_now, CAST(MAX(c.bank) AS DECIMAL(18,2)) AS bank_now,
                        CAST(MAX(c.payable) AS DECIMAL(18,2)) AS payable_now, CAST(MAX(c.receivable) AS DECIMAL(18,2)) AS receivable_now,
                        CAST(SUM(CASE WHEN a.root = N'capital' AND j.d >= @from THEN j.cr - j.dr ELSE 0 END) AS DECIMAL(18,2)) AS capital_in,
-                       CAST(ISNULL(@now, 0) AS DECIMAL(18,2)) AS stock_now, CAST(ISNULL(@nowQty, 0) AS DECIMAL(18,0)) AS stock_pieces
+                       CAST(ISNULL(@now, 0) AS DECIMAL(18,2)) AS stock_now, CAST(ISNULL(@nowQty, 0) AS DECIMAL(18,0)) AS stock_pieces, CAST(ISNULL(@nowMrp, 0) AS DECIMAL(18,2)) AS stock_now_mrp
                 FROM @j j JOIN @a a ON a.AccountID = j.AccountID
                 CROSS JOIN (SELECT SUM(CASE WHEN root = N'cash' THEN bal END) AS cash, SUM(CASE WHEN root = N'bank' THEN bal END) AS bank,
                                    -SUM(CASE WHEN root = N'payable' THEN bal END) AS payable, SUM(CASE WHEN root = N'receivable' THEN bal END) AS receivable
