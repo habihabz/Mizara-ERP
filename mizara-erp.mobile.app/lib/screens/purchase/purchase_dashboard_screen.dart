@@ -12,25 +12,14 @@ import '../stock/slow_moving_screen.dart';
 import 'over_purchase_screen.dart';
 
 /// Purchase dashboard (Qbizo report "purchaseDash"; same as the web Offline ERP > Purchase Dashboard): purchases and
-/// purchase returns for a period vs the period before, per day, weekly comparison, by supplier / group / brand and the
+/// purchase returns for a period vs the period before, per day, weekly comparison, by supplier and the
 /// purchase bills (tap → lines → item), and SALES VS PURCHASES (Qbizo "daily" + "salesMix": net sales, cost of sales,
-/// net purchases, bought − sold, per category / group / brand). Value = quantity × cost per unit on the purchase bill.
+/// net purchases, bought − sold). Value = quantity × cost per unit on the purchase bill.
 class PurchaseDashboardScreen extends StatefulWidget {
   const PurchaseDashboardScreen({super.key});
 
   @override
   State<PurchaseDashboardScreen> createState() => _PurchaseDashboardScreenState();
-}
-
-enum _By { supplier, group, brand }
-
-enum _SvpBy { category, group, brand }
-
-class _SvpRow {
-  final String name;
-  double sold = 0, sales = 0, cost = 0, bought = 0, purchases = 0;
-  _SvpRow(this.name);
-  double get diff => purchases - cost;
 }
 
 class _Week {
@@ -56,10 +45,7 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   QbizoRow? _prev;
   List<QbizoRow> _daily = [];
   List<QbizoRow> _suppliers = [];
-  List<QbizoRow> _groups = [];
-  List<QbizoRow> _brands = [];
   List<QbizoRow> _bills = [];
-  _By _by = _By.supplier;
   QbizoRow? _billSupplier;
   bool _showAllBills = false;
 
@@ -67,7 +53,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   double? _netSales;
   double _salesCost = 0, _salesProfit = 0;
   List<QbizoRow> _mix = [];
-  _SvpBy _svpBy = _SvpBy.group;
 
   List<_Week> _weeks = [];
   List<double?> _weekNow = List.filled(7, null);
@@ -105,8 +90,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       _prev = first(res[1], 0);
       _daily = set(s, 1);
       _suppliers = set(s, 2);
-      _groups = set(s, 3);
-      _brands = set(s, 4);
       _bills = set(s, 5);
       if (_billSupplier != null && !_suppliers.any((x) => Fmt.toInt(x['supplier_id']) == Fmt.toInt(_billSupplier!['supplier_id']))) {
         _billSupplier = null;
@@ -254,7 +237,7 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               const SizedBox(height: 8),
               _slowLink(),
               const SizedBox(height: 16),
-              _section('PURCHASES BY', _byList()),
+              _section('PURCHASES BY SUPPLIER', _byList()),
               const SizedBox(height: 16),
               _section('PURCHASE BILLS', _billList()),
               const SizedBox(height: 10),
@@ -631,37 +614,11 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   );
 
   // ─── sales vs purchases ───
-  String _svpName(QbizoRow r) {
-    final v = Fmt.str(_svpBy == _SvpBy.category ? r['category'] : _svpBy == _SvpBy.brand ? r['brand'] : r['item_group']).trim();
-    if (v.isEmpty || v == 'Other' || v == 'No group') {
-      return _svpBy == _SvpBy.brand ? 'GENERAL' : _svpBy == _SvpBy.group ? 'No group' : 'Other';
-    }
-    return v;
-  }
-
-  List<_SvpRow> _svpRows() {
-    final map = <String, _SvpRow>{};
-    _SvpRow row(String n) => map.putIfAbsent(n.toUpperCase(), () => _SvpRow(n));
-    for (final m in _mix) {
-      final x = row(_svpName(m));
-      x.sold += Fmt.toDouble(m['qty']);
-      x.sales += Fmt.toDouble(m['sales']);
-      x.cost += Fmt.toDouble(m['sales']) - Fmt.toDouble(m['profit']);
-    }
-    for (final p in _svpBy == _SvpBy.brand ? _brands : _groups) {
-      final x = row(_svpName(p));
-      x.bought += Fmt.toDouble(p['qty']);
-      x.purchases += Fmt.toDouble(p['net']);
-    }
-    return map.values.toList()..sort((a, b) => (b.sales + b.purchases).compareTo(a.sales + a.purchases));
-  }
-
   Widget _svp() {
     final purchases = Fmt.toDouble(_kpi?['net']);
     final diff = purchases - _salesCost;
     final ratio = _salesCost > 0 ? purchases * 100 / _salesCost : null;
-    final rows = _svpRows();
-    final top = rows.take(12).fold<double>(0, (t, r) => math.max(t, math.max(r.cost, r.purchases)));
+
     Widget fig(String label, String value, String sub, {Color color = AppTheme.textPrimary}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -673,23 +630,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
         ),
         Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
       ],
-    );
-    Widget tab(String label, _SvpBy b) => ChoiceChip(
-      label: Text(label),
-      selected: _svpBy == b,
-      showCheckmark: false,
-      selectedColor: AppTheme.primary,
-      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _svpBy == b ? Colors.white : AppTheme.textPrimary),
-      onSelected: (_) => setState(() => _svpBy = b),
-    );
-    Widget bar(double v, Color c) => ClipRRect(
-      borderRadius: BorderRadius.circular(3),
-      child: LinearProgressIndicator(
-        value: top <= 0 ? 0 : (v / top).clamp(0.0, 1.0),
-        minHeight: 6,
-        backgroundColor: AppTheme.surfaceMuted,
-        valueColor: AlwaysStoppedAnimation(c),
-      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -711,56 +651,9 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
             ),
           ]);
         }),
-        const SizedBox(height: 14),
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          tab('Category', _SvpBy.category),
-          tab('Group', _SvpBy.group),
-          tab('Brand', _SvpBy.brand),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          _legend(AppTheme.primary, 'Cost of sales'),
-          const SizedBox(width: 14),
-          _legend(AppTheme.accent, 'Purchases'),
-        ]),
-        const SizedBox(height: 10),
-        if (rows.isEmpty) const _Empty('No sales or purchases in this period.'),
-        for (final r in rows.take(12))
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(r.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.textPrimary)),
-                    ),
-                    Text(
-                      '${r.diff >= 0 ? '+' : '−'}${Fmt.money(r.diff.abs(), compact: true)}',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: r.diff > 0 ? AppTheme.warning : AppTheme.success),
-                    ),
-                  ],
-                ),
-                Text(
-                  'Sold ${Fmt.qty(r.sold)} · ${Fmt.money(r.sales, compact: true)} (cost ${Fmt.money(r.cost, compact: true)}) · '
-                  'bought ${Fmt.qty(r.bought)} · ${Fmt.money(r.purchases, compact: true)}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                ),
-                const SizedBox(height: 5),
-                bar(r.cost, AppTheme.primary),
-                const SizedBox(height: 3),
-                bar(r.purchases, AppTheme.accent),
-              ],
-            ),
-          ),
-        if (rows.length > 12) Text('and ${rows.length - 12} more', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
         const SizedBox(height: 4),
         const Text(
-          'Cost of sales = sales − profit on the bill lines. + = bought more than sold (stock grew), − = stock ran down.',
+          'Cost of sales = sales − profit on the bill lines.',
           style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
         ),
       ],
@@ -769,27 +662,12 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
 
   // ─── by supplier / group / brand ───
   Widget _byList() {
-    final rows = _by == _By.group ? _groups : _by == _By.brand ? _brands : _suppliers;
+    final rows = _suppliers;
     final total = Fmt.toDouble(_kpi?['net']);
     final colors = [AppTheme.primary, AppTheme.accent, AppTheme.info, AppTheme.warning, AppTheme.primaryDark];
-    Widget tab(String label, IconData icon, _By b) => ChoiceChip(
-      avatar: Icon(icon, size: 16, color: _by == b ? Colors.white : AppTheme.textSecondary),
-      label: Text(label),
-      selected: _by == b,
-      showCheckmark: false,
-      selectedColor: AppTheme.primary,
-      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: _by == b ? Colors.white : AppTheme.textPrimary),
-      onSelected: (_) => setState(() => _by = b),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(spacing: 6, runSpacing: 6, children: [
-          tab('Supplier', Icons.local_shipping_outlined, _By.supplier),
-          tab('Group', Icons.account_tree_outlined, _By.group),
-          tab('Brand', Icons.sell_outlined, _By.brand),
-        ]),
-        const SizedBox(height: 14),
         if (rows.isEmpty) const _Empty('No purchases in this period.'),
         for (var i = 0; i < rows.length && i < 15; i++) _shareRow(rows[i], total, colors[i % colors.length]),
         if (rows.length > 15)
@@ -799,15 +677,13 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   }
 
   Widget _shareRow(QbizoRow r, double total, Color color) {
-    final name = _by == _By.group ? Fmt.str(r['item_group']) : _by == _By.brand ? Fmt.str(r['brand']) : Fmt.str(r['supplier']);
+    final name = Fmt.str(r['supplier']);
     final value = Fmt.toDouble(r['net']);
     final returns = Fmt.toDouble(r['returns']);
     final sub = [
-      if (_by == _By.supplier) '${Fmt.toInt(r['bills'])} bills',
-      if (_by == _By.group && Fmt.str(r['category']).isNotEmpty) Fmt.str(r['category']),
+      '${Fmt.toInt(r['bills'])} bills',
       '${Fmt.toInt(r['items'])} items · ${Fmt.qty(r['qty'])} pcs',
-      if (_by != _By.supplier) '${Fmt.toInt(r['suppliers'])} suppliers',
-      if (returns > 0) 'returns ${Fmt.money(returns, compact: true)}',
+      if (returns > 0) 'bought ${Fmt.money(Fmt.toDouble(r['purchases']), compact: true)} − returns ${Fmt.money(returns, compact: true)}',
     ].join(' · ');
     final share = total > 0 ? value / total : 0.0;
     final row = Padding(
@@ -837,7 +713,7 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
                   Text('${(share * 100).toStringAsFixed(share * 100 < 10 ? 1 : 0)}%', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
                 ],
               ),
-              if (_by == _By.supplier) const Icon(Icons.chevron_right_rounded, size: 18, color: AppTheme.textMuted),
+              const Icon(Icons.chevron_right_rounded, size: 18, color: AppTheme.textMuted),
             ],
           ),
           const SizedBox(height: 6),
@@ -853,7 +729,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
         ],
       ),
     );
-    if (_by != _By.supplier) return row;
     return InkWell(
       onTap: () => setState(() {
         _billSupplier = r;
