@@ -1124,6 +1124,93 @@ namespace Mizara_Erp.Server.Repository
                 ORDER BY CASE WHEN t.stock < 0 THEN 0 ELSE 1 END, -n.negative_qty * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) DESC, n.negative_qty;
                 """),
 
+            // Business ledger (Offline ERP > Business Ledger, staff app from Cash & Bank): opening stock at @from (the shop opening
+            // date), sales / purchases / expenses since then from Qbizo accounts, cash + bank balance now. Same as qbizo.js.
+            ["ledger"] = (Range, $"""
+                {RU}
+                -- Business ledger since the shop opened (@from, the opening date; everything before it is opening stock) up to @to.
+                -- Accounts (Qbizo accounting, JournalDetails of active, not deleted JournalHeader rows), by account group tree:
+                -- sales = Income groups (credit − debit), purchases = Purchase group (debit − credit), expenses = Expenses groups other
+                -- than Purchase (debit − credit). Balances now (all dates, with opening balances): Cash In Hand, Bank, Accounts Payable
+                -- (owed to suppliers), Account Receivable. Stock (StockMovement / WarehouseStocks, Damage warehouse left out):
+                -- opening stock = net pieces before @from × average purchase cost before @from (else the item purchase price);
+                -- stock now = pieces in stock × latest purchase cost (else the item purchase price).
+                -- Sets: 1 summary, 2 expenses by account, 3 month by month, 4 income by account.
+                DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
+                DECLARE @g TABLE (GroupID INT PRIMARY KEY, root NVARCHAR(20));
+                ;WITH t AS (SELECT GroupID, CASE WHEN GroupName = N'Income' THEN N'income' WHEN GroupName = N'Expenses' THEN N'expense'
+                                                 WHEN GroupName = N'Cash In Hand' THEN N'cash' WHEN GroupName = N'Bank' THEN N'bank'
+                                                 WHEN GroupName = N'Accounts Payable' THEN N'payable' WHEN GroupName = N'Account Receivable' THEN N'receivable'
+                                                 WHEN GroupName = N'Capital' THEN N'capital' END AS root
+                            FROM dbo.AccountGroups WHERE ISNULL(IsDeleted, 0) = 0
+                              AND GroupName IN (N'Income', N'Expenses', N'Cash In Hand', N'Bank', N'Accounts Payable', N'Account Receivable', N'Capital')
+                            UNION ALL
+                            SELECT c.GroupID, CASE WHEN t.root = N'expense' AND c.GroupName = N'Purchase' THEN N'purchase' ELSE t.root END
+                            FROM dbo.AccountGroups c JOIN t ON c.ParentID = t.GroupID WHERE ISNULL(c.IsDeleted, 0) = 0)
+                INSERT INTO @g SELECT GroupID, MIN(root) FROM t GROUP BY GroupID;
+                DECLARE @a TABLE (AccountID BIGINT PRIMARY KEY, name NVARCHAR(200), grp NVARCHAR(200), root NVARCHAR(20), opening DECIMAL(18,2));
+                INSERT INTO @a SELECT a.AccountID, LTRIM(RTRIM(a.Name)), g2.GroupName, g.root, ISNULL(a.OpeningBalance, 0)
+                FROM dbo.Accounts a JOIN @g g ON g.GroupID = a.GroupID JOIN dbo.AccountGroups g2 ON g2.GroupID = a.GroupID WHERE ISNULL(a.IsDeleted, 0) = 0;
+                DECLARE @j TABLE (AccountID BIGINT, d DATE, dr DECIMAL(18,2), cr DECIMAL(18,2));
+                INSERT INTO @j SELECT j.LedgerID, CAST(h.JournalDate AS DATE), ISNULL(j.DebitAmount, 0), ISNULL(j.CreditAmount, 0)
+                FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID JOIN @a a ON a.AccountID = j.LedgerID
+                WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate < @end;
+                -- stock values
+                DECLARE @open DECIMAL(18,2), @now DECIMAL(18,2), @openQty DECIMAL(18,3), @nowQty DECIMAL(18,3);
+                ;WITH q AS (SELECT ItemID,
+                                   SUM(CASE WHEN VoucherType IN (2, 3) THEN ABS(BaseQuantity) WHEN VoucherType IN (1, 4) THEN -ABS(BaseQuantity) ELSE 0 END) AS qty,
+                                   SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice) END)
+                                     / NULLIF(SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) END), 0) AS cost
+                            FROM dbo.StockMovement WHERE ISNULL(IsDeleted, 0) = 0 AND TransactionDate < @from GROUP BY ItemID)
+                SELECT @open = SUM(q.qty * ISNULL(q.cost, pr.PurchasePrice)), @openQty = SUM(q.qty)
+                FROM q JOIN dbo.ItemMaster im ON im.ItemID = q.ItemID
+                OUTER APPLY (SELECT TOP 1 ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                             WHERE b.ItemID = q.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr
+                WHERE q.qty > 0;
+                ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.IsDeleted = 0 GROUP BY b.ItemID HAVING SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) > 0)
+                SELECT @now = SUM(st.stock * ISNULL(lp.cost, pr.PurchasePrice)), @nowQty = SUM(st.stock)
+                FROM st JOIN dbo.ItemMaster im ON im.ItemID = st.ItemID
+                OUTER APPLY (SELECT TOP 1 NULLIF(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice), 0) AS cost FROM dbo.StockMovement m
+                             WHERE m.ItemID = st.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+                OUTER APPLY (SELECT TOP 1 ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                             WHERE b.ItemID = st.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr;
+                -- 1. summary
+                SELECT CONVERT(CHAR(10), CAST(@from AS DATE), 120) AS opening_date, CONVERT(CHAR(10), CAST(@to AS DATE), 120) AS to_date,
+                       CAST(ISNULL(@open, 0) AS DECIMAL(18,2)) AS opening_stock, CAST(ISNULL(@openQty, 0) AS DECIMAL(18,0)) AS opening_pieces,
+                       CAST(SUM(CASE WHEN a.root = N'purchase' AND j.d >= @from THEN j.dr - j.cr ELSE 0 END) AS DECIMAL(18,2)) AS purchases,
+                       CAST(SUM(CASE WHEN a.root = N'income' AND j.d >= @from THEN j.cr - j.dr ELSE 0 END) AS DECIMAL(18,2)) AS sales,
+                       CAST(SUM(CASE WHEN a.root = N'expense' AND j.d >= @from THEN j.dr - j.cr ELSE 0 END) AS DECIMAL(18,2)) AS expenses,
+                       CAST(MAX(c.cash) AS DECIMAL(18,2)) AS cash_now, CAST(MAX(c.bank) AS DECIMAL(18,2)) AS bank_now,
+                       CAST(MAX(c.payable) AS DECIMAL(18,2)) AS payable_now, CAST(MAX(c.receivable) AS DECIMAL(18,2)) AS receivable_now,
+                       CAST(SUM(CASE WHEN a.root = N'capital' AND j.d >= @from THEN j.cr - j.dr ELSE 0 END) AS DECIMAL(18,2)) AS capital_in,
+                       CAST(ISNULL(@now, 0) AS DECIMAL(18,2)) AS stock_now, CAST(ISNULL(@nowQty, 0) AS DECIMAL(18,0)) AS stock_pieces
+                FROM @j j JOIN @a a ON a.AccountID = j.AccountID
+                CROSS JOIN (SELECT SUM(CASE WHEN root = N'cash' THEN bal END) AS cash, SUM(CASE WHEN root = N'bank' THEN bal END) AS bank,
+                                   -SUM(CASE WHEN root = N'payable' THEN bal END) AS payable, SUM(CASE WHEN root = N'receivable' THEN bal END) AS receivable
+                            FROM (SELECT a.root, a.opening + ISNULL((SELECT SUM(x.dr - x.cr) FROM @j x WHERE x.AccountID = a.AccountID), 0) AS bal FROM @a a) b) c;
+                -- 2. expenses by account since @from
+                SELECT a.name AS account, a.grp AS account_group, CAST(SUM(j.dr - j.cr) AS DECIMAL(18,2)) AS amount, COUNT(*) AS entries,
+                       CONVERT(CHAR(10), MAX(j.d), 120) AS last_entry
+                FROM @j j JOIN @a a ON a.AccountID = j.AccountID
+                WHERE a.root = N'expense' AND j.d >= @from
+                GROUP BY a.name, a.grp HAVING SUM(j.dr - j.cr) <> 0 ORDER BY amount DESC;
+                -- 3. month by month since @from
+                SELECT CONVERT(CHAR(7), j.d, 120) AS month,
+                       CAST(SUM(CASE WHEN a.root = N'income' THEN j.cr - j.dr ELSE 0 END) AS DECIMAL(18,2)) AS sales,
+                       CAST(SUM(CASE WHEN a.root = N'purchase' THEN j.dr - j.cr ELSE 0 END) AS DECIMAL(18,2)) AS purchases,
+                       CAST(SUM(CASE WHEN a.root = N'expense' THEN j.dr - j.cr ELSE 0 END) AS DECIMAL(18,2)) AS expenses
+                FROM @j j JOIN @a a ON a.AccountID = j.AccountID
+                WHERE j.d >= @from AND a.root IN (N'income', N'purchase', N'expense')
+                GROUP BY CONVERT(CHAR(7), j.d, 120) ORDER BY month;
+                -- 4. income by account since @from
+                SELECT a.name AS account, a.grp AS account_group, CAST(SUM(j.cr - j.dr) AS DECIMAL(18,2)) AS amount
+                FROM @j j JOIN @a a ON a.AccountID = j.AccountID
+                WHERE a.root = N'income' AND j.d >= @from
+                GROUP BY a.name, a.grp HAVING SUM(j.cr - j.dr) <> 0 ORDER BY amount DESC;
+                """),
+
             // Reorder by supplier: out of stock, below re-order level or running out within @within days (average daily sales
             // of the last @days), each item under its cheapest supplier (lowest cost per base unit on that supplier's latest
             // bill); suggested quantity covers @cover days of sales.

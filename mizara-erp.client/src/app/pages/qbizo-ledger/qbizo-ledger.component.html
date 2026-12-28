@@ -1,0 +1,115 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb lg-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Business Ledger</li>
+      <li class="lg-bc-tools" *ngIf="ready">
+        <button type="button" class="btn btn-light btn-sm" (click)="print()" title="Print"><i class="fa fa-print"></i></button>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel lg-filter">
+      <label title="Stock bought before this date is the opening stock">Shop opening date
+        <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="load()"></label>
+      <label>Up to <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="load()"></label>
+      <a href="javascript:;" class="lg-reset" *ngIf="from !== '2026-11-15'" (click)="reset()">back to 15 Nov 2026</a>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <ng-container *ngIf="s">
+      <div class="lg-kpis">
+        <div class="kpi"><small>Opening stock · {{ day(s.opening_date) }}</small><b>{{ money(s.opening_stock) }}</b><span>{{ num(s.opening_pieces) }} pieces</span></div>
+        <div class="kpi"><small>Purchases since</small><b class="gold">{{ money(s.purchases) }}</b><span>less returns</span></div>
+        <div class="kpi"><small>Sales since</small><b>{{ money(s.sales) }}</b><span>less sales returns</span></div>
+        <div class="kpi"><small>Expenses</small><b class="red">{{ money(s.expenses) }}</b><span>{{ expenses.length }} accounts</span></div>
+        <div class="kpi main"><small>Actual balance now</small><b>{{ money(s.balance) }}</b><span>cash {{ money(s.cash_now) }} + bank {{ money(s.bank_now) }}</span></div>
+      </div>
+
+      <div class="row">
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <h2 class="lg-h">Ledger <small>{{ day(s.opening_date) }} – {{ day(s.to_date) }}</small></h2>
+            <table class="table table-sm lg-t">
+              <tbody>
+                <tr class="lg-sec"><td colspan="2">Sales and purchases</td></tr>
+                <tr><td>Sales since opening</td><td class="text-right">{{ money(s.sales) }}</td></tr>
+                <tr><td>− Purchases since opening</td><td class="text-right">{{ money(s.purchases) }}</td></tr>
+                <tr class="lg-sum"><td>Difference (sales − purchases)</td><td class="text-right" [class.neg]="s.diff < 0">{{ money(s.diff) }}</td></tr>
+                <tr><td>− Expenses</td><td class="text-right">{{ money(s.expenses) }}</td></tr>
+                <tr class="lg-sum big"><td>Left after expenses</td><td class="text-right" [class.neg]="s.left < 0">{{ money(s.left) }}</td></tr>
+
+                <tr class="lg-sec"><td colspan="2">Actual balance now (Qbizo accounts)</td></tr>
+                <tr><td>Cash in hand</td><td class="text-right">{{ money(s.cash_now) }}</td></tr>
+                <tr><td>+ Bank</td><td class="text-right">{{ money(s.bank_now) }}</td></tr>
+                <tr class="lg-sum big"><td>Cash + bank</td><td class="text-right">{{ money(s.balance) }}</td></tr>
+                <tr><td>Owed to suppliers (unpaid in Qbizo)</td><td class="text-right text-danger">{{ money(s.payable_now) }}</td></tr>
+                <tr *ngIf="+s.receivable_now"><td>Due from customers</td><td class="text-right">{{ money(s.receivable_now) }}</td></tr>
+                <tr *ngIf="+s.capital_in"><td>Capital put in since opening</td><td class="text-right">{{ money(s.capital_in) }}</td></tr>
+
+                <tr class="lg-sec"><td colspan="2">Stock and profit</td></tr>
+                <tr><td>Opening stock ({{ day(s.opening_date) }})</td><td class="text-right">{{ money(s.opening_stock) }}</td></tr>
+                <tr><td>+ Purchases since</td><td class="text-right">{{ money(s.purchases) }}</td></tr>
+                <tr><td>− Stock now ({{ num(s.stock_pieces) }} pieces)</td><td class="text-right">{{ money(s.stock_now) }}</td></tr>
+                <tr class="lg-sum"><td>= Cost of goods sold</td><td class="text-right">{{ money(s.cogs) }}</td></tr>
+                <tr><td>Gross profit (sales − cost of goods sold)</td><td class="text-right">{{ money(s.gross) }} <small class="text-muted">{{ pct(s.gross, s.sales) }}</small></td></tr>
+                <tr class="lg-sum big"><td>Net profit (after expenses)</td><td class="text-right" [class.neg]="s.net < 0">{{ money(s.net) }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="x_panel">
+            <h2 class="lg-h">Expenses <small>since {{ day(s.opening_date) }}</small></h2>
+            <div class="text-muted p-2" *ngIf="!expenses.length">No expenses entered in Qbizo.</div>
+            <table class="table table-sm lg-t" *ngIf="expenses.length">
+              <thead><tr><th>Account</th><th>Group</th><th class="text-right">Entries</th><th class="text-right">Amount</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let e of expenses"><td>{{ e.account }}</td><td class="text-muted">{{ e.account_group }}</td><td class="text-right">{{ e.entries }}</td><td class="text-right">{{ money(e.amount) }}</td></tr>
+                <tr class="lg-sum"><td colspan="3">Total</td><td class="text-right">{{ money(expTotal) }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="x_panel">
+            <h2 class="lg-h">Month by month</h2>
+            <table class="table table-sm lg-t" *ngIf="months.length">
+              <thead><tr><th>Month</th><th class="text-right">Sales</th><th class="text-right">Purchases</th><th class="text-right">Difference</th><th class="text-right">Expenses</th><th class="text-right">Left</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let m of months"><td>{{ monthName(m.month) }}</td><td class="text-right">{{ money(m.sales) }}</td><td class="text-right">{{ money(m.purchases) }}</td>
+                  <td class="text-right" [class.neg]="m.diff < 0">{{ money(m.diff) }}</td><td class="text-right">{{ money(m.expenses) }}</td>
+                  <td class="text-right" [class.neg]="m.left < 0"><b>{{ money(m.left) }}</b></td></tr>
+                <tr class="lg-sum"><td>Total</td><td class="text-right">{{ money(monthTotal('sales')) }}</td><td class="text-right">{{ money(monthTotal('purchases')) }}</td>
+                  <td class="text-right">{{ money(monthTotal('diff')) }}</td><td class="text-right">{{ money(monthTotal('expenses')) }}</td><td class="text-right">{{ money(monthTotal('left')) }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="x_panel" *ngIf="income.length">
+            <h2 class="lg-h">Sales accounts</h2>
+            <table class="table table-sm lg-t">
+              <tbody><tr *ngFor="let i of income"><td>{{ i.account }}</td><td class="text-right">{{ money(i.amount) }}</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg-note">From Qbizo accounts: sales = income accounts, purchases = the Purchase account, expenses = all expense accounts other than
+        Purchase (sales discount included), each since the opening date. Cash and bank are their balances today. Stock is valued at cost (Damage
+        warehouse left out): opening stock = pieces on hand before the opening date × their average purchase cost; stock now = pieces × latest
+        purchase cost. "Left after expenses" is not the cash in hand: supplier bills not yet paid stay in the bank / cash.</div>
+    </ng-container>
+  </ng-container>
+
+  <div class="lg-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

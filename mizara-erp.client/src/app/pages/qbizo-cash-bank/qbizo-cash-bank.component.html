@@ -5,6 +5,7 @@
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">Cash &amp; Bank</li>
       <li class="cb-bc-tools">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-ledger" title="Sales, purchases, expenses and balance since the shop opened"><i class="fa fa-book"></i> Business ledger</a>
         <span class="cb-updated" *ngIf="loadedAt">Updated {{ time(loadedAt) }}</span>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh

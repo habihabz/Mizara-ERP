@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -34,7 +33,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
 
   QbizoRow? _kpi;
   QbizoRow? _prev;
-  List<QbizoRow> _daily = [];
   List<QbizoRow> _suppliers = [];
   List<QbizoRow> _bills = [];
   QbizoRow? _billSupplier;
@@ -72,7 +70,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       List<QbizoRow> set(List<List<QbizoRow>> sets, int i) => sets.length > i ? sets[i] : [];
       _kpi = first(s, 0);
       _prev = first(res[1], 0);
-      _daily = set(s, 1);
       _suppliers = set(s, 2);
       _bills = set(s, 5);
       if (_billSupplier != null && !_suppliers.any((x) => Fmt.toInt(x['supplier_id']) == Fmt.toInt(_billSupplier!['supplier_id']))) {
@@ -180,8 +177,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               _hero(_kpi!),
               const SizedBox(height: 12),
               _kpis(_kpi!),
-              const SizedBox(height: 16),
-              _section('DAILY PURCHASES', _daily.isEmpty ? const _Empty('No purchases in this period.') : _DayBars(days: _daily)),
               const SizedBox(height: 16),
               if (_netSales != null) ...[_section('SALES VS PURCHASES', _svp()), const SizedBox(height: 16)],
               _overLink(),
@@ -743,107 +738,4 @@ class _Empty extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: Text(text, style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
   );
-}
-
-/// Purchases per day; tap a bar for its value. Scrolls sideways when the bars do not fit.
-class _DayBars extends StatefulWidget {
-  final List<QbizoRow> days;
-  const _DayBars({required this.days});
-
-  @override
-  State<_DayBars> createState() => _DayBarsState();
-}
-
-class _DayBarsState extends State<_DayBars> {
-  static final DateFormat _lbl = DateFormat('d');
-  static final DateFormat _full = DateFormat('EEE, dd MMM');
-  int? _selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final days = widget.days;
-    double v(int i) => Fmt.toDouble(days[i]['net']);
-    final maxV = List.generate(days.length, v).fold<double>(0, math.max);
-    final best = List.generate(days.length, v).indexWhere((x) => x == maxV && maxV > 0);
-    final sel = _selected ?? best;
-    DateTime? dt(int i) => DateTime.tryParse(Fmt.str(days[i]['day']).substring(0, math.min(10, Fmt.str(days[i]['day']).length)));
-    const chartH = 150.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: 36,
-          child: sel < 0
-              ? const SizedBox()
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${Fmt.money(v(sel), compact: true)}  ·  ${Fmt.toInt(days[sel]['bills'])} bills',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
-                    ),
-                    Text(
-                      '${_selected == null ? 'Most: ' : ''}${dt(sel) == null ? '' : _full.format(dt(sel)!)}'
-                      '${Fmt.toDouble(days[sel]['returns']) > 0 ? ' · returns ${Fmt.money(days[sel]['returns'], compact: true)}' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (ctx, c) {
-            final slot = math.max(26.0, c.maxWidth / days.length);
-            final width = slot * days.length;
-            final chart = SizedBox(
-              width: width,
-              height: chartH + 20,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (var i = 0; i < days.length; i++)
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _selected = _selected == i ? null : i),
-                      child: SizedBox(
-                        width: slot,
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Container(
-                              height: maxV <= 0 ? 2 : math.max(2, chartH * math.max(0, v(i)) / maxV),
-                              margin: EdgeInsets.symmetric(horizontal: math.min(6, slot * 0.18)),
-                              decoration: BoxDecoration(
-                                color: i == sel ? AppTheme.primary : AppTheme.primaryLight.withValues(alpha: 0.45),
-                                borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            SizedBox(
-                              height: 16,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  dt(i) == null ? '' : _lbl.format(dt(i)!),
-                                  style: TextStyle(fontSize: 10, color: i == sel ? AppTheme.primary : AppTheme.textMuted),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-            return width > c.maxWidth + 0.5
-                ? SingleChildScrollView(scrollDirection: Axis.horizontal, reverse: true, child: chart)
-                : chart;
-          },
-        ),
-      ],
-    );
-  }
 }
