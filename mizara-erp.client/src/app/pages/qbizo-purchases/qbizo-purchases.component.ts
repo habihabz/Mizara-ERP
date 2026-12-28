@@ -14,10 +14,10 @@ type By = 'supplier' | 'group' | 'brand';
 
 /**
  * Offline ERP > Purchase Dashboard: purchases and purchase returns from Qbizo (report "purchaseDash", StockMovement
- * VoucherType 2 / 4) for the chosen period — totals vs the period before, per day, weekly comparison, by supplier /
- * item group / brand (Table | Graph), sales vs purchases (Qbizo "daily" + "salesMix": what was sold and what it cost against
- * what was bought, in total, per day and per category / group / brand) and the purchase bills (click → lines → item).
- * Only the summary loads with the page (purchaseDash for the period and the period before + the weekly report). Sales vs
+ * VoucherType 2 / 4) for the chosen period — totals vs the period before, per day, by supplier (Table | Graph), sales vs
+ * purchases (Qbizo "daily" + "salesMix": what was sold and what it cost against what was bought, in total and per day) and
+ * the purchase bills (click → lines → item). Only the summary loads with the page (purchaseDash for the period and the
+ * period before). Sales vs
  * purchases reads every sales line of the period, so it runs only when asked; the bills list is shown only when opened.
  * Same data as the staff app screen.
  */
@@ -54,8 +54,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   billSupplier: any = null;    // bills list filtered to one supplier
   billType = 'All';
 
-  weeks: any[] = [];
-  weekCmp: any = null;
 
   // sales vs purchases
   svp: any = null;               // { netSales, sales, cost, profit, purchases, diff, ratio }
@@ -89,7 +87,7 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
 
   private async init() {
     this.qb = await this.qbizo.status();
-    if (this.ready) { this.load(); this.loadWeeks(); }
+    if (this.ready) this.load();
   }
   get ready(): boolean { return this.qbizo.available && this.qb.configured; }
 
@@ -251,43 +249,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     ];
   }
 
-  /** This week so far vs the same days last week, day by day, and the last 5 weeks (each vs the week before). */
-  async loadWeeks() {
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const mon = new Date(today); mon.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-    const add = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
-    const r = await this.qbizo.report('purchaseDash', { from: this.iso(add(mon, -35)), to: this.iso(today) });
-    if (!r.ok) { this.weeks = []; this.weekCmp = null; return; }
-    const byDay = new Map<string, any>((r.sets?.[1] || []).map((d: any) => [String(d.day).slice(0, 10), d]));
-    const sum = (from: Date, to: Date) => {
-      const t = { bills: 0, purchases: 0, returns: 0, net: 0 };
-      for (let d = new Date(from); d <= to; d = add(d, 1)) {
-        const x = byDay.get(this.iso(d));
-        if (x) { t.bills += +x.bills || 0; t.purchases += +x.purchases || 0; t.returns += +x.returns || 0; t.net += +x.net || 0; }
-      }
-      return t;
-    };
-    const daysSoFar = Math.round((today.getTime() - mon.getTime()) / 86400000);
-    const chg = (a: number, b: number) => b ? (a - b) * 100 / b : null;
-    const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-    const weeks = [];
-    for (let w = 0; w < 5; w++) {
-      const from = add(mon, -7 * w), to = w === 0 ? today : add(from, 6);
-      const t = sum(from, to), p = sum(add(from, -7), add(to, -7));
-      weeks.push({ label: (w === 0 ? 'This week' : w === 1 ? 'Last week' : w + ' weeks ago') + ' · ' + fmt(from) + ' – ' + fmt(to),
-        ...t, change: chg(t.net, p.net), current: w === 0 });
-    }
-    this.weeks = weeks;
-    const lastSame = sum(add(mon, -7), add(today, -7));
-    const val = (d: Date) => +(byDay.get(this.iso(d))?.net || 0);
-    this.weekCmp = {
-      cur: weeks[0].net, prev: lastSame.net, change: chg(weeks[0].net, lastSame.net), days: daysSoFar + 1,
-      curDays: [0, 1, 2, 3, 4, 5, 6].map(i => i <= daysSoFar ? val(add(mon, i)) : null),
-      prevDays: [0, 1, 2, 3, 4, 5, 6].map(i => val(add(mon, i - 7))),
-    };
-    setTimeout(() => this.drawWeeks(), 30);
-  }
-
   // ───────── KPIs ─────────
   get avgBill() { return this.kpi?.bills ? this.kpi.purchases / this.kpi.bills : 0; }
   get perDay() { return this.kpi?.days_with_purchases ? this.kpi.net / this.kpi.days_with_purchases : 0; }
@@ -419,7 +380,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
               datasets: [{ data: [...top.map(x => x.net), ...(rest ? [rest] : [])], backgroundColor: PALETTE }] },
       options: { cutout: '62%', plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.label}: ${this.money(c.raw)}` } } } },
     });
-    this.drawWeeks();
     this.drawBy();
     this.drawSvp();
   }
@@ -452,20 +412,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
         indexAxis: 'y',
         plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
         scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } },
-      },
-    });
-  }
-  private drawWeeks() {
-    const w = this.weekCmp;
-    if (!w) return;
-    this.draw('weeks', {
-      type: 'bar',
-      data: { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], datasets: [
-        { label: 'Last week', data: w.prevDays, backgroundColor: '#d9c9a3', borderRadius: 4 },
-        { label: 'This week', data: w.curDays, backgroundColor: GREEN, borderRadius: 4 }] },
-      options: {
-        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${c.raw == null ? 'not yet' : this.money(c.raw)}` } } },
-        scales: { y: { ticks: { callback: this.moneyTick } }, x: { grid: { display: false } } },
       },
     });
   }

@@ -32,15 +32,6 @@
 .pd-chart.tall { height: 330px; }
 .pd-chart.xtall { height: 460px; }
 
-.pd-wk-head { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 10px; }
-.pd-wk-head small { display: block; color: #777; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
-.pd-wk-head b { font-size: 20px; color: #07533D; }
-.pd-wk-head b.muted { color: #A9844A; }
-.pd-wk-head b.up { color: #2e8b57; }
-.pd-wk-head b.dn { color: #d9534f; }
-.pd-weeks td, .pd-weeks th { font-size: 12px; white-space: nowrap; }
-.pd-wk-now td { background: #f4f1ea; font-weight: 600; }
-
 .pd-svp { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 20px; margin-bottom: 12px; }
 .pd-svp small { display: block; color: #777; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
 .pd-svp b { display: block; font-size: 20px; color: #07533D; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

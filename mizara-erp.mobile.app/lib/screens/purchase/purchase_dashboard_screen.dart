@@ -14,7 +14,7 @@ import '../stock/slow_moving_screen.dart';
 import 'over_purchase_screen.dart';
 
 /// Purchase dashboard (Qbizo report "purchaseDash"; same as the web Offline ERP > Purchase Dashboard): purchases and
-/// purchase returns for a period vs the period before, per day, weekly comparison, by supplier and the
+/// purchase returns for a period vs the period before, per day, by supplier and the
 /// purchase bills (tap → lines → item), and SALES VS PURCHASES (Qbizo "daily" + "salesMix": net sales, cost of sales,
 /// net purchases, bought − sold). Value = quantity × cost per unit on the purchase bill.
 class PurchaseDashboardScreen extends StatefulWidget {
@@ -24,19 +24,8 @@ class PurchaseDashboardScreen extends StatefulWidget {
   State<PurchaseDashboardScreen> createState() => _PurchaseDashboardScreenState();
 }
 
-class _Week {
-  final String label;
-  final int bills;
-  final double net;
-  final double returns;
-  final double? change;
-  final bool current;
-  _Week(this.label, this.bills, this.net, this.returns, this.change, this.current);
-}
-
 class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   static final DateFormat _rangeDay = DateFormat('dd MMM yyyy');
-  static final DateFormat _wkDay = DateFormat('d MMM');
 
   SalesPeriod _period = SalesPeriod.thisMonth;
   DateTimeRange? _custom;
@@ -56,10 +45,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   double _salesCost = 0, _salesProfit = 0;
   List<QbizoRow> _mix = [];
 
-  List<_Week> _weeks = [];
-  List<double?> _weekNow = List.filled(7, null);
-  List<double> _weekBefore = List.filled(7, 0);
-  double _weekBeforeSoFar = 0;
 
   DateTimeRange get _range => SalesProvider.rangeFor(_period, DateTime.now(), _custom);
 
@@ -78,12 +63,9 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
     });
     try {
       final r = _range;
-      final today = DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
-      final mon = today.subtract(Duration(days: today.weekday - 1));
       final res = await Future.wait([
         QbizoApi.report('purchaseDash', _params(r)),
         QbizoApi.report('purchaseDash', _params(SalesProvider.previousFor(_period, r))),
-        QbizoApi.report('purchaseDash', _params(DateTimeRange(start: mon.subtract(const Duration(days: 35)), end: today))),
       ]);
       final s = res[0];
       QbizoRow? first(List<List<QbizoRow>> sets, int i) => sets.length > i && sets[i].isNotEmpty ? sets[i].first : null;
@@ -96,7 +78,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       if (_billSupplier != null && !_suppliers.any((x) => Fmt.toInt(x['supplier_id']) == Fmt.toInt(_billSupplier!['supplier_id']))) {
         _billSupplier = null;
       }
-      _buildWeeks(set(res[2], 1), today, mon);
       // sales for the same period; the purchase figures still show when these cannot be read
       try {
         final sales = await Future.wait([
@@ -123,39 +104,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       _error = 'Could not reach the server. Pull down to try again.';
     }
     if (mounted) setState(() => _loading = false);
-  }
-
-  /// This week so far vs the same days last week (Mon..Sun) and the last 5 weeks, each vs the week before.
-  void _buildWeeks(List<QbizoRow> days, DateTime today, DateTime mon) {
-    final byDay = {for (final d in days) Fmt.str(d['day']).substring(0, math.min(10, Fmt.str(d['day']).length)): d};
-    double net(DateTime d) => Fmt.toDouble(byDay[Fmt.apiDate(d)]?['net']);
-    ({int bills, double net, double returns}) sum(DateTime from, DateTime to) {
-      var b = 0, n = 0.0, r = 0.0;
-      for (var d = from; !d.isAfter(to); d = d.add(const Duration(days: 1))) {
-        final x = byDay[Fmt.apiDate(d)];
-        if (x == null) continue;
-        b += Fmt.toInt(x['bills']);
-        n += Fmt.toDouble(x['net']);
-        r += Fmt.toDouble(x['returns']);
-      }
-      return (bills: b, net: n, returns: r);
-    }
-
-    double? chg(double a, double b) => b == 0 ? null : (a - b) * 100 / b;
-    final soFar = today.difference(mon).inDays;
-    final weeks = <_Week>[];
-    for (var w = 0; w < 5; w++) {
-      final from = mon.subtract(Duration(days: 7 * w));
-      final to = w == 0 ? today : from.add(const Duration(days: 6));
-      final t = sum(from, to);
-      final p = sum(from.subtract(const Duration(days: 7)), to.subtract(const Duration(days: 7)));
-      final name = w == 0 ? 'This week' : w == 1 ? 'Last week' : '$w weeks ago';
-      weeks.add(_Week('$name · ${_wkDay.format(from)} – ${_wkDay.format(to)}', t.bills, t.net, t.returns, chg(t.net, p.net), w == 0));
-    }
-    _weeks = weeks;
-    _weekNow = [for (var i = 0; i < 7; i++) i <= soFar ? net(mon.add(Duration(days: i))) : null];
-    _weekBefore = [for (var i = 0; i < 7; i++) net(mon.add(Duration(days: i - 7)))];
-    _weekBeforeSoFar = sum(mon.subtract(const Duration(days: 7)), today.subtract(const Duration(days: 7))).net;
   }
 
   Future<void> _pick(SalesPeriod p) async {
@@ -233,7 +181,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               const SizedBox(height: 16),
               _section('DAILY PURCHASES', _daily.isEmpty ? const _Empty('No purchases in this period.') : _DayBars(days: _daily)),
               const SizedBox(height: 16),
-              if (_weeks.isNotEmpty) ...[_section('WEEKLY COMPARISON', _weekly()), const SizedBox(height: 16)],
               if (_netSales != null) ...[_section('SALES VS PURCHASES', _svp()), const SizedBox(height: 16)],
               _overLink(),
               const SizedBox(height: 8),
@@ -435,132 +382,6 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
   );
 
   // ─── weekly comparison ───
-  Widget _weekly() {
-    final now = _weeks.first.net;
-    final before = _weekBeforeSoFar;
-    final change = before == 0 ? null : (now - before) * 100 / before;
-    final top = [..._weekBefore, ..._weekNow.whereType<double>()].fold<double>(0, math.max);
-    const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
-    Widget chg(double? c, {double size = 12}) => Text(
-      c == null ? '–' : '${c >= 0 ? '▲' : '▼'} ${c.abs().toStringAsFixed(1)}%',
-      style: TextStyle(
-        fontSize: size,
-        fontWeight: FontWeight.w700,
-        color: c == null ? AppTheme.textMuted : (c >= 0 ? AppTheme.success : AppTheme.danger),
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Text(
-              'This week ${Fmt.money(now, compact: true)}',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
-            ),
-            chg(change, size: 13),
-          ],
-        ),
-        Text('Same days last week ${Fmt.money(before, compact: true)}', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 96,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (var i = 0; i < 7; i++)
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          _wkBar(top == 0 ? 0 : math.max(0, _weekBefore[i]) / top, const Color(0xFFD9C9A3)),
-                          const SizedBox(width: 2),
-                          _wkBar(top == 0 || _weekNow[i] == null ? 0 : math.max(0, _weekNow[i]!) / top, AppTheme.primary),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(names[i], style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            _legend(const Color(0xFFD9C9A3), 'Last week'),
-            const SizedBox(width: 14),
-            _legend(AppTheme.primary, 'This week'),
-          ],
-        ),
-        const Divider(height: 22, color: AppTheme.border),
-        for (final w in _weeks)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        w.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: w.current ? FontWeight.w800 : FontWeight.w600,
-                          color: AppTheme.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        '${w.bills} bills${w.returns > 0 ? ' · returns ${Fmt.money(w.returns, compact: true)}' : ''}',
-                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      Fmt.money(w.net, compact: true),
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
-                    ),
-                    chg(w.change, size: 11),
-                  ],
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _wkBar(double f, Color c) => Container(
-    width: 9,
-    height: 4 + 70 * f.clamp(0, 1),
-    decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)),
-  );
-
-  Widget _legend(Color c, String t) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(width: 10, height: 10, decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2))),
-      const SizedBox(width: 5),
-      Text(t, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
-    ],
-  );
-
   Widget _slowLink() => _reportLink(Icons.hourglass_bottom_rounded, AppTheme.danger, 'Slow-moving items',
       'Stock that sells slowly or not at all, and its value', const SlowMovingScreen());
 

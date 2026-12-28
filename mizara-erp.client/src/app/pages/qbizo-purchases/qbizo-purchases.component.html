@@ -10,7 +10,7 @@
         <a class="btn btn-light btn-sm" routerLink="/qbizo-dead-stock" title="Items with no sale for a long time"><i class="fa fa-archive"></i> Dead stock</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-negative-stock" title="Items with stock below zero"><i class="fa fa-minus-circle"></i> Negative stock</a>
         <span class="pd-last" *ngIf="kpi?.last_purchase">Last purchase {{ dayShort(kpi.last_purchase) }}</span>
-        <button type="button" class="btn btn-success btn-sm" (click)="load(); loadWeeks()" [disabled]="loading" title="Read Qbizo again">
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
       </li>
     </ol>
@@ -90,36 +90,6 @@
       </div>
     </ng-container>
 
-    <!-- weekly comparison: always from today, weeks start Monday -->
-    <div class="x_panel" *ngIf="weekCmp">
-      <div class="pd-ph"><h2>Weekly comparison <small>purchases less returns · weeks start Monday</small></h2>
-        <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('weeks', 'purchases-weekly')" title="Download PNG"><i class="fa fa-download"></i></button></div>
-      <div class="pd-wk-head">
-        <div><small>This week so far ({{ weekCmp.days }} {{ weekCmp.days === 1 ? 'day' : 'days' }})</small><b>{{ money(weekCmp.cur) }}</b></div>
-        <div><small>Same days last week</small><b class="muted">{{ money(weekCmp.prev) }}</b></div>
-        <div *ngIf="weekCmp.change != null"><small>Change</small><b [class.up]="weekCmp.change >= 0" [class.dn]="weekCmp.change < 0">{{ arrow(weekCmp.change) }}</b></div>
-      </div>
-      <div class="row">
-        <div class="col-lg-6"><div class="pd-chart"><canvas id="pd-weeks"></canvas></div></div>
-        <div class="col-lg-6">
-          <div class="table-responsive">
-            <table class="table table-sm pd-weeks mb-0">
-              <thead><tr><th>Week</th><th class="text-right">Bills</th><th class="text-right">Purchases</th><th class="text-right">Returns</th><th class="text-right">Net</th><th class="text-right" title="vs the week before">Change</th></tr></thead>
-              <tbody>
-                <tr *ngFor="let w of weeks" [class.pd-wk-now]="w.current">
-                  <td>{{ w.label }}</td>
-                  <td class="text-right">{{ w.bills }}</td>
-                  <td class="text-right">{{ money(w.purchases) }}</td>
-                  <td class="text-right">{{ money(w.returns) }}</td>
-                  <td class="text-right"><b>{{ money(w.net) }}</b></td>
-                  <td class="text-right" [class.text-success]="w.change >= 0" [class.text-danger]="w.change < 0">{{ w.change == null ? '—' : arrow(w.change) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </div>
 
     <!-- sales vs purchases: on demand (reads every sales line of the period) -->
     <div class="x_panel" *ngIf="kpi && !svp">
