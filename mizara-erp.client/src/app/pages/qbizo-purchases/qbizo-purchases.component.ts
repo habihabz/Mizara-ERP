@@ -17,6 +17,8 @@ type By = 'supplier' | 'group' | 'brand';
  * VoucherType 2 / 4) for the chosen period — totals vs the period before, per day, weekly comparison, by supplier /
  * item group / brand (Table | Graph), sales vs purchases (Qbizo "daily" + "salesMix": what was sold and what it cost against
  * what was bought, in total, per day and per category / group / brand) and the purchase bills (click → lines → item).
+ * Only the summary loads with the page (purchaseDash for the period and the period before + the weekly report). Sales vs
+ * purchases reads every sales line of the period, so it runs only when asked; the bills list is shown only when opened.
  * Same data as the staff app screen.
  */
 @Component({
@@ -63,6 +65,9 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   svpView: 'table' | 'graph' = 'table';
   svpRows: any[] = [];
   svpTotal: any[] = [];
+  svpWanted = false;            // asked for once: reloads with every new period
+  svpLoading = false;
+  showBills = false;            // bills list is opened on demand (summary only by default)
 
   openBill: any = null;
   billLines: any[] = [];
@@ -126,11 +131,10 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     if (!this.from || !this.to) return;
     this.loading = true;
     this.error = '';
-    const [r, p, sd, sm] = await Promise.all([
+    // summary only: the sales queries (Sales vs purchases) run on demand, see loadSvp()
+    const [r, p] = await Promise.all([
       this.qbizo.report('purchaseDash', { from: this.from, to: this.to }),
       this.qbizo.report('purchaseDash', this.prevRange()),
-      this.qbizo.report('daily', { from: this.from, to: this.to }),
-      this.qbizo.report('salesMix', { from: this.from, to: this.to, split: 'total' }),
     ]);
     this.loading = false;
     if (!r.ok) { this.error = r.message || 'Could not load the purchases'; this.kpi = null; return; }
@@ -143,8 +147,26 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     this.brands = s[4] || [];
     this.bills = s[5] || [];
     if (this.billSupplier && !this.suppliers.some(x => +x.supplier_id === +this.billSupplier.supplier_id)) this.billSupplier = null;
-    this.buildSvp(sd.ok ? sd.sets?.[0] || [] : null, sm.ok ? sm.sets?.[0] || [] : null);
+    this.buildSvp(null, null);
     setTimeout(() => this.drawCharts(), 30);
+    if (this.svpWanted) this.loadSvp();
+  }
+
+  /** Sales vs purchases for the period (Qbizo "daily" + "salesMix"): only when asked, it reads every sales line. */
+  async loadSvp() {
+    if (!this.kpi || this.svpLoading) return;
+    this.svpWanted = true;
+    this.svpLoading = true;
+    const period = this.from + '|' + this.to;
+    const [sd, sm] = await Promise.all([
+      this.qbizo.report('daily', { from: this.from, to: this.to }),
+      this.qbizo.report('salesMix', { from: this.from, to: this.to, split: 'total' }),
+    ]);
+    this.svpLoading = false;
+    // the period changed meanwhile: read it again for the new period (once its summary is in)
+    if (period !== this.from + '|' + this.to) { if (this.kpi && !this.loading) this.loadSvp(); return; }
+    this.buildSvp(sd.ok ? sd.sets?.[0] || [] : null, sm.ok ? sm.sets?.[0] || [] : null);
+    setTimeout(() => this.drawSvp(), 30);
   }
 
   /** Every day of the period (days with no purchase show as 0) unless the period is long. */
@@ -321,6 +343,7 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   onByRow(e: RowClickedEvent) {
     if (e.node.rowPinned || this.by !== 'supplier') return;
     this.billSupplier = e.data;
+    this.showBills = true;
     setTimeout(() => document.getElementById('pd-bills')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
   }
 
@@ -459,7 +482,7 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
         indexAxis: 'y',
         plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
         scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } },
-        onClick: (_: any, els: any[]) => { if (els.length && this.by === 'supplier') { this.billSupplier = rows[els[0].index]; document.getElementById('pd-bills')?.scrollIntoView({ behavior: 'smooth' }); } },
+        onClick: (_: any, els: any[]) => { if (els.length && this.by === 'supplier') { this.billSupplier = rows[els[0].index]; this.showBills = true; document.getElementById('pd-bills')?.scrollIntoView({ behavior: 'smooth' }); } },
       },
     });
   }

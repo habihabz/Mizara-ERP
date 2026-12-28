@@ -118,7 +118,14 @@
       </div>
     </div>
 
-    <!-- sales vs purchases -->
+    <!-- sales vs purchases: on demand (reads every sales line of the period) -->
+    <div class="x_panel" *ngIf="kpi && !svp">
+      <div class="pd-ph"><h2>Sales vs purchases <small>{{ periodLabel }} · what was sold and what it cost against what was bought</small></h2>
+        <button type="button" class="btn btn-outline-success btn-sm" (click)="loadSvp()" [disabled]="svpLoading">
+          <i class="fa" [class.fa-balance-scale]="!svpLoading" [class.fa-spinner]="svpLoading" [class.fa-spin]="svpLoading"></i>
+          {{ svpLoading ? 'Reading sales…' : 'Show sales vs purchases' }}</button></div>
+      <div class="pd-note mt-0">Not loaded with the page: it reads every sales bill line of the period, which takes longer.</div>
+    </div>
     <div class="x_panel" *ngIf="kpi && svp">
       <div class="pd-ph"><h2>Sales vs purchases <small>{{ periodLabel }} · purchases at cost against what the sold items cost</small></h2>
         <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('svp', 'sales-vs-purchases')" title="Download PNG"><i class="fa fa-download"></i></button></div>
@@ -186,12 +193,16 @@
       <div class="x_panel" id="pd-bills">
         <div class="pd-ph">
           <h2>Purchase bills <small>{{ periodLabel }} · newest first · click a bill for its items</small></h2>
-          <div class="pd-bill-tools">
+          <button type="button" class="btn btn-outline-success btn-sm" *ngIf="!showBills" (click)="showBills = true">
+            <i class="fa fa-list"></i> Show bills ({{ bills.length }})</button>
+          <div class="pd-bill-tools" *ngIf="showBills">
+            <a href="javascript:;" class="btn btn-light btn-sm" (click)="showBills = false" title="Hide the list"><i class="fa fa-eye-slash"></i></a>
             <span class="badge badge-info pd-chip" *ngIf="billSupplier">{{ billSupplier.supplier }} <a href="javascript:;" (click)="billSupplier = null" title="Show all suppliers">&times;</a></span>
             <select class="form-control form-control-sm" [(ngModel)]="billType">
               <option value="All">Purchases and returns</option><option value="Purchase">Purchases</option><option value="Return">Returns</option></select>
           </div>
         </div>
+        <ng-container *ngIf="showBills">
         <div class="text-muted pd-empty" *ngIf="!billRows.length">No bills.</div>
         <ag-grid-angular *ngIf="billRows.length" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 460px;"
           [rowData]="billRows" [columnDefs]="billCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="billTotal" [getRowStyle]="billRowStyle"
@@ -199,6 +210,7 @@
           (rowClicked)="onBillRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
         <div class="pd-note">Value = quantity × cost per unit on the purchase bill (before bill-level discounts / charges). Returns are purchase returns to suppliers.
           Brand = the brand on the purchase batch ("GENERAL" = none). The last 300 bills of the period are listed.</div>
+        </ng-container>
       </div>
     </ng-container>
   </ng-container>
