@@ -49,6 +49,16 @@ SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
 WHERE m.m_link = 'qbizo-overstock' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
 GO
 
-SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock');
+-- Offline ERP > Slow-moving Items (route qbizo-slow-moving, report slowMoving): admin role; the staff app opens it from Stock Ageing / Purchase Dashboard.
+DECLARE @menuId3 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-slow-moving')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Slow-moving Items', 'qbizo-slow-moving', '', @menuId3, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-slow-moving' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock', 'qbizo-slow-moving');
 SELECT mm_id, mm_key, mm_name FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash';
 GO

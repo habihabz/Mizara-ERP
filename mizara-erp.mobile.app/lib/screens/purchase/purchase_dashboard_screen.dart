@@ -8,6 +8,7 @@ import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sales_provider.dart';
 import '../items/item_detail_screen.dart';
+import '../stock/slow_moving_screen.dart';
 import 'over_purchase_screen.dart';
 
 /// Purchase dashboard (Qbizo report "purchaseDash"; same as the web Offline ERP > Purchase Dashboard): purchases and
@@ -250,6 +251,8 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               if (_weeks.isNotEmpty) ...[_section('WEEKLY COMPARISON', _weekly()), const SizedBox(height: 16)],
               if (_netSales != null) ...[_section('SALES VS PURCHASES', _svp()), const SizedBox(height: 16)],
               _overLink(),
+              const SizedBox(height: 8),
+              _slowLink(),
               const SizedBox(height: 16),
               _section('PURCHASES BY', _byList()),
               const SizedBox(height: 16),
@@ -567,6 +570,35 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       const SizedBox(width: 5),
       Text(t, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
     ],
+  );
+
+  Widget _slowLink() => Material(
+    color: AppTheme.danger.withValues(alpha: 0.08),
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SlowMovingScreen())),
+      child: const Padding(
+        padding: EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.hourglass_bottom_rounded, color: AppTheme.danger),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Slow-moving items', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                  Text('Stock that sells slowly or not at all, and its value',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+          ],
+        ),
+      ),
+    ),
   );
 
   Widget _overLink() => Material(

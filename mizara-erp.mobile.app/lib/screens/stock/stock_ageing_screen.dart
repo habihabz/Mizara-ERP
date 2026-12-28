@@ -3,6 +3,7 @@ import '../../core/services/qbizo_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../items/item_detail_screen.dart';
+import 'slow_moving_screen.dart';
 
 /// An ageing-days choice: only pieces [min]..[max] days old (null = no limit).
 class AgeDays {
@@ -149,6 +150,11 @@ class _StockAgeingScreenState extends State<StockAgeingScreen> {
       appBar: AppBar(
         title: const Text('Stock Ageing'),
         actions: [
+          IconButton(
+            tooltip: 'Slow-moving items',
+            icon: const Icon(Icons.hourglass_bottom_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SlowMovingScreen())),
+          ),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load),
         ],
       ),

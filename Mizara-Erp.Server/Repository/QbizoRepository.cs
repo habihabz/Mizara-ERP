@@ -942,6 +942,76 @@ namespace Mizara_Erp.Server.Repository
                 ORDER BY y.excess * ISNULL(y.unit_cost, 0) DESC, y.excess DESC;
                 """),
 
+            // Slow-moving items (Offline ERP > Slow-moving Items, staff app from Stock Ageing / Purchase Dashboard): items in
+            // stock that sell slower than @cover days of stock at the pace of the last @days, or not at all; items in for
+            // less than @within days are left out. Same as qbizo.js.
+            ["slowMoving"] = (p => new Args { days = Clamp(Num(p, "days"), 14, 365, 60), cover = Clamp(Num(p, "cover"), 30, 730, 90),
+                                              within = Clamp(Num(p, "within"), 0, 180, 30) }, $"""
+                {RU}
+                -- Slow-moving items: items with stock (Damage warehouse left out) that sell slower than @cover days of stock, or not
+                -- at all, at the average daily sales of the last @days. An item's pace starts at the latest of: the start of the window,
+                -- the shop's first sale, the item's first purchase (or creation). Items that came in less than @within days ago are
+                -- left out (too new to judge). Cost per unit = latest purchase cost, else the item's purchase price.
+                DECLARE @today DATE = CAST(GETDATE() AS DATE);
+                DECLARE @start DATE = DATEADD(DAY, 1 - @days, @today);
+                DECLARE @firstSale DATE = (SELECT CAST(MIN(TransactionDate) AS DATE) FROM dbo.StockMovement WHERE VoucherType = 1 AND ISNULL(IsDeleted, 0) = 0);
+                DECLARE @base DATE = CASE WHEN @firstSale > @start THEN @firstSale ELSE @start END;
+                ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                             WHERE b.IsDeleted = 0 GROUP BY b.ItemID HAVING SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) > 0),
+                mv AS (SELECT m.ItemID,
+                              MIN(CASE WHEN m.VoucherType = 2 THEN m.TransactionDate END) AS first_buy,
+                              MAX(CASE WHEN m.VoucherType = 2 THEN m.TransactionDate END) AS last_buy,
+                              MAX(CASE WHEN m.VoucherType = 1 THEN m.TransactionDate END) AS last_sale,
+                              SUM(CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity WHEN m.VoucherType = 3 THEN -m.BaseQuantity ELSE 0 END) AS sold_total
+                       FROM dbo.StockMovement m JOIN st ON st.ItemID = m.ItemID
+                       WHERE m.VoucherType IN (1, 2, 3) AND ISNULL(m.IsDeleted, 0) = 0
+                       GROUP BY m.ItemID),
+                x AS (SELECT st.ItemID, st.stock, mv.first_buy, mv.last_buy, mv.last_sale, ISNULL(mv.sold_total, 0) AS sold_total,
+                             CAST(ISNULL(mv.first_buy, im.CreatedDate) AS DATE) AS first_in
+                      FROM st JOIN dbo.ItemMaster im ON im.ItemID = st.ItemID LEFT JOIN mv ON mv.ItemID = st.ItemID),
+                p AS (SELECT x.*, CASE WHEN x.first_in > @base THEN x.first_in ELSE @base END AS pace_from FROM x
+                      WHERE DATEDIFF(DAY, x.first_in, @today) >= @within),
+                sa AS (SELECT p.ItemID, SUM(CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity ELSE -m.BaseQuantity END) AS sold
+                       FROM p JOIN dbo.StockMovement m ON m.ItemID = p.ItemID
+                       WHERE m.VoucherType IN (1, 3) AND ISNULL(m.IsDeleted, 0) = 0 AND m.TransactionDate >= p.pace_from AND m.TransactionDate < DATEADD(DAY, 1, @today)
+                       GROUP BY p.ItemID),
+                y AS (SELECT p.*, ISNULL(sa.sold, 0) AS sold, DATEDIFF(DAY, p.pace_from, @today) + 1 AS pace_days,
+                             CASE WHEN ISNULL(sa.sold, 0) > 0 THEN sa.sold * 1.0 / (DATEDIFF(DAY, p.pace_from, @today) + 1) ELSE 0 END AS avg_daily
+                      FROM p LEFT JOIN sa ON sa.ItemID = p.ItemID),
+                z AS (SELECT y.*, CASE WHEN y.avg_daily > 0 THEN y.stock / y.avg_daily END AS days_cover FROM y)
+                SELECT z.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
+                       ISNULL(br.brand, N'GENERAL') AS brand, u.UnitCode AS unit,
+                       ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CASE WHEN lp.LedgerID IS NOT NULL THEN CONCAT(N'Ledger ', lp.LedgerID) END) AS supplier,
+                       CAST(z.stock AS DECIMAL(18,3)) AS stock, CAST(ISNULL(lp.cost, pr.PurchasePrice) AS DECIMAL(18,2)) AS unit_cost,
+                       CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price,
+                       CAST(z.stock * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) AS DECIMAL(18,2)) AS stock_value,
+                       CAST(z.stock * ISNULL(pr.SalesPrice, 0) AS DECIMAL(18,2)) AS sell_value,
+                       CAST(z.sold AS DECIMAL(18,3)) AS sold, z.pace_days, CAST(z.avg_daily AS DECIMAL(18,3)) AS avg_daily,
+                       CAST(z.days_cover AS DECIMAL(18,0)) AS days_cover, CAST(z.sold_total AS DECIMAL(18,3)) AS sold_total,
+                       CONVERT(CHAR(10), z.first_in, 120) AS first_in, CONVERT(CHAR(10), z.last_buy, 120) AS last_buy, CONVERT(CHAR(10), z.last_sale, 120) AS last_sale,
+                       DATEDIFF(DAY, ISNULL(CAST(z.last_sale AS DATE), z.first_in), @today) AS idle_days,
+                       DATEDIFF(DAY, z.first_in, @today) AS age_days,
+                       CASE WHEN z.sold_total <= 0 THEN N'Never sold' WHEN z.avg_daily <= 0 THEN N'Stopped selling'
+                            WHEN z.days_cover > @cover * 2 THEN N'Very slow' ELSE N'Slow' END AS status
+                FROM z
+                JOIN dbo.ItemMaster im ON im.ItemID = z.ItemID
+                LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+                LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+                LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches ib2 JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = ib2.BrandID
+                             WHERE ib2.ItemID = z.ItemID AND ib2.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY ib2.ItemBatchID DESC) br
+                OUTER APPLY (SELECT TOP 1 m.LedgerID, NULLIF(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice), 0) AS cost FROM dbo.StockMovement m
+                             WHERE m.ItemID = z.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0
+                             ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+                LEFT JOIN dbo.Persons sp ON sp.LedgerID = lp.LedgerID
+                OUTER APPLY (SELECT TOP 1 ip.SalesPrice, ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                             WHERE b.ItemID = z.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID
+                             ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr
+                WHERE z.avg_daily <= 0 OR z.days_cover > @cover
+                ORDER BY z.stock * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) DESC, z.stock DESC;
+                """),
+
             // Reorder by supplier: out of stock, below re-order level or running out within @within days (average daily sales
             // of the last @days), each item under its cheapest supplier (lowest cost per base unit on that supplier's latest
             // bill); suggested quantity covers @cover days of sales.
