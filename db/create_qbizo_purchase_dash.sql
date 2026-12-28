@@ -1,0 +1,44 @@
+/* =====================================================================================================
+   Purchase Dashboard (Qbizo purchases and purchase returns, like the sales dashboard). Re-runnable.
+   - Web / desktop: Offline ERP > Purchase Dashboard (route qbizo-purchases), admin role; allocate to others in Role Menu.
+     Any Offline ERP page gives the role Qbizo access (dbo.checkQbizoAccess).
+   - Staff app screen key purchase_dash ("Purchase Dashboard"): admin and Owner roles, on the home grid.
+   ===================================================================================================== */
+SET NOCOUNT ON;
+
+DECLARE @menuId INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF @menuId IS NULL
+BEGIN
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Offline ERP', '', 'fa-desktop', 0, 'Menu', 1, dbo.GetGulfTime());
+    SET @menuId = CAST(SCOPE_IDENTITY() AS INT);
+END;
+IF NOT EXISTS (SELECT 1 FROM dbo.RoleMenu WHERE rm_role = 1 AND rm_menu = @menuId)
+    INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date) VALUES (1, @menuId, 1, dbo.GetGulfTime());
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-purchases')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Purchase Dashboard', 'qbizo-purchases', '', @menuId, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-purchases' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+IF OBJECT_ID('dbo.MobileMenus', 'U') IS NOT NULL
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash')
+        INSERT INTO dbo.MobileMenus (mm_key, mm_name, mm_description, mm_icon, mm_sort)
+        VALUES ('purchase_dash', 'Purchase Dashboard', 'Purchases from the till: totals, suppliers, groups, brands, bills', 'fa-shopping-basket', 55);
+    INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
+    SELECT x.role_id, m.mm_id, m.mm_sort, 'Y' FROM dbo.MobileMenus m
+    CROSS JOIN (SELECT 1 AS role_id UNION SELECT r_id FROM dbo.Roles WHERE r_name = 'Owner') x
+    WHERE m.mm_key = 'purchase_dash'
+      AND NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu rm WHERE rm.mrm_role = x.role_id AND rm.mrm_menu = m.mm_id);
+END
+ELSE
+    PRINT 'Run create_mobile_menus.sql first (MobileMenus missing).';
+GO
+
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link = 'qbizo-purchases';
+SELECT mm_id, mm_key, mm_name FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash';
+GO

@@ -754,6 +754,96 @@ const REPORTS = {
       ORDER BY h.JournalDate DESC, h.JournalID DESC;
 `,
   },
+  // Purchase dashboard (same as QbizoRepository.cs "purchaseDash"): totals, per day, suppliers, groups, brands, bills.
+  purchaseDash: {
+    params: range,
+    sql: `${RU}
+      -- Purchase dashboard for [@from, @to] from StockMovement (VoucherType 2 = purchase, 4 = purchase return; LedgerID = supplier).
+      -- Value = base quantity × cost per base unit (BaseUnitCost, else BaseUnitPrice). Sets: 1 totals, 2 per day, 3 suppliers,
+      -- 4 item groups, 5 brands, 6 bills (newest first, 300 at most).
+      DECLARE @m TABLE (tid BIGINT, vt INT, vno NVARCHAR(50), ledger BIGINT, item BIGINT, batch BIGINT, d DATE, dt DATETIME, qty DECIMAL(18,3), amt DECIMAL(18,2));
+      INSERT INTO @m
+      SELECT m.TransactionID, m.VoucherType, CAST(m.VoucherNumber AS NVARCHAR(50)), m.LedgerID, m.ItemID, m.ItemBatchID, CAST(m.TransactionDate AS DATE), m.TransactionDate,
+             ABS(m.BaseQuantity), ABS(m.BaseQuantity) * ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice)
+      FROM dbo.StockMovement m
+      WHERE m.VoucherType IN (2, 4) AND ISNULL(m.IsDeleted, 0) = 0 AND m.TransactionDate >= @from AND m.TransactionDate < DATEADD(DAY, 1, @to);
+      SELECT COUNT(DISTINCT CASE WHEN vt = 2 THEN tid END) AS bills, COUNT(DISTINCT CASE WHEN vt = 2 THEN ledger END) AS suppliers,
+             COUNT(DISTINCT CASE WHEN vt = 2 THEN item END) AS items, ISNULL(SUM(CASE WHEN vt = 2 THEN qty END), 0) AS qty,
+             ISNULL(SUM(CASE WHEN vt = 2 THEN amt END), 0) AS purchases, COUNT(DISTINCT CASE WHEN vt = 4 THEN tid END) AS return_bills,
+             ISNULL(SUM(CASE WHEN vt = 4 THEN amt END), 0) AS returns, ISNULL(SUM(CASE WHEN vt = 2 THEN amt ELSE -amt END), 0) AS net,
+             COUNT(DISTINCT CASE WHEN vt = 2 THEN d END) AS days_with_purchases,
+             (SELECT CONVERT(VARCHAR(16), MAX(TransactionDate), 120) FROM dbo.StockMovement WHERE VoucherType = 2 AND ISNULL(IsDeleted, 0) = 0) AS last_purchase
+      FROM @m;
+      SELECT CONVERT(CHAR(10), d, 120) AS day, DATENAME(WEEKDAY, d) AS weekday, COUNT(DISTINCT CASE WHEN vt = 2 THEN tid END) AS bills,
+             ISNULL(SUM(CASE WHEN vt = 2 THEN qty END), 0) AS qty, ISNULL(SUM(CASE WHEN vt = 2 THEN amt END), 0) AS purchases,
+             COUNT(DISTINCT CASE WHEN vt = 4 THEN tid END) AS return_bills, ISNULL(SUM(CASE WHEN vt = 4 THEN amt END), 0) AS returns,
+             SUM(CASE WHEN vt = 2 THEN amt ELSE -amt END) AS net
+      FROM @m GROUP BY d ORDER BY d;
+      SELECT x.ledger AS supplier_id, ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', x.ledger)) AS supplier,
+             COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N'')) AS phone,
+             x.bills, x.items, x.qty, x.purchases, x.return_bills, x.returns, x.net, CONVERT(CHAR(10), x.last_date, 120) AS last_date
+      FROM (SELECT ledger, COUNT(DISTINCT CASE WHEN vt = 2 THEN tid END) AS bills, COUNT(DISTINCT CASE WHEN vt = 2 THEN item END) AS items,
+                   ISNULL(SUM(CASE WHEN vt = 2 THEN qty END), 0) AS qty, ISNULL(SUM(CASE WHEN vt = 2 THEN amt END), 0) AS purchases,
+                   COUNT(DISTINCT CASE WHEN vt = 4 THEN tid END) AS return_bills, ISNULL(SUM(CASE WHEN vt = 4 THEN amt END), 0) AS returns,
+                   SUM(CASE WHEN vt = 2 THEN amt ELSE -amt END) AS net, MAX(CASE WHEN vt = 2 THEN d END) AS last_date
+            FROM @m GROUP BY ledger) x
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = x.ledger
+      ORDER BY x.net DESC;
+      SELECT ISNULL(pc.CategoryName, N'') AS category, ISNULL(NULLIF(LTRIM(RTRIM(pg.GroupName)), N''), N'No group') AS item_group,
+             COUNT(DISTINCT CASE WHEN m.vt = 2 THEN m.item END) AS items, ISNULL(SUM(CASE WHEN m.vt = 2 THEN m.qty END), 0) AS qty,
+             ISNULL(SUM(CASE WHEN m.vt = 2 THEN m.amt END), 0) AS purchases, ISNULL(SUM(CASE WHEN m.vt = 4 THEN m.amt END), 0) AS returns,
+             SUM(CASE WHEN m.vt = 2 THEN m.amt ELSE -m.amt END) AS net, COUNT(DISTINCT CASE WHEN m.vt = 2 THEN m.ledger END) AS suppliers
+      FROM @m m
+      LEFT JOIN dbo.ItemMaster im ON im.ItemID = m.item
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+      GROUP BY ISNULL(pc.CategoryName, N''), ISNULL(NULLIF(LTRIM(RTRIM(pg.GroupName)), N''), N'No group')
+      ORDER BY net DESC;
+      SELECT ISNULL(NULLIF(LTRIM(RTRIM(gm.Name)), N''), N'GENERAL') AS brand,
+             COUNT(DISTINCT CASE WHEN m.vt = 2 THEN m.item END) AS items, ISNULL(SUM(CASE WHEN m.vt = 2 THEN m.qty END), 0) AS qty,
+             ISNULL(SUM(CASE WHEN m.vt = 2 THEN m.amt END), 0) AS purchases, ISNULL(SUM(CASE WHEN m.vt = 4 THEN m.amt END), 0) AS returns,
+             SUM(CASE WHEN m.vt = 2 THEN m.amt ELSE -m.amt END) AS net, COUNT(DISTINCT CASE WHEN m.vt = 2 THEN m.ledger END) AS suppliers
+      FROM @m m
+      LEFT JOIN dbo.ItemBatches b ON b.ItemBatchID = m.batch
+      LEFT JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID
+      GROUP BY ISNULL(NULLIF(LTRIM(RTRIM(gm.Name)), N''), N'GENERAL')
+      ORDER BY net DESC;
+      SELECT TOP 300 x.tid AS id, x.vt AS vtype, CASE x.vt WHEN 4 THEN 'Return' ELSE 'Purchase' END AS type, x.vno AS bill_no,
+             CONVERT(CHAR(10), x.dt, 120) AS date, CONVERT(CHAR(5), x.dt, 108) AS time, x.ledger AS supplier_id,
+             ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', x.ledger)) AS supplier, x.lines, x.qty, x.amount
+      FROM (SELECT tid, vt, MAX(vno) AS vno, MAX(dt) AS dt, MAX(ledger) AS ledger, COUNT(*) AS lines, SUM(qty) AS qty, SUM(amt) AS amount
+            FROM @m GROUP BY tid, vt) x
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = x.ledger
+      ORDER BY x.dt DESC, x.tid DESC;`,
+  },
+  // One purchase bill (type 2) or purchase return (type 4) with its lines (same as "purchaseBill").
+  purchaseBill: {
+    params: p => ({ id: int(p.id, 1, 2147483647, 0), days: parseInt(p.type, 10) === 4 ? 4 : 2 }),
+    sql: `${RU}
+      -- One purchase (@days = 2) or purchase return (@days = 4) by Qbizo TransactionID @id: 1. header  2. lines
+      SELECT TOP 1 m.TransactionID AS id, @days AS vtype, CASE @days WHEN 4 THEN 'Return' ELSE 'Purchase' END AS type,
+             CAST(m.VoucherNumber AS NVARCHAR(50)) AS bill_no, CONVERT(CHAR(10), m.TransactionDate, 120) AS date, CONVERT(CHAR(5), m.TransactionDate, 108) AS time,
+             m.LedgerID AS supplier_id, ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CONCAT(N'Ledger ', m.LedgerID)) AS supplier,
+             COALESCE(NULLIF(LTRIM(RTRIM(sp.Mobile)), N''), NULLIF(LTRIM(RTRIM(sp.Phone)), N'')) AS phone,
+             t.lines, t.qty, t.amount
+      FROM dbo.StockMovement m
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = m.LedgerID
+      CROSS APPLY (SELECT COUNT(*) AS lines, SUM(ABS(BaseQuantity)) AS qty, SUM(ABS(BaseQuantity) * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice)) AS amount
+                   FROM dbo.StockMovement WHERE TransactionID = @id AND VoucherType = @days AND ISNULL(IsDeleted, 0) = 0) t
+      WHERE m.TransactionID = @id AND m.VoucherType = @days AND ISNULL(m.IsDeleted, 0) = 0;
+      SELECT m.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pg.GroupName AS item_group,
+             ISNULL(NULLIF(LTRIM(RTRIM(gm.Name)), N''), N'GENERAL') AS brand, u.UnitCode AS unit,
+             CAST(ABS(m.BaseQuantity) AS DECIMAL(18,3)) AS qty, CAST(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS DECIMAL(18,2)) AS rate,
+             CAST(ABS(m.BaseQuantity) * ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice) AS DECIMAL(18,2)) AS amount
+      FROM dbo.StockMovement m
+      LEFT JOIN dbo.ItemMaster im ON im.ItemID = m.ItemID
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ItemBatches b ON b.ItemBatchID = m.ItemBatchID
+      LEFT JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = b.BrandID
+      LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+      WHERE m.TransactionID = @id AND m.VoucherType = @days AND ISNULL(m.IsDeleted, 0) = 0
+      ORDER BY im.ItemName;`,
+  },
   // Reorder by supplier (same as QbizoRepository.cs "supplierReorder").
   supplierReorder: {
     params: p => ({ days: int(p.days, 7, 180, 30), within: int(p.within, 0, 90, 15), cover: int(p.cover, 7, 120, 30) }),

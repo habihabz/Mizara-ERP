@@ -23,6 +23,7 @@ import '../money/money_book_screen.dart';
 import '../customers/qbizo_customers_screen.dart';
 import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
+import '../purchase/purchase_dashboard_screen.dart';
 import '../stock/stock_ageing_screen.dart';
 import '../stock/weekly_offers_screen.dart';
 import '../items/item_photos_screen.dart';
@@ -457,6 +458,14 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       AppTheme.warning,
       () => _push(const SupplierReorderScreen()),
       drawer: 'Reorder by Supplier',
+    ),
+    'purchase_dash': _AppScreen(
+      'Purchases',
+      'Dashboard',
+      Icons.shopping_bag_rounded,
+      const Color(0xFF0F766E),
+      () => _push(const PurchaseDashboardScreen()),
+      drawer: 'Purchase Dashboard',
     ),
     'stock_ageing': _AppScreen(
       'Stock Ageing',

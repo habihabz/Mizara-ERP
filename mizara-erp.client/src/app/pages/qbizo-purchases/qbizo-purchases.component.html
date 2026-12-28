@@ -1,0 +1,200 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb pd-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Purchase Dashboard</li>
+      <li class="pd-bc-tools" *ngIf="ready">
+        <span class="pd-last" *ngIf="kpi?.last_purchase">Last purchase {{ dayShort(kpi.last_purchase) }}</span>
+        <button type="button" class="btn btn-success btn-sm" (click)="load(); loadWeeks()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel pd-filter">
+      <div class="pd-presets">
+        <button type="button" *ngFor="let p of presets" [class.on]="preset === p.key" (click)="applyPreset(p.key)">{{ p.label }}</button>
+      </div>
+      <div class="pd-range">
+        <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="preset = 'custom'; load()"></label>
+        <label>To <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="preset = 'custom'; load()"></label>
+      </div>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <ng-container *ngIf="kpi">
+      <div class="pd-kpis">
+        <div class="kpi main">
+          <small>Net purchases</small>
+          <b>{{ money(kpi.net) }}</b>
+          <span class="chg" *ngIf="change(kpi.net, prev?.net) as c" [class.dn]="c < 0">{{ arrow(c) }} <em>vs {{ money(prev?.net) }} before</em></span>
+        </div>
+        <div class="kpi">
+          <small>Purchase bills</small>
+          <b>{{ num(kpi.bills) }}</b>
+          <span class="chg" *ngIf="change(kpi.bills, prev?.bills) as c" [class.dn]="c < 0">{{ arrow(c) }}</span>
+        </div>
+        <div class="kpi">
+          <small>Average bill</small>
+          <b>{{ money(avgBill) }}</b>
+          <span class="sub">{{ kpi.bills ? num(kpi.qty / kpi.bills) : 0 }} pcs per bill</span>
+        </div>
+        <div class="kpi gold">
+          <small>Suppliers</small>
+          <b>{{ num(kpi.suppliers) }}</b>
+          <span class="sub" *ngIf="topSupplier">Top: {{ cut(topSupplier.supplier, 22) }}</span>
+        </div>
+        <div class="kpi">
+          <small>Items bought</small>
+          <b>{{ num(kpi.items) }}</b>
+          <span class="sub">{{ num(kpi.qty) }} pieces</span>
+        </div>
+        <div class="kpi">
+          <small>Per buying day</small>
+          <b>{{ money(perDay) }}</b>
+          <span class="sub">{{ kpi.days_with_purchases }} days with purchases</span>
+        </div>
+        <div class="kpi">
+          <small>Returns to suppliers</small>
+          <b [class.text-danger]="kpi.returns > 0">{{ money(kpi.returns) }}</b>
+          <span class="sub">{{ kpi.return_bills }} return bills · {{ pctOf(kpi.returns, kpi.purchases) }}</span>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-lg-8">
+          <div class="x_panel">
+            <div class="pd-ph"><h2>Daily purchases <small>{{ periodLabel }}</small></h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('daily', 'purchases-daily')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="pd-chart tall"><canvas id="pd-daily"></canvas></div>
+          </div>
+        </div>
+        <div class="col-lg-4">
+          <div class="x_panel">
+            <div class="pd-ph"><h2>Top suppliers</h2>
+              <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('sup', 'purchases-suppliers')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+            <div class="pd-chart tall"><canvas id="pd-sup"></canvas></div>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- weekly comparison: always from today, weeks start Monday -->
+    <div class="x_panel" *ngIf="weekCmp">
+      <div class="pd-ph"><h2>Weekly comparison <small>purchases less returns · weeks start Monday</small></h2>
+        <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('weeks', 'purchases-weekly')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+      <div class="pd-wk-head">
+        <div><small>This week so far ({{ weekCmp.days }} {{ weekCmp.days === 1 ? 'day' : 'days' }})</small><b>{{ money(weekCmp.cur) }}</b></div>
+        <div><small>Same days last week</small><b class="muted">{{ money(weekCmp.prev) }}</b></div>
+        <div *ngIf="weekCmp.change != null"><small>Change</small><b [class.up]="weekCmp.change >= 0" [class.dn]="weekCmp.change < 0">{{ arrow(weekCmp.change) }}</b></div>
+      </div>
+      <div class="row">
+        <div class="col-lg-6"><div class="pd-chart"><canvas id="pd-weeks"></canvas></div></div>
+        <div class="col-lg-6">
+          <div class="table-responsive">
+            <table class="table table-sm pd-weeks mb-0">
+              <thead><tr><th>Week</th><th class="text-right">Bills</th><th class="text-right">Purchases</th><th class="text-right">Returns</th><th class="text-right">Net</th><th class="text-right" title="vs the week before">Change</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let w of weeks" [class.pd-wk-now]="w.current">
+                  <td>{{ w.label }}</td>
+                  <td class="text-right">{{ w.bills }}</td>
+                  <td class="text-right">{{ money(w.purchases) }}</td>
+                  <td class="text-right">{{ money(w.returns) }}</td>
+                  <td class="text-right"><b>{{ money(w.net) }}</b></td>
+                  <td class="text-right" [class.text-success]="w.change >= 0" [class.text-danger]="w.change < 0">{{ w.change == null ? '—' : arrow(w.change) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <ng-container *ngIf="kpi">
+      <!-- by supplier / group / brand -->
+      <div class="x_panel">
+        <div class="pd-ph">
+          <div class="pd-tabs">
+            <button type="button" [class.on]="by === 'supplier'" (click)="setBy('supplier')"><i class="fa fa-truck"></i> By supplier</button>
+            <button type="button" [class.on]="by === 'group'" (click)="setBy('group')"><i class="fa fa-sitemap"></i> By group</button>
+            <button type="button" [class.on]="by === 'brand'" (click)="setBy('brand')"><i class="fa fa-tag"></i> By brand</button>
+          </div>
+          <div class="pd-seg">
+            <button type="button" [class.on]="view === 'table'" (click)="setView('table')"><i class="fa fa-table"></i> Table</button>
+            <button type="button" [class.on]="view === 'graph'" (click)="setView('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+          </div>
+        </div>
+        <div class="text-muted pd-empty" *ngIf="!byRows.length">No purchases in this period.</div>
+        <ag-grid-angular *ngIf="view === 'table' && byRows.length" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 460px;"
+          [rowData]="byRows" [columnDefs]="byCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="byTotal" [getRowStyle]="rowStyle"
+          [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onByRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+        <ng-container *ngIf="view === 'graph' && byRows.length">
+          <div class="text-right mb-1"><small class="text-muted mr-2">Top 15{{ by === 'supplier' ? ' · click a bar to see the bills' : '' }}</small>
+            <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('by', 'purchases-by-' + by)" title="Download PNG"><i class="fa fa-download"></i></button></div>
+          <div class="pd-chart xtall"><canvas id="pd-by"></canvas></div>
+        </ng-container>
+      </div>
+
+      <!-- purchase bills -->
+      <div class="x_panel" id="pd-bills">
+        <div class="pd-ph">
+          <h2>Purchase bills <small>{{ periodLabel }} · newest first · click a bill for its items</small></h2>
+          <div class="pd-bill-tools">
+            <span class="badge badge-info pd-chip" *ngIf="billSupplier">{{ billSupplier.supplier }} <a href="javascript:;" (click)="billSupplier = null" title="Show all suppliers">&times;</a></span>
+            <select class="form-control form-control-sm" [(ngModel)]="billType">
+              <option value="All">Purchases and returns</option><option value="Purchase">Purchases</option><option value="Return">Returns</option></select>
+          </div>
+        </div>
+        <div class="text-muted pd-empty" *ngIf="!billRows.length">No bills.</div>
+        <ag-grid-angular *ngIf="billRows.length" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 460px;"
+          [rowData]="billRows" [columnDefs]="billCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="billTotal" [getRowStyle]="billRowStyle"
+          [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onBillRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+        <div class="pd-note">Value = quantity × cost per unit on the purchase bill (before bill-level discounts / charges). Returns are purchase returns to suppliers.
+          Brand = the brand on the purchase batch ("GENERAL" = none). The last 300 bills of the period are listed.</div>
+      </div>
+    </ng-container>
+  </ng-container>
+
+  <!-- one purchase bill -->
+  <div class="modal fade" id="pdBillModal" tabindex="-1" role="dialog" aria-labelledby="pdBillLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg" role="document">
+      <div class="modal-content" *ngIf="openBill as b">
+        <div class="modal-header">
+          <h5 class="modal-title" id="pdBillLabel"><i class="fa fa-file-text-o"></i> {{ b.type === 'Return' ? 'Purchase return' : 'Purchase' }} {{ b.bill_no }}
+            <small class="text-muted">{{ dayShort(b.date) }} {{ b.time }} · {{ b.supplier }}<span *ngIf="b.phone"> · {{ b.phone }}</span></small></h5>
+          <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+        </div>
+        <div class="modal-body">
+          <div class="text-center text-muted p-3" *ngIf="billLoading"><i class="fa fa-spinner fa-spin"></i> Reading the bill…</div>
+          <div class="table-responsive pd-lines" *ngIf="!billLoading">
+            <table class="table table-sm table-hover mb-0">
+              <thead><tr><th>Item</th><th>Code</th><th>Group</th><th>Brand</th><th class="text-right">Qty</th><th class="text-right">Rate</th><th class="text-right">Amount</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let x of billLines" (click)="openItem(x)" title="Click to see this item">
+                  <td>{{ x.item }}</td><td>{{ x.code }}</td><td>{{ x.item_group }}</td><td>{{ x.brand }}</td>
+                  <td class="text-right">{{ num(x.qty) }} {{ x.unit }}</td>
+                  <td class="text-right">{{ money(x.rate, 2) }}</td>
+                  <td class="text-right"><b>{{ money(x.amount, 2) }}</b></td>
+                </tr>
+              </tbody>
+              <tfoot *ngIf="billLines.length"><tr><th colspan="4">{{ b.lines }} lines</th><th class="text-right">{{ num(b.qty) }}</th><th></th><th class="text-right">{{ money(b.amount, 2) }}</th></tr></tfoot>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer"><small class="text-muted mr-auto">Click an item to open it in Items &amp; Stock</small>
+          <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pd-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

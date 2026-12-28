@@ -25,6 +25,7 @@ class MobileScreen {
     'cash_bank',
     'money_book',
     'reorder',
+    'purchase_dash',
     'stock_ageing',
     'weekly_offers',
     'attendance',
