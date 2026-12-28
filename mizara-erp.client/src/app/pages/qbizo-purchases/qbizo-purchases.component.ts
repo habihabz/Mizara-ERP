@@ -15,7 +15,9 @@ type By = 'supplier' | 'group' | 'brand';
 /**
  * Offline ERP > Purchase Dashboard: purchases and purchase returns from Qbizo (report "purchaseDash", StockMovement
  * VoucherType 2 / 4) for the chosen period — totals vs the period before, per day, weekly comparison, by supplier /
- * item group / brand (Table | Graph) and the purchase bills (click → lines → item). Same data as the staff app screen.
+ * item group / brand (Table | Graph), sales vs purchases (Qbizo "daily" + "salesMix": what was sold and what it cost against
+ * what was bought, in total, per day and per category / group / brand) and the purchase bills (click → lines → item).
+ * Same data as the staff app screen.
  */
 @Component({
   selector: 'app-qbizo-purchases',
@@ -52,6 +54,15 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
 
   weeks: any[] = [];
   weekCmp: any = null;
+
+  // sales vs purchases
+  svp: any = null;               // { netSales, sales, cost, profit, purchases, diff, ratio }
+  svpDays: any[] = [];
+  svpMix: any[] = [];            // salesMix rows (category, item_group, brand, qty, sales, profit)
+  svpBy: 'category' | 'group' | 'brand' = 'group';
+  svpView: 'table' | 'graph' = 'table';
+  svpRows: any[] = [];
+  svpTotal: any[] = [];
 
   openBill: any = null;
   billLines: any[] = [];
@@ -115,9 +126,11 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     if (!this.from || !this.to) return;
     this.loading = true;
     this.error = '';
-    const [r, p] = await Promise.all([
+    const [r, p, sd, sm] = await Promise.all([
       this.qbizo.report('purchaseDash', { from: this.from, to: this.to }),
       this.qbizo.report('purchaseDash', this.prevRange()),
+      this.qbizo.report('daily', { from: this.from, to: this.to }),
+      this.qbizo.report('salesMix', { from: this.from, to: this.to, split: 'total' }),
     ]);
     this.loading = false;
     if (!r.ok) { this.error = r.message || 'Could not load the purchases'; this.kpi = null; return; }
@@ -130,6 +143,7 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     this.brands = s[4] || [];
     this.bills = s[5] || [];
     if (this.billSupplier && !this.suppliers.some(x => +x.supplier_id === +this.billSupplier.supplier_id)) this.billSupplier = null;
+    this.buildSvp(sd.ok ? sd.sets?.[0] || [] : null, sm.ok ? sm.sets?.[0] || [] : null);
     setTimeout(() => this.drawCharts(), 30);
   }
 
@@ -145,6 +159,74 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
       out.push(map.get(d) || { day: d, bills: 0, qty: 0, purchases: 0, return_bills: 0, returns: 0, net: 0 });
     }
     return out;
+  }
+
+  // ───────── sales vs purchases ─────────
+  /** Totals, per day and per category / group / brand. Cost of sales = line sales − line profit (Qbizo cost of what was
+   *  sold); stock added = net purchases − cost of sales (above 0: bought more than sold, at cost). */
+  private buildSvp(days: any[] | null, mix: any[] | null) {
+    if (!days || !mix) { this.svp = null; this.svpDays = []; this.svpMix = []; this.svpRows = []; this.svpTotal = []; return; }
+    const sum = (rows: any[], k: string) => rows.reduce((t, r) => t + Number(r[k] || 0), 0);
+    const lineSales = sum(mix, 'sales'), profit = sum(mix, 'profit');
+    const cost = lineSales - profit, purchases = Number(this.kpi?.net || 0);
+    this.svp = { netSales: sum(days, 'net_sales'), sales: lineSales, cost, profit, purchases, diff: purchases - cost,
+      ratio: cost > 0 ? purchases * 100 / cost : null };
+    const pur = new Map(this.daily.map(d => [String(d.day).slice(0, 10), d]));
+    const sal = new Map(days.map((d: any) => [String(d.day).slice(0, 10), d]));
+    const keys = [...new Set([...pur.keys(), ...sal.keys()])].sort();
+    this.svpDays = keys.map(k => ({ day: k, sales: Number(sal.get(k)?.net_sales || 0), cost: Number(sal.get(k)?.sales || 0) - Number(sal.get(k)?.profit || 0),
+      purchases: Number(pur.get(k)?.net || 0) }));
+    this.svpMix = mix;
+    this.applySvp();
+  }
+  /** Joins sales and purchases on the category / group / brand name (empty, "Other" and "No group" are one). */
+  applySvp() {
+    const by = this.svpBy;
+    const name = (r: any) => {
+      const v = String((by === 'category' ? r.category : by === 'brand' ? r.brand : r.item_group) ?? '').trim();
+      return !v || v === 'Other' || v === 'No group' ? (by === 'brand' ? 'GENERAL' : by === 'group' ? 'No group' : 'Other') : v;
+    };
+    const map = new Map<string, any>();
+    const row = (n: string) => { const k = n.toUpperCase(); let x = map.get(k);
+      if (!x) { x = { name: n, sold: 0, sales: 0, cost: 0, bought: 0, purchases: 0 }; map.set(k, x); } return x; };
+    for (const m of this.svpMix) { const x = row(name(m)); x.sold += +m.qty || 0; x.sales += +m.sales || 0; x.cost += (+m.sales || 0) - (+m.profit || 0); }
+    const src = by === 'brand' ? this.brands : this.groups;
+    for (const p of src) {
+      if (by === 'category') { const x = row(name(p)); x.bought += +p.qty || 0; x.purchases += +p.net || 0; continue; }
+      const x = row(name(p)); x.bought += +p.qty || 0; x.purchases += +p.net || 0;
+    }
+    const rows = [...map.values()].map(x => ({ ...x, diff: x.purchases - x.cost, ratio: x.cost > 0 ? x.purchases * 100 / x.cost : null }))
+      .sort((a, b) => (b.sales + b.purchases) - (a.sales + a.purchases));
+    this.svpRows = rows;
+    const s = (k: string) => rows.reduce((t, r) => t + Number(r[k] || 0), 0);
+    const cost = s('cost'), purchases = s('purchases');
+    this.svpTotal = rows.length ? [{ name: `Total (${rows.length})`, sold: s('sold'), sales: s('sales'), cost, bought: s('bought'), purchases,
+      diff: purchases - cost, ratio: cost > 0 ? purchases * 100 / cost : null }] : [];
+    setTimeout(() => this.drawSvpBy(), 30);
+  }
+  svpRowStyle = (p: any): any => p.node.rowPinned ? { background: TEAL, color: '#fff', fontWeight: 'bold' } : null;
+  setSvpBy(b: 'category' | 'group' | 'brand') { this.svpBy = b; this.applySvp(); }
+  setSvpView(v: 'table' | 'graph') { this.svpView = v; setTimeout(() => this.drawSvpBy(), 30); }
+  get svpByLabel(): string { return this.svpBy === 'category' ? 'Category' : this.svpBy === 'brand' ? 'Brand' : 'Group'; }
+
+  private svpColCache: { [k: string]: ColDef[] } = {};
+  get svpCols(): ColDef[] {
+    return this.svpColCache[this.svpBy] ??= [
+      { headerName: this.svpByLabel, field: 'name', minWidth: 170, flex: 2, cellStyle: { fontWeight: '600' } },
+      { headerName: 'Sold qty', field: 'sold', type: 'rightAligned', minWidth: 85, filter: 'agNumberColumnFilter', valueFormatter: p => this.num(p.value) },
+      { headerName: 'Sales', field: 'sales', type: 'rightAligned', minWidth: 105, filter: 'agNumberColumnFilter', valueFormatter: p => this.money(p.value) },
+      { headerName: 'Cost of sales', field: 'cost', type: 'rightAligned', minWidth: 110, filter: 'agNumberColumnFilter', valueFormatter: p => this.money(p.value),
+        headerTooltip: 'What the sold items cost (sales − profit)' },
+      { headerName: 'Bought qty', field: 'bought', type: 'rightAligned', minWidth: 90, filter: 'agNumberColumnFilter', valueFormatter: p => this.num(p.value) },
+      { headerName: 'Purchases', field: 'purchases', type: 'rightAligned', minWidth: 105, filter: 'agNumberColumnFilter', cellStyle: { fontWeight: 'bold' },
+        valueFormatter: p => this.money(p.value), headerTooltip: 'Purchases less returns to suppliers, at cost' },
+      { headerName: 'Bought − sold', field: 'diff', type: 'rightAligned', minWidth: 110, filter: 'agNumberColumnFilter', valueFormatter: p => this.money(p.value),
+        cellStyle: (p: any) => p.node?.rowPinned ? null as any : { fontWeight: 'bold', color: p.value > 0 ? '#A9844A' : p.value < 0 ? GREEN : '#555' },
+        headerTooltip: 'Purchases − cost of sales: above 0 = stock grew (bought more than sold), below 0 = stock ran down' },
+      { headerName: 'Bought / sold', field: 'ratio', type: 'rightAligned', minWidth: 100, filter: 'agNumberColumnFilter',
+        valueFormatter: p => p.value == null ? (p.data?.purchases > 0 ? 'no sales' : '—') : p.value.toFixed(0) + '%',
+        headerTooltip: 'Purchases as % of cost of sales (100% = bought as much as was sold)' },
+    ];
   }
 
   /** This week so far vs the same days last week, day by day, and the last 5 weeks (each vs the week before). */
@@ -316,6 +398,39 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     });
     this.drawWeeks();
     this.drawBy();
+    this.drawSvp();
+  }
+  private drawSvp() {
+    if (!this.svp) return;
+    const d = this.svpDays;
+    this.draw('svp', {
+      type: 'bar',
+      data: { labels: d.map(x => this.dayShort(x.day)), datasets: [
+        { type: 'bar', label: 'Net sales', data: d.map(x => x.sales), backgroundColor: GREEN, borderRadius: 4, order: 2 },
+        { type: 'bar', label: 'Net purchases', data: d.map(x => x.purchases), backgroundColor: GOLD, borderRadius: 4, order: 2 },
+        { type: 'line', label: 'Cost of sales', data: d.map(x => x.cost), borderColor: TEAL, backgroundColor: TEAL, borderDash: [4, 4], pointRadius: 2, tension: .3, order: 0 }] },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
+        scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, x: { grid: { display: false } } },
+      },
+    });
+    this.drawSvpBy();
+  }
+  private drawSvpBy() {
+    if (this.svpView !== 'graph') return;
+    const rows = this.svpRows.slice(0, 15);
+    this.draw('svp-by', {
+      type: 'bar',
+      data: { labels: rows.map(r => this.cut(r.name, 24)), datasets: [
+        { label: 'Cost of sales', data: rows.map(r => r.cost), backgroundColor: GREEN, borderRadius: 4 },
+        { label: 'Purchases', data: rows.map(r => r.purchases), backgroundColor: GOLD, borderRadius: 4 }] },
+      options: {
+        indexAxis: 'y',
+        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
+        scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } },
+      },
+    });
   }
   private drawWeeks() {
     const w = this.weekCmp;

@@ -117,6 +117,44 @@
       </div>
     </div>
 
+    <!-- sales vs purchases -->
+    <div class="x_panel" *ngIf="kpi && svp">
+      <div class="pd-ph"><h2>Sales vs purchases <small>{{ periodLabel }} · purchases at cost against what the sold items cost</small></h2>
+        <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('svp', 'sales-vs-purchases')" title="Download PNG"><i class="fa fa-download"></i></button></div>
+      <div class="pd-svp">
+        <div><small>Net sales</small><b>{{ money(svp.netSales) }}</b><span>profit {{ money(svp.profit) }}</span></div>
+        <div><small>Cost of sales</small><b>{{ money(svp.cost) }}</b><span>what the sold items cost</span></div>
+        <div><small>Net purchases</small><b class="gold">{{ money(svp.purchases) }}</b><span>less returns to suppliers</span></div>
+        <div><small>Bought − sold</small><b [class.gold]="svp.diff > 0">{{ money(svp.diff) }}</b>
+          <span>{{ svp.diff > 0 ? 'stock grew' : svp.diff < 0 ? 'stock ran down' : 'even' }}</span></div>
+        <div><small>Bought / sold</small><b>{{ svp.ratio == null ? '—' : (svp.ratio | number:'1.0-0') + '%' }}</b><span>purchases ÷ cost of sales</span></div>
+      </div>
+      <div class="pd-chart"><canvas id="pd-svp"></canvas></div>
+      <div class="pd-ph mt-3">
+        <div class="pd-tabs">
+          <button type="button" [class.on]="svpBy === 'category'" (click)="setSvpBy('category')"><i class="fa fa-folder-open-o"></i> By category</button>
+          <button type="button" [class.on]="svpBy === 'group'" (click)="setSvpBy('group')"><i class="fa fa-sitemap"></i> By group</button>
+          <button type="button" [class.on]="svpBy === 'brand'" (click)="setSvpBy('brand')"><i class="fa fa-tag"></i> By brand</button>
+        </div>
+        <div class="pd-seg">
+          <button type="button" [class.on]="svpView === 'table'" (click)="setSvpView('table')"><i class="fa fa-table"></i> Table</button>
+          <button type="button" [class.on]="svpView === 'graph'" (click)="setSvpView('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+        </div>
+      </div>
+      <div class="text-muted pd-empty" *ngIf="!svpRows.length">No sales or purchases in this period.</div>
+      <ag-grid-angular *ngIf="svpView === 'table' && svpRows.length" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 460px;"
+        [rowData]="svpRows" [columnDefs]="svpCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="svpTotal" [getRowStyle]="svpRowStyle"
+        [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+        (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      <ng-container *ngIf="svpView === 'graph' && svpRows.length">
+        <div class="text-right mb-1"><small class="text-muted mr-2">Top 15</small>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart('svp-by', 'sales-vs-purchases-' + svpBy)" title="Download PNG"><i class="fa fa-download"></i></button></div>
+        <div class="pd-chart xtall"><canvas id="pd-svp-by"></canvas></div>
+      </ng-container>
+      <div class="pd-note">Cost of sales = sales − profit on the bill lines (Qbizo's cost of what was sold). Bought − sold above 0 means more stock came in than
+        went out (at cost). Sales are matched to purchases by category / group / brand name; the brand of a sale is the brand of the batch sold.</div>
+    </div>
+
     <ng-container *ngIf="kpi">
       <!-- by supplier / group / brand -->
       <div class="x_panel">

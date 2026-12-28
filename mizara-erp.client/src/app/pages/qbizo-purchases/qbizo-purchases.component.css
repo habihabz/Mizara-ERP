@@ -41,6 +41,11 @@
 .pd-weeks td, .pd-weeks th { font-size: 12px; white-space: nowrap; }
 .pd-wk-now td { background: #f4f1ea; font-weight: 600; }
 
+.pd-svp { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 20px; margin-bottom: 12px; }
+.pd-svp small { display: block; color: #777; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+.pd-svp b { display: block; font-size: 20px; color: #07533D; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd-svp b.gold { color: #A9844A; }
+.pd-svp span { font-size: 11px; color: #999; }
 .pd-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 2px solid #e6e1d6; }
 .pd-tabs button { border: 0; background: none; padding: 6px 14px; color: #555; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -2px; }
 .pd-tabs button.on { color: #07533D; border-bottom-color: #CFA86E; }
