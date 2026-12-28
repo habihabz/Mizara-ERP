@@ -1,14 +1,12 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { ColDef, GridReadyEvent, GridSizeChangedEvent, RowClickedEvent } from 'ag-grid-community';
-import Chart from 'chart.js/auto';
 import { User } from '../../models/user.model';
 import { IuserService } from '../../services/iuser.service';
 import { QbizoService, QbizoStatus } from '../../services/qbizo.service';
 declare var $: any;
 
-const GREEN = '#07533D', GOLD = '#CFA86E', TEAL = '#669999';
-const PALETTE = [GREEN, GOLD, TEAL, '#A9844A', '#2e8b57', '#e0a458', '#4f6d7a', '#b5651d', '#8fbc8f', '#999'];
+const GREEN = '#07533D', TEAL = '#669999';
 
 type By = 'supplier' | 'group' | 'brand';
 
@@ -26,7 +24,7 @@ type By = 'supplier' | 'group' | 'brand';
   templateUrl: './qbizo-purchases.component.html',
   styleUrls: ['./qbizo-purchases.component.css']
 })
-export class QbizoPurchasesComponent implements OnInit, OnDestroy {
+export class QbizoPurchasesComponent implements OnInit {
   currentUser: User = new User();
   qb: QbizoStatus = { configured: false };
   loading = false;
@@ -71,7 +69,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   billLines: any[] = [];
   billLoading = false;
 
-  private charts: { [k: string]: Chart } = {};
 
   constructor(iuserService: IuserService, private router: Router, public qbizo: QbizoService) {
     this.currentUser = iuserService.getCurrentUser();
@@ -83,7 +80,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     this.qbizo.onChange(() => this.init());
     await this.init();
   }
-  ngOnDestroy(): void { Object.values(this.charts).forEach(c => c.destroy()); }
 
   private async init() {
     this.qb = await this.qbizo.status();
@@ -148,7 +144,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     this.supTotal = this.makeSupTotal();
     this.filterBills();
     this.buildSvp(null, null);
-    setTimeout(() => this.drawCharts(), 30);
     if (this.svpWanted) this.loadSvp();
   }
 
@@ -341,43 +336,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   openItem(x: any) {
     if (!x?.code) return;
     $('#pdBillModal').one('hidden.bs.modal', () => this.router.navigate(['/qbizo-items'], { queryParams: { q: x.code } })).modal('hide');
-  }
-
-  // ───────── charts ─────────
-  private draw(key: string, cfg: any) {
-    this.charts[key]?.destroy();
-    const el = document.getElementById('pd-' + key) as HTMLCanvasElement | null;
-    if (!el) return;
-    cfg.options = { responsive: true, maintainAspectRatio: false, ...cfg.options };
-    this.charts[key] = new Chart(el, cfg);
-  }
-  private moneyTick = (v: any) => '₹' + this.short(Number(v));
-
-  drawCharts() {
-    this.draw('daily', {
-      type: 'bar',
-      data: {
-        labels: this.daily.map(d => this.dayShort(d.day)),
-        datasets: [
-          { type: 'bar', label: 'Purchases', data: this.daily.map(d => d.purchases), backgroundColor: GREEN, borderRadius: 4, order: 2, yAxisID: 'y' },
-          { type: 'bar', label: 'Returns', data: this.daily.map(d => d.returns), backgroundColor: '#d9534f', borderRadius: 4, order: 2, yAxisID: 'y' },
-          { type: 'line', label: 'Bills', data: this.daily.map(d => d.bills), borderColor: GOLD, backgroundColor: GOLD, borderDash: [4, 4], pointRadius: 2, tension: .3, order: 0, yAxisID: 'y2' },
-        ],
-      },
-      options: {
-        interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => c.dataset.yAxisID === 'y2' ? ` ${c.dataset.label}: ${c.raw}` : ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
-        scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, y2: { position: 'right', beginAtZero: true, grid: { display: false }, title: { display: true, text: 'Bills' } }, x: { grid: { display: false } } },
-      },
-    });
-  }
-  downloadChart(key: string, name: string) {
-    const c = this.charts[key];
-    if (!c) return;
-    const a = document.createElement('a');
-    a.href = c.toBase64Image('image/png', 1);
-    a.download = `${name}-${this.from}-${this.to}.png`;
-    a.click();
   }
 
   fit(e: GridReadyEvent | GridSizeChangedEvent) { setTimeout(() => e.api.sizeColumnsToFit(), 0); }
