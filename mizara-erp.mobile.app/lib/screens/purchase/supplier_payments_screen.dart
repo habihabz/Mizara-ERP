@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/services/qbizo_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
+import '../../providers/auth_provider.dart';
+import 'supplier_payment_form_screen.dart';
 
 /// Lower-case letters and digits only, so "A ONE FANCY, TIRUR" and "A One Fancy Tirur" match.
 String _key(Object? name) => '${name ?? ''}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -38,10 +41,11 @@ class SupplierBalance {
 }
 
 class SupplierPaymentLine {
-  SupplierPaymentLine(this.date, this.supplier, this.source, this.ref, this.note, this.amount, {this.bill = 0, this.counted = true});
+  SupplierPaymentLine(this.date, this.supplier, this.source, this.ref, this.note, this.amount, {this.bill = 0, this.counted = true, this.entry});
   final String date, supplier, source, ref, note;
   final double amount, bill;
   final bool counted;
+  final Map<String, dynamic>? entry; // a payment entered in the ERP (dbo.SupplierPayments): editable
 }
 
 /// Supplier Payments (same as the web Offline ERP > Supplier Payments): Qbizo report "supplierPayments" (each supplier
@@ -49,7 +53,8 @@ class SupplierPaymentLine {
 /// (SupplierPayment/getAdvancePayments): same name, else a Qbizo bill of the same amount (±₹1) within 7 days, else the one
 /// supplier whose name starts with the other or is spelt at most 2 letters differently. A Qbizo supplier: ERP paid is taken off its Qbizo balance; a supplier only in the
 /// ERP: balance = bill − paid; purchase money already posted in Qbizo is listed but not counted again. A supplier opens
-/// the statement. Opened from the Purchase Dashboard and Cash & Bank (keys `purchase_dash`, `cash_bank`).
+/// the statement. Payments are entered here too ("Pay" / "Add payment", SupplierPaymentFormScreen); entered payments
+/// come straight off the chosen Qbizo supplier until marked posted. Opened from the Purchase Dashboard and Cash & Bank (keys `purchase_dash`, `cash_bank`).
 class SupplierPaymentsScreen extends StatefulWidget {
   const SupplierPaymentsScreen({super.key});
 
@@ -76,6 +81,16 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
     _load();
   }
 
+  Future<List<dynamic>> _entries() async {
+    try {
+      final r = await ApiService.post('/api/SupplierPayment/getPayments',
+          body: {'shop': 0, 'status': '', 'from_date': Fmt.apiDate(_from), 'to_date': Fmt.apiDate(_to)});
+      if (r.statusCode == 200) return jsonDecode(r.body) as List<dynamic>;
+    } catch (_) {}
+    _erpNote = 'Payments entered in the ERP could not be loaded: Qbizo only.';
+    return [];
+  }
+
   Future<List<dynamic>> _erp() async {
     _erpNote = null;
     try {
@@ -96,6 +111,7 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
       final res = await Future.wait([
         QbizoApi.report('supplierPayments', {'from': Fmt.apiDate(_from), 'to': Fmt.apiDate(_to)}),
         _erp(),
+        _entries(),
       ]);
       final sets = res[0] as List<List<QbizoRow>>;
       final erp = res[1];
@@ -183,6 +199,38 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
             [if (how.isNotEmpty) '"$name" $how', Fmt.str(b['person']), if (posted) 'posted in Qbizo, not counted again'].where((s) => s.isNotEmpty).join(' · '), paid,
             bill: bill, counted: !posted));
       }
+      for (final e in res[2]) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final name = Fmt.str(m['spm_supplier_name']).trim();
+        final sid = Fmt.toInt(m['spm_supplier_id']);
+        SupplierBalance? x;
+        if (sid > 0) {
+          for (final r in qRows) {
+            if (r.id == sid) x = r;
+          }
+        }
+        x ??= byKey[_key(name)];
+        if (x == null) {
+          x = SupplierBalance(0, name, inQbizo: false);
+          all.add(x);
+          byKey[_key(name)] = x;
+        }
+        final posted = Fmt.str(m['spm_posted_yn']) == 'Y';
+        final amount = Fmt.toDouble(m['spm_amount']);
+        final date = Fmt.str(m['spm_date']);
+        if (posted) {
+          x.erpPosted += amount;
+        } else {
+          x.erpPaid += amount;
+        }
+        if (date.compareTo(x.lastPaid) > 0) x.lastPaid = date;
+        final bank = Fmt.str(m['spm_payment_mode']) == 'Bank';
+        pays.add(SupplierPaymentLine(date, x.name, 'Payment',
+            [bank ? (Fmt.str(m['account_name']).isEmpty ? 'Bank' : Fmt.str(m['account_name'])) : 'Cash', Fmt.str(m['spm_reference'])]
+                .where((t) => t.isNotEmpty).join(' · '),
+            [Fmt.str(m['spm_remarks']), if (posted) 'posted in Qbizo, not counted again'].where((t) => t.isNotEmpty).join(' · '), amount,
+            counted: !posted, entry: m));
+      }
       all.sort((a, b) {
         final c = b.balance.compareTo(a.balance);
         return c != 0 ? c : a.name.compareTo(b.name);
@@ -234,11 +282,14 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load),
         ],
       ),
+      floatingActionButton: _error == null && !_loading
+          ? FloatingActionButton.extended(onPressed: () => _pay(), icon: const Icon(Icons.add_rounded), label: const Text('Add payment'))
+          : null,
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
           children: [
             InkWell(
               onTap: _pickRange,
@@ -259,7 +310,7 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
                 _chip('Billed', _m(sum((s) => s.billed))),
                 _chip('Returned', _m(sum((s) => s.returned))),
                 _chip('Paid in Qbizo', _m(sum((s) => s.paid))),
-                _chip('Paid from purchase money', _m(sum((s) => s.erpPaid))),
+                _chip('Paid in ERP', _m(sum((s) => s.erpPaid))),
               ]),
               if (_erpNote != null) ...[
                 const SizedBox(height: 8),
@@ -304,8 +355,8 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
               ],
               const SizedBox(height: 10),
               const Text(
-                'Balance = opening + billed − returned − paid in Qbizo − paid from purchase money (ERP). Purchase money already '
-                'posted in Qbizo is not counted again.',
+                'Balance = opening + billed − returned − paid in Qbizo − paid in the ERP (payments entered here + purchase money). '
+                'Anything marked posted in Qbizo is not counted again. Tap an entered payment to edit, delete or mark it posted.',
                 style: TextStyle(fontSize: 10, color: AppTheme.textMuted),
               ),
             ],
@@ -313,6 +364,84 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
         ),
       ),
     );
+  }
+
+  List<PaySupplier> get _paySuppliers {
+    final list = [for (final s in _all) if (s.inQbizo) PaySupplier(s.id, s.name, s.balance)];
+    list.sort((a, b) => a.name.compareTo(b.name));
+    return list;
+  }
+
+  Future<void> _pay({SupplierBalance? s, Map<String, dynamic>? entry}) async {
+    final saved = await Navigator.push<bool>(context, MaterialPageRoute(
+      builder: (_) => SupplierPaymentFormScreen(
+        suppliers: _paySuppliers,
+        supplier: s == null ? null : PaySupplier(s.inQbizo ? s.id : 0, s.name, s.balance),
+        entry: entry,
+      ),
+    ));
+    if (saved == true) await _load();
+  }
+
+  Future<void> _entryActions(SupplierPaymentLine p) async {
+    final e = p.entry!;
+    final posted = Fmt.str(e['spm_posted_yn']) == 'Y';
+    final user = context.read<AuthProvider>().currentUser?.id ?? 0;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text('${_m(p.amount)} to ${p.supplier}'), subtitle: Text('${Fmt.day(p.date)} · ${p.ref}')),
+          if (!posted) ListTile(leading: const Icon(Icons.edit_rounded), title: const Text('Edit'), onTap: () => Navigator.pop(c, 'edit')),
+          ListTile(
+            leading: Icon(posted ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded),
+            title: Text(posted ? 'Remove the posted mark' : 'Mark as posted in Qbizo'),
+            subtitle: posted ? null : const Text('Keyed into Qbizo: the report then takes it from Qbizo'),
+            onTap: () => Navigator.pop(c, 'post'),
+          ),
+          if (!posted)
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded, color: AppTheme.danger),
+              title: const Text('Delete', style: TextStyle(color: AppTheme.danger)),
+              onTap: () => Navigator.pop(c, 'delete'),
+            ),
+        ]),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'edit') {
+      await _pay(entry: e);
+      return;
+    }
+    if (action == 'delete') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Delete this payment?'),
+          content: Text('${_m(p.amount)} to ${p.supplier} on ${Fmt.day(p.date)}'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete', style: TextStyle(color: AppTheme.danger))),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final res = action == 'delete'
+          ? await ApiService.post('/api/SupplierPayment/deletePayment', body: Fmt.toInt(e['spm_id']))
+          : await ApiService.post('/api/SupplierPayment/markPosted',
+              body: {'id': Fmt.toInt(e['spm_id']), 'posted': posted ? 'N' : 'Y', 'voucher_no': '', 'user': user});
+      final body = res.statusCode == 200 ? jsonDecode(res.body) as Map<String, dynamic> : null;
+      if (!mounted) return;
+      final ok = body != null && Fmt.toInt(body['id']) > 0;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(Fmt.str(body?['message']).isEmpty ? (ok ? 'Done' : 'Could not change it') : Fmt.str(body?['message'])),
+        backgroundColor: ok ? AppTheme.success : AppTheme.danger,
+        behavior: SnackBarBehavior.floating,
+      ));
+      if (ok) await _load();
+    } catch (_) {}
   }
 
   Widget _hero(double owed, int owing, int count) => Container(
@@ -358,14 +487,17 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: AppTheme.border)),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => Navigator.push(context, MaterialPageRoute(
-          builder: (_) => SupplierStatementScreen(
-            supplier: s,
-            from: _from,
-            to: _to,
-            erp: _payments.where((p) => p.source == 'Purchase money' && _key(p.supplier) == _key(s.name)).toList(),
-          ),
-        )),
+        onTap: () async {
+          final pay = await Navigator.push<bool>(context, MaterialPageRoute(
+            builder: (_) => SupplierStatementScreen(
+              supplier: s,
+              from: _from,
+              to: _to,
+              erp: _payments.where((p) => p.source != 'Qbizo' && _key(p.supplier) == _key(s.name)).toList(),
+            ),
+          ));
+          if (pay == true) await _pay(s: s);
+        },
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
@@ -396,6 +528,15 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
                 children: [
                   Text(_m(s.balance), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: owed ? AppTheme.danger : AppTheme.success)),
                   Text(owed ? 'owed' : 'settled', style: const TextStyle(fontSize: 10, color: AppTheme.textMuted)),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 28,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12), visualDensity: VisualDensity.compact),
+                      onPressed: () => _pay(s: s),
+                      child: const Text('Pay', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -405,7 +546,12 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
     );
   }
 
-  Widget _paymentTile(SupplierPaymentLine p) => Container(
+  Widget _paymentTile(SupplierPaymentLine p) => InkWell(
+    onTap: p.entry == null ? null : () => _entryActions(p),
+    child: _paymentRow(p),
+  );
+
+  Widget _paymentRow(SupplierPaymentLine p) => Container(
     padding: const EdgeInsets.symmetric(vertical: 8),
     decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppTheme.border))),
     child: Row(
@@ -481,13 +627,20 @@ class _SupplierStatementScreenState extends State<SupplierStatementScreen> {
               Fmt.toDouble(l['credit']), Fmt.toDouble(l['debit'])));
         }
         for (final p in widget.erp) {
-          lines.add(_Line(p.date, 'Purchase money · ${p.ref}', p.note, 0, p.counted ? p.amount : 0, muted: !p.counted));
+          lines.add(_Line(p.date, '${p.source == 'Payment' ? 'Payment' : 'Purchase money'} · ${p.ref}', p.note, 0, p.counted ? p.amount : 0, muted: !p.counted));
         }
       } else {
         _opening = 0;
         for (final p in widget.erp.where((p) => p.counted)) {
-          lines.add(_Line(p.date, 'Purchase money bill · ${p.ref}', 'Bill', p.bill, 0));
-          lines.add(_Line(p.date, 'Paid from purchase money', p.note, 0, p.amount));
+          if (p.source == 'Payment') {
+            lines.add(_Line(p.date, 'Payment · ${p.ref}', p.note, 0, p.amount));
+          } else {
+            lines.add(_Line(p.date, 'Purchase money bill · ${p.ref}', 'Bill', p.bill, 0));
+            lines.add(_Line(p.date, 'Paid from purchase money', p.note, 0, p.amount));
+          }
+        }
+        for (final p in widget.erp.where((p) => !p.counted)) {
+          lines.add(_Line(p.date, '${p.source == 'Payment' ? 'Payment' : 'Purchase money'} · ${p.ref}', p.note, 0, 0, muted: true));
         }
       }
       lines.sort((a, b) => a.date.compareTo(b.date));
@@ -515,6 +668,11 @@ class _SupplierStatementScreenState extends State<SupplierStatementScreen> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(title: Text(widget.supplier.name, overflow: TextOverflow.ellipsis)),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Navigator.pop(context, true),
+        icon: const Icon(Icons.payments_rounded),
+        label: const Text('Pay'),
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(

@@ -8,3 +8,9 @@
 .sp-st { position: sticky; top: 10px; }
 .sp-close { font-size: 26px; line-height: 1; }
 @media print { .sp-close { display: none !important; } }
+.btn-xs { padding: 1px 7px; font-size: 11px; line-height: 1.5; }
+.sp-pay { min-width: 44px; }
+.sp-modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 1050; display: flex; align-items: flex-start; justify-content: center; padding: 60px 12px; overflow-y: auto; }
+.sp-dialog { width: 100%; max-width: 460px; border-radius: 10px; padding: 18px 20px; }
+.sp-dialog label { font-size: 12px; color: #666; margin-bottom: 2px; }
+@media print { .no-print, .sp-modal { display: none !important; } }

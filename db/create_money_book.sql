@@ -14,7 +14,7 @@
 --     cash box / tracked bank accounts that day (from MONEY_BOOK_START). Cash expenses paid from
 --     another pot (ex_pot) no longer reduce the cash box.
 --
--- Re-runnable. Run AFTER create_cash_management.sql and create_staff_salary.sql — and re-run it
+-- Re-runnable. Run AFTER create_cash_management.sql, create_staff_salary.sql and create_supplier_payments.sql — and re-run it
 -- whenever create_cash_management.sql is run again (it replaces fn_bankMovements,
 -- recalcDailyCash and getDailyCash with the money book versions).
 -- =====================================================================
@@ -225,6 +225,13 @@ RETURN
     WHERE p.pa_return_account = @account AND p.pa_status = 'Settled' AND p.pa_bank_returned > 0
 
     UNION ALL
+    SELECT y.spm_date, 12, N'Supplier payment',
+           CONCAT(N'Paid to ', y.spm_supplier_name, ISNULL(N' - ' + NULLIF(y.spm_remarks, N''), N'')),
+           s.s_name, ISNULL(NULLIF(y.spm_reference, N''), CONCAT(N'Supplier payment #', y.spm_id)), y.spm_amount, 0, NULL, y.spm_id
+    FROM dbo.SupplierPayments y JOIN dbo.Shops s ON s.s_id = y.spm_shop
+    WHERE y.spm_payment_mode = 'Bank' AND y.spm_account = @account
+
+    UNION ALL
     SELECT a.sa_date, 8, N'Salary advance', CONCAT(N'Advance to ', e.e_name, ISNULL(N' - ' + NULLIF(a.sa_remarks, N''), N'')),
            s.s_name, CONCAT(N'Advance #', a.sa_id), a.sa_amount, 0, NULL, a.sa_id
     FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
@@ -279,7 +286,7 @@ RETURN
         SELECT b.mv_date, b.mv_sort, b.mv_type, b.mv_description, b.mv_reference,
                b.mv_credit AS mv_in, b.mv_debit AS mv_out,
                CAST(CASE WHEN b.mv_sort = 11 THEN 'Entry' WHEN b.mv_sort = 5 THEN 'Expense'
-                         WHEN b.mv_sort IN (6, 7) THEN 'Purchase' WHEN b.mv_sort = 8 THEN 'Salary'
+                         WHEN b.mv_sort IN (6, 7) THEN 'Purchase' WHEN b.mv_sort = 8 THEN 'Salary' WHEN b.mv_sort = 12 THEN 'SupplierPayment'
                          ELSE 'DailyCash' END AS VARCHAR(20)) AS mv_source_type,
                b.mv_source
         FROM dbo.fn_bankMovements(p.mp_bank_account) b
@@ -338,6 +345,12 @@ RETURN
                CONCAT(N'Purchase Money #', a.pa_id), a.pa_cash_returned, 0, 'Purchase', a.pa_id
         FROM dbo.PurchaseAdvances a
         WHERE p.mp_type = 'Cash' AND a.pa_shop = p.mp_shop AND a.pa_status = 'Settled' AND a.pa_cash_returned > 0
+
+        -- Cash box: supplier payments in cash
+        UNION ALL
+        SELECT y.spm_date, 12, N'Supplier payment', CONCAT(N'Paid to ', y.spm_supplier_name, ISNULL(N' - ' + NULLIF(y.spm_remarks, N''), N'')),
+               ISNULL(NULLIF(y.spm_reference, N''), CONCAT(N'Supplier payment #', y.spm_id)), 0, y.spm_amount, 'SupplierPayment', y.spm_id
+        FROM dbo.SupplierPayments y WHERE p.mp_type = 'Cash' AND y.spm_shop = p.mp_shop AND y.spm_payment_mode = 'Cash'
 
         -- Cash box: salary advances and salary paid in cash (employee's home shop)
         UNION ALL
@@ -418,6 +431,7 @@ GO
 -- ─── recalcDailyCash (money book version) ──────────────────────────
 -- As in create_cash_management.sql, plus: cash expenses paid from another pot are left out,
 -- and dc_other_cash / dc_other_bank (salary, transfers, owner's money) are added to the expected figures.
+-- dc_purchase_cash / dc_purchase_bank also hold supplier payments (create_supplier_payments.sql) made that day.
 CREATE OR ALTER PROCEDURE dbo.recalcDailyCash
     @dc_id INT
 AS
@@ -436,14 +450,19 @@ BEGIN
     DECLARE @pur_cash DECIMAL(14,2) =
         ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
-                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0);
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0)
+      + ISNULL((SELECT SUM(spm_amount) FROM dbo.SupplierPayments
+                WHERE spm_shop = @shop AND spm_date = @date AND spm_payment_mode = 'Cash'), 0);
     DECLARE @pur_bank DECIMAL(14,2) =
         ISNULL((SELECT SUM(p.pa_bank_taken) FROM dbo.PurchaseAdvances p
                 JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = p.pa_bank_account
                 WHERE p.pa_shop = @shop AND p.pa_date = @date), 0)
       - ISNULL((SELECT SUM(p.pa_bank_returned) FROM dbo.PurchaseAdvances p
                 JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = p.pa_return_account
-                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0);
+                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0)
+      + ISNULL((SELECT SUM(y.spm_amount) FROM dbo.SupplierPayments y
+                JOIN dbo.DailyCashBank b ON b.dcb_daily_cash = @dc_id AND b.dcb_account = y.spm_account
+                WHERE y.spm_shop = @shop AND y.spm_date = @date AND y.spm_payment_mode = 'Bank'), 0);
 
     DECLARE @other_cash DECIMAL(14,2) = dbo.fn_moneyOtherCash(@shop, @date);
     DECLARE @other_bank DECIMAL(14,2) = dbo.fn_moneyOtherBank(@shop, @date, @dc_id);
@@ -536,14 +555,19 @@ BEGIN
     DECLARE @pur_cash DECIMAL(14,2) =
         ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
-                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0);
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0)
+      + ISNULL((SELECT SUM(spm_amount) FROM dbo.SupplierPayments
+                WHERE spm_shop = @shop AND spm_date = @date AND spm_payment_mode = 'Cash'), 0);
     DECLARE @pur_bank DECIMAL(14,2) =
         ISNULL((SELECT SUM(p.pa_bank_taken) FROM dbo.PurchaseAdvances p
                 JOIN dbo.BankAccounts b ON b.ba_id = p.pa_bank_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
                 WHERE p.pa_shop = @shop AND p.pa_date = @date), 0)
       - ISNULL((SELECT SUM(p.pa_bank_returned) FROM dbo.PurchaseAdvances p
                 JOIN dbo.BankAccounts b ON b.ba_id = p.pa_return_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
-                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0);
+                WHERE p.pa_shop = @shop AND p.pa_settle_date = @date AND p.pa_status = 'Settled'), 0)
+      + ISNULL((SELECT SUM(y.spm_amount) FROM dbo.SupplierPayments y
+                JOIN dbo.BankAccounts b ON b.ba_id = y.spm_account AND b.ba_active_yn = 'Y' AND (b.ba_shop IS NULL OR b.ba_shop = @shop)
+                WHERE y.spm_shop = @shop AND y.spm_date = @date AND y.spm_payment_mode = 'Bank'), 0);
 
     SELECT 0 AS dc_id, ISNULL(@shop, 0) AS dc_shop, @date AS dc_date, 'Open' AS dc_status,
            @prev_denoms AS dc_opening_denoms, ISNULL(@prev_cash, 0) AS dc_opening_cash,

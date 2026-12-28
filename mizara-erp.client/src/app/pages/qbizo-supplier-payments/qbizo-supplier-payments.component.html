@@ -5,6 +5,7 @@
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">Supplier Payments</li>
       <li class="lg-bc-tools" *ngIf="ready">
+        <button type="button" class="btn btn-primary btn-sm" (click)="openForm()" title="Record a payment made to a supplier"><i class="fa fa-plus"></i> Add payment</button>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-purchases" title="Purchase Dashboard"><i class="fa fa-truck"></i> Purchases</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-ledger" title="Business Ledger"><i class="fa fa-book"></i> Ledger</a>
         <button type="button" class="btn btn-light btn-sm" (click)="print()" title="Print"><i class="fa fa-print"></i></button>
@@ -35,10 +36,10 @@
         <div class="kpi"><small>Suppliers</small><b>{{ rows.length }}</b><span>{{ tot.owing }} still owed</span></div>
         <div class="kpi"><small>Billed</small><b class="gold">{{ money(tot.billed) }}</b><span>{{ tot.bills }} bills · returns {{ money(tot.returned) }}</span></div>
         <div class="kpi"><small>Paid in Qbizo</small><b>{{ money(tot.paid) }}</b><span>payments entered in Qbizo</span></div>
-        <div class="kpi"><small>Paid from purchase money</small><b>{{ money(tot.erp_paid) }}</b><span>ERP, not posted in Qbizo</span></div>
+        <div class="kpi"><small>Paid in ERP</small><b>{{ money(tot.erp_paid) }}</b><span>payments + purchase money, not yet in Qbizo</span></div>
         <div class="kpi main"><small>Balance owed · {{ day(to) }}</small><b>{{ money(tot.balance) }}</b><span>opening {{ money(tot.opening) }}</span></div>
       </div>
-      <p class="lg-note">Balance = opening + billed − returned − paid in Qbizo − paid from purchase money (ERP). Click a supplier for the statement.</p>
+      <p class="lg-note">Balance = opening + billed − returned − paid in Qbizo − paid in the ERP (payments entered here + purchase money). Click a supplier for the statement, <b>Pay</b> to record a payment.</p>
 
       <div class="row">
         <div [class.col-lg-7]="sel" [class.col-12]="!sel">
@@ -48,8 +49,8 @@
             <div class="table-responsive" *ngIf="rows.length">
               <table class="table table-sm table-hover lg-t sp-t">
                 <thead><tr><th>Supplier</th><th class="text-right">Opening</th><th class="text-right">Billed</th><th class="text-right">Returned</th>
-                  <th class="text-right">Paid (Qbizo)</th><th class="text-right">Paid (purchase money)</th><th class="text-right">Balance</th>
-                  <th class="text-right">Bills</th><th>Last bill</th><th>Last paid</th></tr></thead>
+                  <th class="text-right">Paid (Qbizo)</th><th class="text-right">Paid (ERP)</th><th class="text-right">Balance</th>
+                  <th class="text-right">Bills</th><th>Last bill</th><th>Last paid</th><th class="no-print"></th></tr></thead>
                 <tbody>
                   <tr *ngFor="let r of rows" (click)="open(r)" [class.sp-sel]="sel === r">
                     <td>{{ r.supplier }} <span class="badge badge-light" *ngIf="!r.inQbizo" title="Only in purchase money (ERP)">ERP</span></td>
@@ -62,12 +63,13 @@
                     <td class="text-right">{{ r.bills }}</td>
                     <td>{{ day(r.last_bill) }}</td>
                     <td>{{ day(r.last_paid) || '—' }}</td>
+                    <td class="no-print"><button type="button" class="btn btn-outline-success btn-xs sp-pay" (click)="$event.stopPropagation(); openForm(r)" title="Record a payment to this supplier">Pay</button></td>
                   </tr>
                   <tr class="lg-sum">
                     <td>Total</td><td class="text-right">{{ money(tot.opening) }}</td><td class="text-right">{{ money(tot.billed) }}</td>
                     <td class="text-right">{{ money(tot.returned) }}</td><td class="text-right">{{ money(tot.paid) }}</td>
                     <td class="text-right">{{ money(tot.erp_paid) }}</td><td class="text-right">{{ money(tot.balance) }}</td>
-                    <td class="text-right">{{ tot.bills }}</td><td colspan="2"></td>
+                    <td class="text-right">{{ tot.bills }}</td><td colspan="3"></td>
                   </tr>
                 </tbody>
               </table>
@@ -79,12 +81,20 @@
             <div class="text-muted p-2" *ngIf="!payments.length">No supplier payments in this period, in Qbizo or in purchase money.</div>
             <div class="table-responsive" *ngIf="payments.length">
               <table class="table table-sm lg-t">
-                <thead><tr><th>Date</th><th>Supplier</th><th>From</th><th>Reference</th><th class="text-right">Amount</th></tr></thead>
+                <thead><tr><th>Date</th><th>Supplier</th><th>From</th><th>Reference</th><th class="text-right">Amount</th><th class="no-print"></th></tr></thead>
                 <tbody>
                   <tr *ngFor="let p of payments" [class.text-muted]="!p.counted">
                     <td>{{ day(p.date) }}</td><td>{{ p.supplier }}</td>
                     <td>{{ p.source }}<small class="d-block text-muted" *ngIf="p.note">{{ p.note }}</small></td>
                     <td>{{ p.ref }}</td><td class="text-right">{{ money(p.amount) }}</td>
+                    <td class="no-print text-nowrap text-right">
+                      <ng-container *ngIf="p.entry">
+                        <button type="button" class="btn btn-light btn-xs" (click)="togglePosted(p)" [title]="p.entry.spm_posted_yn === 'Y' ? 'Remove the posted mark' : 'Mark as keyed into Qbizo'">
+                          <i class="fa" [class.fa-check-square-o]="p.entry.spm_posted_yn === 'Y'" [class.fa-square-o]="p.entry.spm_posted_yn !== 'Y'"></i> Posted</button>
+                        <button type="button" class="btn btn-light btn-xs" (click)="openForm(null, p.entry)" [disabled]="p.entry.spm_posted_yn === 'Y'" title="Edit"><i class="fa fa-pencil"></i></button>
+                        <button type="button" class="btn btn-light btn-xs text-danger" (click)="remove(p)" [disabled]="p.entry.spm_posted_yn === 'Y'" title="Delete"><i class="fa fa-trash"></i></button>
+                      </ng-container>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -96,7 +106,8 @@
           <div class="x_panel sp-st">
             <h2 class="lg-h d-flex align-items-start">
               <span>{{ sel.supplier }}<small class="d-block">Statement {{ day(from) }} – {{ day(to) }}<ng-container *ngIf="st?.phone"> · {{ st.phone }}</ng-container></small></span>
-              <button type="button" class="close ml-auto sp-close" (click)="close()" title="Close">&times;</button>
+              <button type="button" class="btn btn-success btn-sm ml-auto mr-2 no-print" (click)="openForm(sel)"><i class="fa fa-plus"></i> Pay</button>
+              <button type="button" class="close sp-close" (click)="close()" title="Close">&times;</button>
             </h2>
             <div class="text-muted p-2" *ngIf="stLoading"><i class="fa fa-spinner fa-spin"></i> Loading…</div>
             <div class="alert alert-danger py-2" *ngIf="stError">{{ stError }}</div>
@@ -120,6 +131,46 @@
       </div>
     </ng-container>
   </ng-container>
+
+  <div class="sp-modal" *ngIf="form" (click)="cancelForm()">
+    <div class="sp-dialog x_panel" (click)="$event.stopPropagation()">
+      <h2 class="lg-h">{{ form.spm_id ? 'Edit payment' : 'Payment to supplier' }}</h2>
+      <div class="form-group">
+        <label>Supplier</label>
+        <select class="form-control form-control-sm" [ngModel]="form.spm_supplier_id" (ngModelChange)="pickSupplier($event)" *ngIf="form.spm_supplier_id || !form.spm_supplier_name">
+          <option [ngValue]="0">Select supplier</option>
+          <option *ngFor="let s of supplierOptions" [ngValue]="s.supplier_id">{{ s.supplier }}</option>
+        </select>
+        <input class="form-control form-control-sm" *ngIf="!form.spm_supplier_id && form.spm_supplier_name" [(ngModel)]="form.spm_supplier_name" maxlength="200">
+        <small class="text-muted" *ngIf="form.owed != null">Owed now: <b [class.text-danger]="form.owed >= 1">{{ money(form.owed) }}</b></small>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-6"><label>Date</label><input type="date" class="form-control form-control-sm" [(ngModel)]="form.spm_date"></div>
+        <div class="form-group col-6"><label>Amount (₹)</label><input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="form.spm_amount"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group col-6"><label>Paid by</label>
+          <select class="form-control form-control-sm" [(ngModel)]="form.spm_payment_mode">
+            <option value="Cash">Cash (shop cash box)</option><option value="Bank">Bank</option>
+          </select></div>
+        <div class="form-group col-6" *ngIf="form.spm_payment_mode === 'Bank'"><label>Bank account</label>
+          <select class="form-control form-control-sm" [(ngModel)]="form.spm_account">
+            <option [ngValue]="0">Select account</option>
+            <option *ngFor="let a of shopAccounts" [ngValue]="a.ba_id">{{ a.ba_name }}</option>
+          </select></div>
+      </div>
+      <div class="form-group"><label>Reference <small class="text-muted">(cheque / UPI / UTR no.)</small></label>
+        <input class="form-control form-control-sm" [(ngModel)]="form.spm_reference" maxlength="100"></div>
+      <div class="form-group"><label>Remarks</label>
+        <input class="form-control form-control-sm" [(ngModel)]="form.spm_remarks" maxlength="500"></div>
+      <p class="lg-note mb-2">Cash payments come out of the shop cash box (Daily Cash); bank payments show in that account's ledger.</p>
+      <div class="text-right">
+        <button type="button" class="btn btn-light btn-sm" (click)="cancelForm()">Cancel</button>
+        <button type="button" class="btn btn-success btn-sm" (click)="save()" [disabled]="saving">
+          <i class="fa" [class.fa-save]="!saving" [class.fa-spinner]="saving" [class.fa-spin]="saving"></i> Save payment</button>
+      </div>
+    </div>
+  </div>
 
   <div class="lg-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading supplier accounts…</div>
 </div>

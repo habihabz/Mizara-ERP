@@ -116,14 +116,59 @@ namespace Mizara_Erp.Server.Repository
                 param("id", SqlDbType.Int, id)).ToList().FirstOrDefault() ?? new DbResult();
         }
 
-        public List<Dictionary<string, object?>> getSupplierAdvancePayments(PurchaseAdvanceFilter filter)
+        public List<Dictionary<string, object?>> getSupplierAdvancePayments(PurchaseAdvanceFilter filter) =>
+            readRows("dbo.getSupplierAdvancePayments", filter, withShop: false);
+
+        public List<Dictionary<string, object?>> getSupplierPayments(PurchaseAdvanceFilter filter) =>
+            readRows("dbo.getSupplierPayments", filter, withShop: true);
+
+        public DbResult createOrUpdateSupplierPayment(SupplierPaymentEntry p)
+        {
+            var parms = new[]
+            {
+                param("spm_id", SqlDbType.Int, p.spm_id),
+                param("spm_date", SqlDbType.Date, p.spm_date),
+                param("spm_shop", SqlDbType.Int, p.spm_shop),
+                param("spm_supplier_id", SqlDbType.BigInt, p.spm_supplier_id),
+                param("spm_supplier_name", SqlDbType.NVarChar, p.spm_supplier_name),
+                param("spm_amount", SqlDbType.Decimal, p.spm_amount),
+                param("spm_payment_mode", SqlDbType.VarChar, p.spm_payment_mode),
+                param("spm_account", SqlDbType.Int, p.spm_account),
+                param("spm_reference", SqlDbType.NVarChar, p.spm_reference),
+                param("spm_remarks", SqlDbType.NVarChar, p.spm_remarks),
+                param("user", SqlDbType.Int, p.user),
+            };
+            return db.Set<DbResult>().FromSqlRaw(
+                "EXEC dbo.createOrUpdateSupplierPayment @spm_id, @spm_date, @spm_shop, @spm_supplier_id, @spm_supplier_name, @spm_amount, " +
+                "@spm_payment_mode, @spm_account, @spm_reference, @spm_remarks, @user", parms).ToList().FirstOrDefault() ?? new DbResult();
+        }
+
+        public DbResult deleteSupplierPayment(int id) =>
+            db.Set<DbResult>().FromSqlRaw("EXEC dbo.deleteSupplierPayment @id", param("id", SqlDbType.Int, id)).ToList().FirstOrDefault() ?? new DbResult();
+
+        public DbResult markSupplierPaymentPosted(SupplierPaymentPostRequest r)
+        {
+            var parms = new[]
+            {
+                param("id", SqlDbType.Int, r.id),
+                param("posted", SqlDbType.Char, r.posted == "N" ? "N" : "Y"),
+                param("voucher_no", SqlDbType.NVarChar, r.voucher_no),
+                param("user", SqlDbType.Int, r.user),
+            };
+            return db.Set<DbResult>().FromSqlRaw("EXEC dbo.markSupplierPaymentPosted @id, @posted, @voucher_no, @user", parms)
+                .ToList().FirstOrDefault() ?? new DbResult();
+        }
+
+        /// <summary>Runs a period list procedure (@from_date / @to_date, optional @shop) and returns its rows as dictionaries.</summary>
+        private List<Dictionary<string, object?>> readRows(string proc, PurchaseAdvanceFilter filter, bool withShop)
         {
             var to = (filter.to_date ?? IndiaTime.Today).Date;
             var from = (filter.from_date ?? to.AddMonths(-3)).Date;
             if (from > to) (from, to) = (to, from);
             var rows = new List<Dictionary<string, object?>>();
             using var cn = new SqlConnection(db.Database.GetConnectionString());
-            using var cmd = new SqlCommand("dbo.getSupplierAdvancePayments", cn) { CommandType = CommandType.StoredProcedure, CommandTimeout = 30 };
+            using var cmd = new SqlCommand(proc, cn) { CommandType = CommandType.StoredProcedure, CommandTimeout = 30 };
+            if (withShop) cmd.Parameters.Add(param("@shop", SqlDbType.Int, filter.shop));
             cmd.Parameters.Add(param("@from_date", SqlDbType.Date, from));
             cmd.Parameters.Add(param("@to_date", SqlDbType.Date, to));
             cn.Open();
