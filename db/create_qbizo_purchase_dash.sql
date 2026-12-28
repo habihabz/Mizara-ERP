@@ -39,6 +39,16 @@ ELSE
     PRINT 'Run create_mobile_menus.sql first (MobileMenus missing).';
 GO
 
-SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link = 'qbizo-purchases';
+-- Offline ERP > Over-purchased Items (route qbizo-overstock, report overPurchase): admin role; the staff app opens it from the Purchase Dashboard.
+DECLARE @menuId2 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-overstock')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Over-purchased Items', 'qbizo-overstock', '', @menuId2, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-overstock' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock');
 SELECT mm_id, mm_key, mm_name FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash';
 GO

@@ -5,6 +5,7 @@
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">Purchase Dashboard</li>
       <li class="pd-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-overstock" title="Items bought that hold more stock than they sell"><i class="fa fa-cubes"></i> Over-purchased items</a>
         <span class="pd-last" *ngIf="kpi?.last_purchase">Last purchase {{ dayShort(kpi.last_purchase) }}</span>
         <button type="button" class="btn btn-success btn-sm" (click)="load(); loadWeeks()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>

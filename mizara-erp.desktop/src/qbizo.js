@@ -844,6 +844,74 @@ const REPORTS = {
       WHERE m.TransactionID = @id AND m.VoucherType = @days AND ISNULL(m.IsDeleted, 0) = 0
       ORDER BY im.ItemName;`,
   },
+  // Over-purchased items (same as QbizoRepository.cs "overPurchase").
+  overPurchase: {
+    params: p => ({ ...range(p), days: int(p.days, 7, 180, 30), cover: int(p.cover, 7, 365, 60) }),
+    sql: `${RU}
+      -- Over-purchased items: bought in [@from, @to] (purchases less purchase returns) and still holding more stock than
+      -- @cover days of sales at the average daily sales of the last @days (days before the first sale are not counted).
+      -- Excess = stock − sales per day × @cover (all of the stock when the item has no sales in the period). Cost per unit =
+      -- the average cost on the purchase bills of the period.
+      DECLARE @today DATE = CAST(GETDATE() AS DATE);
+      DECLARE @start DATE = DATEADD(DAY, 1 - @days, @today);
+      DECLARE @firstSale DATE = (SELECT CAST(MIN(TransactionDate) AS DATE) FROM dbo.StockMovement WHERE VoucherType = 1 AND ISNULL(IsDeleted, 0) = 0);
+      DECLARE @effStart DATE = CASE WHEN @firstSale > @start THEN @firstSale ELSE @start END;
+      DECLARE @effDays INT = CASE WHEN DATEDIFF(DAY, @effStart, @today) + 1 < 1 THEN 1 ELSE DATEDIFF(DAY, @effStart, @today) + 1 END;
+      ;WITH pb AS (SELECT ItemID,
+                          SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) ELSE -ABS(BaseQuantity) END) AS bought,
+                          SUM(CASE WHEN VoucherType = 2 THEN 1 ELSE -1 END * ABS(BaseQuantity) * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice)) AS bought_value,
+                          SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) * ISNULL(NULLIF(BaseUnitCost, 0), BaseUnitPrice) ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) ELSE 0 END), 0) AS unit_cost,
+                          COUNT(DISTINCT CASE WHEN VoucherType = 2 THEN TransactionID END) AS bills,
+                          MIN(CASE WHEN VoucherType = 2 THEN TransactionDate END) AS first_buy,
+                          MAX(CASE WHEN VoucherType = 2 THEN TransactionDate END) AS last_buy
+                   FROM dbo.StockMovement
+                   WHERE VoucherType IN (2, 4) AND ISNULL(IsDeleted, 0) = 0 AND TransactionDate >= @from AND TransactionDate < DATEADD(DAY, 1, @to)
+                   GROUP BY ItemID HAVING SUM(CASE WHEN VoucherType = 2 THEN ABS(BaseQuantity) ELSE 0 END) > 0),
+      st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+             FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+             WHERE b.IsDeleted = 0 AND b.ItemID IN (SELECT ItemID FROM pb) GROUP BY b.ItemID),
+      sa AS (SELECT m.ItemID,
+                    SUM(CASE WHEN m.TransactionDate >= pb.first_buy THEN CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity ELSE -m.BaseQuantity END ELSE 0 END) AS sold_since,
+                    SUM(CASE WHEN m.TransactionDate >= @effStart THEN CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity ELSE -m.BaseQuantity END ELSE 0 END) AS sold_pace,
+                    MAX(CASE WHEN m.VoucherType = 1 THEN m.TransactionDate END) AS last_sale
+             FROM dbo.StockMovement m JOIN pb ON pb.ItemID = m.ItemID
+             WHERE m.VoucherType IN (1, 3) AND ISNULL(m.IsDeleted, 0) = 0 AND m.TransactionDate < DATEADD(DAY, 1, @today)
+             GROUP BY m.ItemID),
+      x AS (SELECT pb.*, ISNULL(st.stock, 0) AS stock, ISNULL(sa.sold_since, 0) AS sold_since,
+                   CASE WHEN ISNULL(sa.sold_pace, 0) > 0 THEN sa.sold_pace * 1.0 / @effDays ELSE 0 END AS avg_daily, sa.last_sale
+            FROM pb LEFT JOIN st ON st.ItemID = pb.ItemID LEFT JOIN sa ON sa.ItemID = pb.ItemID),
+      y AS (SELECT x.*, CASE WHEN x.avg_daily > 0 THEN x.stock / x.avg_daily END AS days_cover,
+                   FLOOR(x.stock - x.avg_daily * @cover) AS excess
+            FROM x WHERE x.stock > 0)
+      SELECT y.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
+             ISNULL(br.brand, N'GENERAL') AS brand, u.UnitCode AS unit,
+             ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CASE WHEN lp.LedgerID IS NOT NULL THEN CONCAT(N'Ledger ', lp.LedgerID) END) AS supplier,
+             y.bills, CAST(y.bought AS DECIMAL(18,3)) AS bought, CAST(y.bought_value AS DECIMAL(18,2)) AS bought_value, CAST(y.unit_cost AS DECIMAL(18,2)) AS unit_cost,
+             CONVERT(CHAR(10), y.first_buy, 120) AS first_buy, CONVERT(CHAR(10), y.last_buy, 120) AS last_buy,
+             CAST(y.sold_since AS DECIMAL(18,3)) AS sold_since,
+             CAST(CASE WHEN y.bought > 0 THEN y.sold_since * 100.0 / y.bought END AS DECIMAL(9,1)) AS sell_through,
+             CAST(y.avg_daily AS DECIMAL(18,3)) AS avg_daily, @effDays AS period_days,
+             CAST(y.stock AS DECIMAL(18,3)) AS stock, CAST(y.stock * ISNULL(y.unit_cost, 0) AS DECIMAL(18,2)) AS stock_value,
+             CAST(y.days_cover AS DECIMAL(18,0)) AS days_cover,
+             CAST(y.excess AS DECIMAL(18,0)) AS excess_qty, CAST(y.excess * ISNULL(y.unit_cost, 0) AS DECIMAL(18,2)) AS excess_value,
+             CONVERT(CHAR(10), y.last_sale, 120) AS last_sale,
+             CASE WHEN y.sold_since <= 0 THEN N'Not sold' WHEN y.avg_daily <= 0 THEN N'No recent sales'
+                  WHEN y.days_cover > @cover * 3 THEN N'Heavily over' ELSE N'Over' END AS status
+      FROM y
+      JOIN dbo.ItemMaster im ON im.ItemID = y.ItemID
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+      LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+      OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches ib2 JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = ib2.BrandID
+                   WHERE ib2.ItemID = y.ItemID AND ib2.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY ib2.ItemBatchID DESC) br
+      OUTER APPLY (SELECT TOP 1 m.LedgerID FROM dbo.StockMovement m
+                   WHERE m.ItemID = y.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0 AND m.TransactionDate >= @from AND m.TransactionDate < DATEADD(DAY, 1, @to)
+                   ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = lp.LedgerID
+      WHERE y.excess >= 1
+      ORDER BY y.excess * ISNULL(y.unit_cost, 0) DESC, y.excess DESC;`,
+  },
   // Reorder by supplier (same as QbizoRepository.cs "supplierReorder").
   supplierReorder: {
     params: p => ({ days: int(p.days, 7, 180, 30), within: int(p.within, 0, 90, 15), cover: int(p.cover, 7, 120, 30) }),

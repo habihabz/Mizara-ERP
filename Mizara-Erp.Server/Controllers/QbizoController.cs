@@ -37,6 +37,7 @@ namespace Mizara_Erp.Server.Controllers
             ["ageing"] = new[] { "stock_ageing", "weekly_offers" },
             ["purchaseDash"] = new[] { "purchase_dash" },
             ["purchaseBill"] = new[] { "purchase_dash" },
+            ["overPurchase"] = new[] { "purchase_dash" },
         };
 
         public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo, IMobileMenu _imm)

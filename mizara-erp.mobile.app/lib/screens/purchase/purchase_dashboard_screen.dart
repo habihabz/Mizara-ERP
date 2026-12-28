@@ -8,6 +8,7 @@ import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sales_provider.dart';
 import '../items/item_detail_screen.dart';
+import 'over_purchase_screen.dart';
 
 /// Purchase dashboard (Qbizo report "purchaseDash"; same as the web Offline ERP > Purchase Dashboard): purchases and
 /// purchase returns for a period vs the period before, per day, weekly comparison, by supplier / group / brand and the
@@ -202,6 +203,11 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       appBar: AppBar(
         title: const Text('Purchase Dashboard'),
         actions: [
+          IconButton(
+            tooltip: 'Over-purchased items',
+            icon: const Icon(Icons.inventory_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OverPurchaseScreen())),
+          ),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load),
         ],
         bottom: PreferredSize(preferredSize: const Size.fromHeight(52), child: _periodChips()),
@@ -243,6 +249,8 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               const SizedBox(height: 16),
               if (_weeks.isNotEmpty) ...[_section('WEEKLY COMPARISON', _weekly()), const SizedBox(height: 16)],
               if (_netSales != null) ...[_section('SALES VS PURCHASES', _svp()), const SizedBox(height: 16)],
+              _overLink(),
+              const SizedBox(height: 16),
               _section('PURCHASES BY', _byList()),
               const SizedBox(height: 16),
               _section('PURCHASE BILLS', _billList()),
@@ -559,6 +567,35 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       const SizedBox(width: 5),
       Text(t, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
     ],
+  );
+
+  Widget _overLink() => Material(
+    color: AppTheme.warning.withValues(alpha: 0.10),
+    borderRadius: BorderRadius.circular(14),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const OverPurchaseScreen())),
+      child: const Padding(
+        padding: EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.inventory_rounded, color: AppTheme.warning),
+            SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Over-purchased items', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                  Text('Bought more than they sell: excess pieces and their value',
+                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+          ],
+        ),
+      ),
+    ),
   );
 
   // ─── sales vs purchases ───
