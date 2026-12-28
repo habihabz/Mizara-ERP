@@ -78,6 +78,8 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
       if (_billSupplier != null && !_suppliers.any((x) => Fmt.toInt(x['supplier_id']) == Fmt.toInt(_billSupplier!['supplier_id']))) {
         _billSupplier = null;
       }
+      // show the purchase figures now; the sales comparison (reads every sales line) fills in when it arrives
+      if (mounted) setState(() => _loading = false);
       // sales for the same period; the purchase figures still show when these cannot be read
       try {
         final sales = await Future.wait([

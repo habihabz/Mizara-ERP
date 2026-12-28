@@ -145,6 +145,8 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     this.brands = s[4] || [];
     this.bills = s[5] || [];
     if (this.billSupplier && !this.suppliers.some(x => +x.supplier_id === +this.billSupplier.supplier_id)) this.billSupplier = null;
+    this.supTotal = this.makeSupTotal();
+    this.filterBills();
     this.buildSvp(null, null);
     setTimeout(() => this.drawCharts(), 30);
     if (this.svpWanted) this.loadSvp();
@@ -164,7 +166,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     // the period changed meanwhile: read it again for the new period (once its summary is in)
     if (period !== this.from + '|' + this.to) { if (this.kpi && !this.loading) this.loadSvp(); return; }
     this.buildSvp(sd.ok ? sd.sets?.[0] || [] : null, sm.ok ? sm.sets?.[0] || [] : null);
-    setTimeout(() => this.drawSvp(), 30);
   }
 
   /** Every day of the period (days with no purchase show as 0) unless the period is long. */
@@ -222,11 +223,9 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     const cost = s('cost'), purchases = s('purchases');
     this.svpTotal = rows.length ? [{ name: `Total (${rows.length})`, sold: s('sold'), sales: s('sales'), cost, bought: s('bought'), purchases,
       diff: purchases - cost, ratio: cost > 0 ? purchases * 100 / cost : null }] : [];
-    setTimeout(() => this.drawSvpBy(), 30);
   }
   svpRowStyle = (p: any): any => p.node.rowPinned ? { background: TEAL, color: '#fff', fontWeight: 'bold' } : null;
   setSvpBy(b: 'category' | 'group' | 'brand') { this.svpBy = b; this.applySvp(); }
-  setSvpView(v: 'table' | 'graph') { this.svpView = v; setTimeout(() => this.drawSvpBy(), 30); }
   get svpByLabel(): string { return this.svpBy === 'category' ? 'Category' : this.svpBy === 'brand' ? 'Brand' : 'Group'; }
 
   private svpColCache: { [k: string]: ColDef[] } = {};
@@ -261,17 +260,16 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
   }
 
   // ───────── by supplier / group / brand ─────────
-  get byRows(): any[] { return this.by === 'group' ? this.groups : this.by === 'brand' ? this.brands : this.suppliers; }
-  get byTotal(): any[] {
-    const rows = this.byRows;
+  // Grid inputs are plain fields set once per load: a getter that returns a new array on every change detection makes
+  // AG Grid reset its rows, which runs change detection again — the page froze on "Reading Qbizo…".
+  supTotal: any[] = [];
+  private makeSupTotal(): any[] {
+    const rows = this.suppliers;
     if (!rows.length) return [];
     const s = (k: string) => rows.reduce((t, r) => t + Number(r[k] || 0), 0);
-    const name = `Total (${rows.length})`;
-    return [{ supplier: name, item_group: name, brand: name, bills: this.kpi?.bills, items: this.kpi?.items, qty: s('qty'),
-      purchases: s('purchases'), returns: s('returns'), net: s('net'), suppliers: this.kpi?.suppliers, _total: true }];
+    return [{ supplier: `Total (${rows.length})`, bills: this.kpi?.bills, items: this.kpi?.items, qty: s('qty'),
+      purchases: s('purchases'), returns: s('returns'), net: s('net'), _total: true }];
   }
-  setBy(b: By) { this.by = b; setTimeout(() => this.drawBy(), 30); }
-  setView(v: 'table' | 'graph') { this.view = v; setTimeout(() => this.drawBy(), 30); }
 
   private colCache: { [k: string]: ColDef[] } = {};
   get byCols(): ColDef[] { return this.colCache[this.by] ??= this.buildCols(this.by); }
@@ -305,18 +303,18 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
     if (e.node.rowPinned || this.by !== 'supplier') return;
     this.billSupplier = e.data;
     this.showBills = true;
+    this.filterBills();
     setTimeout(() => document.getElementById('pd-bills')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
   }
 
   // ───────── bills ─────────
-  get billRows(): any[] {
-    return this.bills.filter(b => (!this.billSupplier || +b.supplier_id === +this.billSupplier.supplier_id) && (this.billType === 'All' || b.type === this.billType));
-  }
-  get billTotal(): any[] {
-    const rows = this.billRows;
-    if (!rows.length) return [];
-    return [{ supplier: `Total (${rows.length} bills)`, lines: rows.reduce((t, b) => t + +b.lines, 0), qty: rows.reduce((t, b) => t + +b.qty, 0),
-      amount: rows.reduce((t, b) => t + (b.type === 'Return' ? -1 : 1) * +b.amount, 0) }];
+  billList: any[] = [];
+  billSum: any[] = [];
+  filterBills() {
+    const rows = this.bills.filter(b => (!this.billSupplier || +b.supplier_id === +this.billSupplier.supplier_id) && (this.billType === 'All' || b.type === this.billType));
+    this.billList = rows;
+    this.billSum = rows.length ? [{ supplier: `Total (${rows.length} bills)`, lines: rows.reduce((t, b) => t + +b.lines, 0), qty: rows.reduce((t, b) => t + +b.qty, 0),
+      amount: rows.reduce((t, b) => t + (b.type === 'Return' ? -1 : 1) * +b.amount, 0) }] : [];
   }
   billCols: ColDef[] = [
     { headerName: 'Date', field: 'date', minWidth: 110, valueFormatter: p => p.node?.rowPinned ? '' : `${this.dayShort(p.value)} ${p.data?.time || ''}` },
@@ -370,65 +368,6 @@ export class QbizoPurchasesComponent implements OnInit, OnDestroy {
         interaction: { mode: 'index', intersect: false },
         plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => c.dataset.yAxisID === 'y2' ? ` ${c.dataset.label}: ${c.raw}` : ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
         scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, y2: { position: 'right', beginAtZero: true, grid: { display: false }, title: { display: true, text: 'Bills' } }, x: { grid: { display: false } } },
-      },
-    });
-    const top = this.suppliers.slice(0, 7);
-    const rest = this.suppliers.slice(7).reduce((s, x) => s + Number(x.net || 0), 0);
-    this.draw('sup', {
-      type: 'doughnut',
-      data: { labels: [...top.map(x => this.cut(x.supplier, 22)), ...(rest ? ['Others'] : [])],
-              datasets: [{ data: [...top.map(x => x.net), ...(rest ? [rest] : [])], backgroundColor: PALETTE }] },
-      options: { cutout: '62%', plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.label}: ${this.money(c.raw)}` } } } },
-    });
-    this.drawBy();
-    this.drawSvp();
-  }
-  private drawSvp() {
-    if (!this.svp) return;
-    const d = this.svpDays;
-    this.draw('svp', {
-      type: 'bar',
-      data: { labels: d.map(x => this.dayShort(x.day)), datasets: [
-        { type: 'bar', label: 'Net sales', data: d.map(x => x.sales), backgroundColor: GREEN, borderRadius: 4, order: 2 },
-        { type: 'bar', label: 'Net purchases', data: d.map(x => x.purchases), backgroundColor: GOLD, borderRadius: 4, order: 2 },
-        { type: 'line', label: 'Cost of sales', data: d.map(x => x.cost), borderColor: TEAL, backgroundColor: TEAL, borderDash: [4, 4], pointRadius: 2, tension: .3, order: 0 }] },
-      options: {
-        interaction: { mode: 'index', intersect: false },
-        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
-        scales: { y: { beginAtZero: true, ticks: { callback: this.moneyTick } }, x: { grid: { display: false } } },
-      },
-    });
-    this.drawSvpBy();
-  }
-  private drawSvpBy() {
-    if (this.svpView !== 'graph') return;
-    const rows = this.svpRows.slice(0, 15);
-    this.draw('svp-by', {
-      type: 'bar',
-      data: { labels: rows.map(r => this.cut(r.name, 24)), datasets: [
-        { label: 'Cost of sales', data: rows.map(r => r.cost), backgroundColor: GREEN, borderRadius: 4 },
-        { label: 'Purchases', data: rows.map(r => r.purchases), backgroundColor: GOLD, borderRadius: 4 }] },
-      options: {
-        indexAxis: 'y',
-        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
-        scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } },
-      },
-    });
-  }
-  private drawBy() {
-    if (this.view !== 'graph') return;
-    const rows = this.byRows.slice(0, 15);
-    const name = (r: any) => this.cut(this.by === 'group' ? r.item_group : this.by === 'brand' ? r.brand : r.supplier, 24);
-    this.draw('by', {
-      type: 'bar',
-      data: { labels: rows.map(name), datasets: [
-        { label: 'Purchases', data: rows.map(r => r.purchases), backgroundColor: GREEN, borderRadius: 4 },
-        { label: 'Returns', data: rows.map(r => r.returns), backgroundColor: GOLD, borderRadius: 4 }] },
-      options: {
-        indexAxis: 'y',
-        plugins: { legend: { position: 'bottom' }, tooltip: { callbacks: { label: (c: any) => ` ${c.dataset.label}: ${this.money(c.raw)}` } } },
-        scales: { x: { ticks: { callback: this.moneyTick } }, y: { grid: { display: false } } },
-        onClick: (_: any, els: any[]) => { if (els.length && this.by === 'supplier') { this.billSupplier = rows[els[0].index]; this.showBills = true; document.getElementById('pd-bills')?.scrollIntoView({ behavior: 'smooth' }); } },
       },
     });
   }
