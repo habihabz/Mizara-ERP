@@ -979,6 +979,116 @@ const REPORTS = {
       WHERE z.avg_daily <= 0 OR z.days_cover > @cover
       ORDER BY z.stock * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) DESC, z.stock DESC;`,
   },
+  // Dead stock (same as QbizoRepository.cs "deadStock").
+  deadStock: {
+    params: p => ({ days: int(p.days, 15, 730, 60) }),
+    sql: `${RU}
+      -- Dead stock: items with stock (Damage warehouse left out) and no sale for @days days or more: never sold, or the
+      -- last sale (less returns not counted) is @days or more days ago. Items that came in less than @days days ago are left
+      -- out (no time to sell yet). Idle days = since the last sale, else since the first purchase (or item creation).
+      -- Cost per unit = latest purchase cost, else the item's purchase price.
+      DECLARE @today DATE = CAST(GETDATE() AS DATE);
+      ;WITH st AS (SELECT b.ItemID, SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) AS stock
+                   FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                   WHERE b.IsDeleted = 0 GROUP BY b.ItemID HAVING SUM(CASE WHEN w.Name = N'Damage' THEN 0 ELSE ws.Stock END) > 0),
+      mv AS (SELECT m.ItemID,
+                    MIN(CASE WHEN m.VoucherType = 2 THEN m.TransactionDate END) AS first_buy,
+                    MAX(CASE WHEN m.VoucherType = 2 THEN m.TransactionDate END) AS last_buy,
+                    MAX(CASE WHEN m.VoucherType = 1 THEN m.TransactionDate END) AS last_sale,
+                    SUM(CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity WHEN m.VoucherType = 3 THEN -m.BaseQuantity ELSE 0 END) AS sold_total,
+                    COUNT(DISTINCT CASE WHEN m.VoucherType = 2 THEN m.TransactionID END) AS bills
+             FROM dbo.StockMovement m JOIN st ON st.ItemID = m.ItemID
+             WHERE m.VoucherType IN (1, 2, 3) AND ISNULL(m.IsDeleted, 0) = 0
+             GROUP BY m.ItemID),
+      x AS (SELECT st.ItemID, st.stock, mv.last_buy, mv.last_sale, ISNULL(mv.sold_total, 0) AS sold_total, ISNULL(mv.bills, 0) AS bills,
+                   CAST(ISNULL(mv.first_buy, im.CreatedDate) AS DATE) AS first_in
+            FROM st JOIN dbo.ItemMaster im ON im.ItemID = st.ItemID LEFT JOIN mv ON mv.ItemID = st.ItemID),
+      z AS (SELECT x.*, DATEDIFF(DAY, ISNULL(CAST(x.last_sale AS DATE), x.first_in), @today) AS idle FROM x
+            WHERE DATEDIFF(DAY, x.first_in, @today) >= @days)
+      SELECT z.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
+             ISNULL(br.brand, N'GENERAL') AS brand, u.UnitCode AS unit,
+             ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CASE WHEN lp.LedgerID IS NOT NULL THEN CONCAT(N'Ledger ', lp.LedgerID) END) AS supplier,
+             CAST(z.stock AS DECIMAL(18,3)) AS stock, CAST(ISNULL(lp.cost, pr.PurchasePrice) AS DECIMAL(18,2)) AS unit_cost,
+             CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price,
+             CAST(z.stock * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) AS DECIMAL(18,2)) AS stock_value,
+             CAST(z.stock * ISNULL(pr.SalesPrice, 0) AS DECIMAL(18,2)) AS sell_value,
+             CAST(z.sold_total AS DECIMAL(18,3)) AS sold_total, z.bills,
+             CONVERT(CHAR(10), z.first_in, 120) AS first_in, CONVERT(CHAR(10), z.last_buy, 120) AS last_buy, CONVERT(CHAR(10), z.last_sale, 120) AS last_sale,
+             z.idle AS idle_days, DATEDIFF(DAY, z.first_in, @today) AS age_days,
+             CASE WHEN z.idle >= 365 THEN N'Over a year' WHEN z.idle >= 180 THEN N'6–12 months' WHEN z.idle >= 90 THEN N'3–6 months' ELSE N'Under 3 months' END AS band,
+             CASE WHEN z.sold_total <= 0 AND z.last_sale IS NULL THEN N'Never sold' ELSE N'No recent sale' END AS status
+      FROM z
+      JOIN dbo.ItemMaster im ON im.ItemID = z.ItemID
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+      LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+      OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches ib2 JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = ib2.BrandID
+                   WHERE ib2.ItemID = z.ItemID AND ib2.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY ib2.ItemBatchID DESC) br
+      OUTER APPLY (SELECT TOP 1 m.LedgerID, NULLIF(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice), 0) AS cost FROM dbo.StockMovement m
+                   WHERE m.ItemID = z.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0
+                   ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = lp.LedgerID
+      OUTER APPLY (SELECT TOP 1 ip.SalesPrice, ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                   WHERE b.ItemID = z.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID
+                   ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr
+      WHERE z.idle >= @days
+      ORDER BY z.stock * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) DESC, z.idle DESC;`,
+  },
+  // Negative stock (same as QbizoRepository.cs "negativeStock").
+  negativeStock: {
+    params: () => ({}),
+    sql: `${RU}
+      -- Negative stock: items with a stock row below zero in any warehouse / batch (usually sold before the purchase was
+      -- entered, or sold from the wrong batch / warehouse). negative_qty = the sum of the rows below zero; stock = the item's
+      -- total over all warehouses. Item negative = the total is below zero (a purchase or stock entry is missing); Batch /
+      -- warehouse only = the item has enough stock elsewhere (stock sits in another batch / warehouse). Short value =
+      -- negative pieces × latest purchase cost, else the item's purchase price.
+      ;WITH ws AS (SELECT b.ItemID, ws.WarehouseID, ISNULL(w.Name, CONCAT(N'Warehouse ', ws.WarehouseID)) AS wh, ws.Stock
+                   FROM dbo.WarehouseStocks ws JOIN dbo.ItemBatches b ON b.ItemBatchID = ws.ItemBatchID LEFT JOIN dbo.Warehouse w ON w.WarehouseID = ws.WarehouseID
+                   WHERE b.IsDeleted = 0),
+      neg AS (SELECT ItemID, SUM(Stock) AS negative_qty, COUNT(*) AS rows_negative FROM ws WHERE Stock < 0 GROUP BY ItemID),
+      tot AS (SELECT ws.ItemID, SUM(ws.Stock) AS stock FROM ws JOIN neg ON neg.ItemID = ws.ItemID GROUP BY ws.ItemID),
+      whn AS (SELECT n.ItemID, STUFF((SELECT N', ' + x.wh + N' ' + CAST(CAST(SUM(x.Stock) AS DECIMAL(18,0)) AS NVARCHAR(20))
+                                      FROM ws x WHERE x.ItemID = n.ItemID AND x.Stock < 0 GROUP BY x.wh ORDER BY x.wh FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)'), 1, 2, N'') AS warehouses
+              FROM neg n),
+      mv AS (SELECT m.ItemID,
+                    MAX(CASE WHEN m.VoucherType = 2 THEN m.TransactionDate END) AS last_buy,
+                    MAX(CASE WHEN m.VoucherType = 1 THEN m.TransactionDate END) AS last_sale,
+                    SUM(CASE WHEN m.VoucherType = 1 THEN m.BaseQuantity WHEN m.VoucherType = 3 THEN -m.BaseQuantity ELSE 0 END) AS sold_total,
+                    SUM(CASE WHEN m.VoucherType = 2 THEN m.BaseQuantity WHEN m.VoucherType = 4 THEN -ABS(m.BaseQuantity) ELSE 0 END) AS bought_total
+             FROM dbo.StockMovement m JOIN neg ON neg.ItemID = m.ItemID
+             WHERE m.VoucherType IN (1, 2, 3, 4) AND ISNULL(m.IsDeleted, 0) = 0
+             GROUP BY m.ItemID)
+      SELECT n.ItemID AS item_id, im.ItemCode AS code, im.ItemName AS item, pc.CategoryName AS category, pg.GroupName AS item_group,
+             ISNULL(br.brand, N'GENERAL') AS brand, u.UnitCode AS unit,
+             ISNULL(NULLIF(LTRIM(RTRIM(sp.PersonName)), N''), CASE WHEN lp.LedgerID IS NOT NULL THEN CONCAT(N'Ledger ', lp.LedgerID) END) AS supplier,
+             CAST(n.negative_qty AS DECIMAL(18,3)) AS negative_qty, n.rows_negative, whn.warehouses,
+             CAST(t.stock AS DECIMAL(18,3)) AS stock,
+             CAST(ISNULL(lp.cost, pr.PurchasePrice) AS DECIMAL(18,2)) AS unit_cost, CAST(pr.SalesPrice AS DECIMAL(18,2)) AS sell_price,
+             CAST(-n.negative_qty * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) AS DECIMAL(18,2)) AS short_value,
+             CAST(ISNULL(mv.bought_total, 0) AS DECIMAL(18,3)) AS bought_total, CAST(ISNULL(mv.sold_total, 0) AS DECIMAL(18,3)) AS sold_total,
+             CONVERT(CHAR(10), mv.last_buy, 120) AS last_buy, CONVERT(CHAR(10), mv.last_sale, 120) AS last_sale,
+             CASE WHEN t.stock < 0 THEN CASE WHEN mv.last_buy IS NULL THEN N'Never purchased' ELSE N'Item negative' END
+                  ELSE N'Batch / warehouse only' END AS status
+      FROM neg n
+      JOIN tot t ON t.ItemID = n.ItemID
+      JOIN whn ON whn.ItemID = n.ItemID
+      JOIN dbo.ItemMaster im ON im.ItemID = n.ItemID
+      LEFT JOIN mv ON mv.ItemID = n.ItemID
+      LEFT JOIN dbo.ProductGroup pg ON pg.GrouptID = im.ProductGrouptID
+      LEFT JOIN dbo.ProductCategory pc ON pc.CategoryID = pg.CategoryID
+      LEFT JOIN dbo.Units u ON u.UnitID = im.BaseUnitID
+      OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(gm.Name)) AS brand FROM dbo.ItemBatches ib2 JOIN dbo.GeneralMaster gm ON gm.GeneralMasterID = ib2.BrandID
+                   WHERE ib2.ItemID = n.ItemID AND ib2.IsDeleted = 0 AND LTRIM(RTRIM(ISNULL(gm.Name, N''))) NOT IN (N'', N'GENERAL') ORDER BY ib2.ItemBatchID DESC) br
+      OUTER APPLY (SELECT TOP 1 m.LedgerID, NULLIF(ISNULL(NULLIF(m.BaseUnitCost, 0), m.BaseUnitPrice), 0) AS cost FROM dbo.StockMovement m
+                   WHERE m.ItemID = n.ItemID AND m.VoucherType = 2 AND ISNULL(m.IsDeleted, 0) = 0
+                   ORDER BY m.TransactionDate DESC, m.TransactionID DESC) lp
+      LEFT JOIN dbo.Persons sp ON sp.LedgerID = lp.LedgerID
+      OUTER APPLY (SELECT TOP 1 ip.SalesPrice, ip.PurchasePrice FROM dbo.ItemPrices ip JOIN dbo.ItemBatches b ON b.ItemBatchID = ip.ItemBatchID
+                   WHERE b.ItemID = n.ItemID AND b.IsDeleted = 0 AND ip.IsDeleted = 0 AND ip.UnitID = im.BaseUnitID
+                   ORDER BY ip.PriceCategoryID, b.ItemBatchID DESC) pr
+      ORDER BY CASE WHEN t.stock < 0 THEN 0 ELSE 1 END, -n.negative_qty * ISNULL(ISNULL(lp.cost, pr.PurchasePrice), 0) DESC, n.negative_qty;`,
+  },
   // Reorder by supplier (same as QbizoRepository.cs "supplierReorder").
   supplierReorder: {
     params: p => ({ days: int(p.days, 7, 180, 30), within: int(p.within, 0, 90, 15), cover: int(p.cover, 7, 120, 30) }),

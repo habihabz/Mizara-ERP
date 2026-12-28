@@ -8,6 +8,8 @@ import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/sales_provider.dart';
 import '../items/item_detail_screen.dart';
+import '../stock/dead_stock_screen.dart';
+import '../stock/negative_stock_screen.dart';
 import '../stock/slow_moving_screen.dart';
 import 'over_purchase_screen.dart';
 
@@ -236,6 +238,10 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               _overLink(),
               const SizedBox(height: 8),
               _slowLink(),
+              const SizedBox(height: 8),
+              _deadLink(),
+              const SizedBox(height: 8),
+              _negativeLink(),
               const SizedBox(height: 16),
               _section('PURCHASES BY SUPPLIER', _byList()),
               const SizedBox(height: 16),
@@ -555,29 +561,37 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
     ],
   );
 
-  Widget _slowLink() => Material(
-    color: AppTheme.danger.withValues(alpha: 0.08),
+  Widget _slowLink() => _reportLink(Icons.hourglass_bottom_rounded, AppTheme.danger, 'Slow-moving items',
+      'Stock that sells slowly or not at all, and its value', const SlowMovingScreen());
+
+  Widget _deadLink() => _reportLink(Icons.inventory_2_outlined, AppTheme.warning, 'Dead stock',
+      'Items with no sale for 60+ days, and what they cost', const DeadStockScreen());
+
+  Widget _negativeLink() => _reportLink(Icons.remove_circle_outline, AppTheme.danger, 'Negative stock',
+      'Items with stock below zero: missing purchases or wrong batch', const NegativeStockScreen());
+
+  Widget _reportLink(IconData icon, Color color, String title, String sub, Widget screen) => Material(
+    color: color.withValues(alpha: 0.08),
     borderRadius: BorderRadius.circular(14),
     child: InkWell(
       borderRadius: BorderRadius.circular(14),
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SlowMovingScreen())),
-      child: const Padding(
-        padding: EdgeInsets.all(14),
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            Icon(Icons.hourglass_bottom_rounded, color: AppTheme.danger),
-            SizedBox(width: 12),
+            Icon(icon, color: color),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Slow-moving items', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
-                  Text('Stock that sells slowly or not at all, and its value',
-                      style: TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                  Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                  Text(sub, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
+            const Icon(Icons.chevron_right_rounded, color: AppTheme.textMuted),
           ],
         ),
       ),

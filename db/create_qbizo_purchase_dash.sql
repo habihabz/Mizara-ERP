@@ -59,6 +59,26 @@ SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
 WHERE m.m_link = 'qbizo-slow-moving' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
 GO
 
-SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock', 'qbizo-slow-moving');
+-- Offline ERP > Dead Stock (route qbizo-dead-stock): admin role; the staff app opens it from Stock Ageing / Purchase Dashboard.
+DECLARE @menuId4 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-dead-stock')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Dead Stock', 'qbizo-dead-stock', '', @menuId4, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-dead-stock' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+-- Offline ERP > Negative Stock (route qbizo-negative-stock): admin role; the staff app opens it from Stock Ageing / Purchase Dashboard.
+DECLARE @menuId5 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-negative-stock')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Negative Stock', 'qbizo-negative-stock', '', @menuId5, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-negative-stock' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock', 'qbizo-slow-moving', 'qbizo-dead-stock', 'qbizo-negative-stock');
 SELECT mm_id, mm_key, mm_name FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash';
 GO

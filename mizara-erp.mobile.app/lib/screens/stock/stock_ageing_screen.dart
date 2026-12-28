@@ -3,6 +3,8 @@ import '../../core/services/qbizo_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../items/item_detail_screen.dart';
+import 'dead_stock_screen.dart';
+import 'negative_stock_screen.dart';
 import 'slow_moving_screen.dart';
 
 /// An ageing-days choice: only pieces [min]..[max] days old (null = no limit).
@@ -150,10 +152,15 @@ class _StockAgeingScreenState extends State<StockAgeingScreen> {
       appBar: AppBar(
         title: const Text('Stock Ageing'),
         actions: [
-          IconButton(
-            tooltip: 'Slow-moving items',
-            icon: const Icon(Icons.hourglass_bottom_rounded),
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SlowMovingScreen())),
+          PopupMenuButton<Widget>(
+            tooltip: 'Stock reports',
+            icon: const Icon(Icons.assessment_outlined),
+            onSelected: (screen) => Navigator.push(context, MaterialPageRoute(builder: (_) => screen)),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: SlowMovingScreen(), child: ListTile(leading: Icon(Icons.hourglass_bottom_rounded), title: Text('Slow-moving items'))),
+              PopupMenuItem(value: DeadStockScreen(), child: ListTile(leading: Icon(Icons.inventory_2_outlined), title: Text('Dead stock'))),
+              PopupMenuItem(value: NegativeStockScreen(), child: ListTile(leading: Icon(Icons.remove_circle_outline), title: Text('Negative stock'))),
+            ],
           ),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load),
         ],

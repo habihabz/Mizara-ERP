@@ -1,0 +1,78 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb sm-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Negative Stock</li>
+      <li class="sm-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-dead-stock" title="Items with no sale for a long time"><i class="fa fa-archive"></i> Dead stock</a>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="sm-kpis" *ngIf="rows.length">
+      <div class="kpi main"><small>Short value</small><b>{{ money(shortValue) }}</b><span class="sub">{{ num(-pieces) }} pieces below zero</span></div>
+      <div class="kpi"><small>Item stock negative</small><b class="text-danger">{{ count('Item negative') + count('Never purchased') }}</b>
+        <span class="sub">{{ count('Never purchased') }} never purchased · enter the missing purchase</span></div>
+      <div class="kpi"><small>Batch / warehouse only</small><b class="text-warning">{{ count('Batch / warehouse only') }}</b><span class="sub">stock is in another batch or warehouse</span></div>
+      <div class="kpi"><small>Items listed</small><b>{{ filtered.length }}</b><span class="sub">of {{ rows.length }} with a row below zero</span></div>
+    </div>
+
+    <div class="x_panel" *ngIf="rows.length || !loading">
+      <div class="sm-ph">
+        <div class="sm-tabs">
+          <button type="button" [class.on]="view === 'items'" (click)="setView('items')"><i class="fa fa-list"></i> Items</button>
+          <button type="button" [class.on]="view === 'supplier'" (click)="setView('supplier')"><i class="fa fa-truck"></i> By supplier</button>
+          <button type="button" [class.on]="view === 'group'" (click)="setView('group')"><i class="fa fa-sitemap"></i> By group</button>
+          <button type="button" [class.on]="view === 'brand'" (click)="setView('brand')"><i class="fa fa-tag"></i> By brand</button>
+        </div>
+        <div class="sm-tools">
+          <select class="form-control form-control-sm" [(ngModel)]="status" (change)="apply()">
+            <option value="All">All statuses</option><option *ngFor="let s of statuses">{{ s }}</option></select>
+          <input type="text" class="form-control form-control-sm sm-search" [(ngModel)]="search" (input)="apply()" placeholder="Search item, code, group, brand, supplier or warehouse">
+          <div class="sm-seg">
+            <button type="button" [class.on]="show === 'table'" (click)="setShow('table')"><i class="fa fa-table"></i> Table</button>
+            <button type="button" [class.on]="show === 'graph'" (click)="setShow('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="text-muted sm-empty" *ngIf="!loading && !error && !filtered.length">
+        {{ rows.length ? 'No item matches the filter.' : 'No negative stock: every warehouse and batch is at zero or above.' }}</div>
+
+      <ng-container *ngIf="show === 'table' && filtered.length">
+        <ng-container *ngIf="view === 'items'">
+          <div class="text-right mb-1"><button type="button" class="btn btn-light btn-sm" (click)="exportCsv(itemGrid)"><i class="fa fa-download"></i> CSV</button></div>
+          <ag-grid-angular #itemGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 560px;"
+            [rowData]="filtered" [columnDefs]="cols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="total" [getRowStyle]="rowStyle"
+            [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+            (rowClicked)="onRow($event)" (gridReady)="fit($event)"></ag-grid-angular>
+        </ng-container>
+        <ag-grid-angular *ngIf="view !== 'items'" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 520px;"
+          [rowData]="groupRows" [columnDefs]="groupCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="groupTotal" [getRowStyle]="rowStyle"
+          [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onGroupRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      </ng-container>
+      <ng-container *ngIf="show === 'graph' && filtered.length">
+        <div class="text-right mb-1"><small class="text-muted mr-2">Top 15 by short value</small>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart()" title="Download PNG"><i class="fa fa-download"></i></button></div>
+        <div class="sm-chart"><canvas id="ns-graph"></canvas></div>
+      </ng-container>
+
+      <div class="sm-note">Items with a warehouse / batch stock row below zero in Qbizo. Item negative: the item's total is below zero — usually sold before
+        the purchase was entered; enter the missing purchase or a stock adjustment. Batch / warehouse only: the item has stock elsewhere — sold from the
+        wrong batch or warehouse; move the stock. Short value = negative pieces × latest purchase cost. Click an item to open it.</div>
+    </div>
+  </ng-container>
+
+  <div class="sm-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

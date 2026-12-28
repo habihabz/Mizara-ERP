@@ -1,0 +1,87 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb sm-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Dead Stock</li>
+      <li class="sm-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-slow-moving" title="Items that sell slowly"><i class="fa fa-hourglass-end"></i> Slow-moving</a>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-negative-stock" title="Items with stock below zero"><i class="fa fa-minus-circle"></i> Negative stock</a>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel sm-filter">
+      <label title="Items with no sale for this many days (and in stock at least that long)">No sale for at least
+        <select class="form-control form-control-sm" [(ngModel)]="days" (change)="load()">
+          <option *ngFor="let d of [30, 45, 60, 90, 180, 365]" [ngValue]="d">{{ d }} days</option></select></label>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="sm-kpis" *ngIf="rows.length">
+      <div class="kpi main"><small>Dead stock value</small><b>{{ money(stockValue) }}</b><span class="sub">{{ num(pieces) }} pieces · {{ money(sellValue) }} at MRP</span></div>
+      <div class="kpi"><small>Dead items</small><b>{{ filtered.length }}</b><span class="sub">no sale for {{ days }}+ days</span></div>
+      <div class="kpi"><small>Never sold</small><b class="text-danger">{{ count('Never sold') }}</b><span class="sub">{{ money(value('Never sold')) }} of stock</span></div>
+      <div class="kpi"><small>Idle 90+ days</small><b class="text-warning">{{ money(over90) }}</b><span class="sub">stock value with no sale for 3 months or more</span></div>
+    </div>
+
+    <div class="x_panel" *ngIf="rows.length || !loading">
+      <div class="sm-ph">
+        <div class="sm-tabs">
+          <button type="button" [class.on]="view === 'items'" (click)="setView('items')"><i class="fa fa-list"></i> Items</button>
+          <button type="button" [class.on]="view === 'band'" (click)="setView('band')"><i class="fa fa-hourglass-half"></i> By idle time</button>
+          <button type="button" [class.on]="view === 'supplier'" (click)="setView('supplier')"><i class="fa fa-truck"></i> By supplier</button>
+          <button type="button" [class.on]="view === 'group'" (click)="setView('group')"><i class="fa fa-sitemap"></i> By group</button>
+          <button type="button" [class.on]="view === 'brand'" (click)="setView('brand')"><i class="fa fa-tag"></i> By brand</button>
+        </div>
+        <div class="sm-tools">
+          <select class="form-control form-control-sm" [(ngModel)]="status" (change)="apply()">
+            <option value="All">All statuses</option><option *ngFor="let s of statuses">{{ s }}</option></select>
+          <select class="form-control form-control-sm" [(ngModel)]="band" (change)="apply()">
+            <option value="All">Any idle time</option><option *ngFor="let b of bands">{{ b }}</option></select>
+          <input type="text" class="form-control form-control-sm sm-search" [(ngModel)]="search" (input)="apply()" placeholder="Search item, code, group, brand or supplier">
+          <div class="sm-seg">
+            <button type="button" [class.on]="show === 'table'" (click)="setShow('table')"><i class="fa fa-table"></i> Table</button>
+            <button type="button" [class.on]="show === 'graph'" (click)="setShow('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="text-muted sm-empty" *ngIf="!loading && !error && !filtered.length">
+        {{ rows.length ? 'No item matches the filter.' : 'No dead stock: every item in stock sold within the last ' + days + ' days.' }}</div>
+
+      <ng-container *ngIf="show === 'table' && filtered.length">
+        <ng-container *ngIf="view === 'items'">
+          <div class="text-right mb-1"><button type="button" class="btn btn-light btn-sm" (click)="exportCsv(itemGrid)"><i class="fa fa-download"></i> CSV</button></div>
+          <ag-grid-angular #itemGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 560px;"
+            [rowData]="filtered" [columnDefs]="cols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="total" [getRowStyle]="rowStyle"
+            [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+            (rowClicked)="onRow($event)" (gridReady)="fit($event)"></ag-grid-angular>
+        </ng-container>
+        <ag-grid-angular *ngIf="view !== 'items'" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 520px;"
+          [rowData]="groupRows" [columnDefs]="groupCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="groupTotal" [getRowStyle]="rowStyle"
+          [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onGroupRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      </ng-container>
+      <ng-container *ngIf="show === 'graph' && filtered.length">
+        <div class="text-right mb-1"><small class="text-muted mr-2">Top 15 by stock value</small>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart()" title="Download PNG"><i class="fa fa-download"></i></button></div>
+        <div class="sm-chart"><canvas id="ds-graph"></canvas></div>
+      </ng-container>
+
+      <div class="sm-note">Items in stock (Damage warehouse left out) with no sale for {{ days }} days or more, or never sold; items that came in less than
+        {{ days }} days ago are left out. Idle = days since the last sale (since it came in when never sold). Value at the latest purchase cost.
+        Click an item to open it; click a group row to list its items.</div>
+    </div>
+  </ng-container>
+
+  <div class="sm-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading Qbizo…</div>
+</div>

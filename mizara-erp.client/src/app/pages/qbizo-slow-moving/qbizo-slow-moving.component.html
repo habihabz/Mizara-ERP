@@ -6,6 +6,7 @@
       <li class="breadcrumb-item active">Slow-moving Items</li>
       <li class="sm-bc-tools" *ngIf="ready">
         <a class="btn btn-light btn-sm" routerLink="/qbizo-ageing" title="Stock by age"><i class="fa fa-hourglass-half"></i> Stock ageing</a>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-dead-stock" title="Items with no sale for a long time"><i class="fa fa-archive"></i> Dead stock</a>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
       </li>
