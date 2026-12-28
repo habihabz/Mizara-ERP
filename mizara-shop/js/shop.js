@@ -1384,7 +1384,7 @@
     try { await loadRazorpay(); } catch { toast('Could not open the payment window. Check your connection.'); setTimeout(() => location.href = orderPage, 1500); return; }
     const rzp = new window.Razorpay({
       key: pay.key, amount: pay.amount, currency: pay.currency, name: pay.name, description: pay.description, order_id: pay.order_id,
-      prefill: pay.prefill || {}, theme: { color: '#360E1A' },
+      prefill: pay.prefill || {}, theme: { color: '#043325' },
       handler: async resp => {
         const v = await postJSON(`${ORD}/verify`, resp).catch(() => ({ ok: false }));
         location.href = orderPage + (v.ok ? '?paid=1' : '?verify=1');

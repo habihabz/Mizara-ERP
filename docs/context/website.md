@@ -1,6 +1,6 @@
 # Public shop website (`mizara-website`)
 
-Multi-page website for the shop at **https://mizarafancy.com**, with **all content managed from the ERP** (Website menu). Plain HTML/CSS/JS, no build step, brand **wine `#5A1A2B` (deep `#360E1A`) / gold `#CFA86E`** (`images/logo.png`, `logo-light.png` for dark backgrounds, `mark-light.png` hero "M", `icon.png` / `favicon.ico`).
+Multi-page website for the shop at **https://mizarafancy.com**, with **all content managed from the ERP** (Website menu). Plain HTML/CSS/JS, no build step, brand **green `#07533D` (deep `#043325`) / gold `#CFA86E`** (back to green on 28 Dec 2026 after the wine trial) (`images/logo.png`, `logo-light.png` for dark backgrounds, `mark-light.png` hero "M", `icon.png` / `favicon.ico`).
 
 ## Pages
 | Page | Shows |

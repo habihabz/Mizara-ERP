@@ -1,6 +1,6 @@
 # Online shop (`mizara-shop`) — https://shop.mizarafancy.com
 
-Customer-facing e-commerce site. Plain HTML/CSS/JS (no build step), same brand as the website (wine `#5A1A2B` / deep `#360E1A`, gold `#CFA86E`; dark wine header with `images/logo-light.png`, Cormorant Garamond + Jost). **Everything it sells comes from the ERP Catalog** (Products / Categories / Brands / Attributes, see business-rules.md "Catalog"); shop details and hero slides come from ERP > Website Content.
+Customer-facing e-commerce site. Plain HTML/CSS/JS (no build step), same brand as the website (green `#07533D` / deep `#043325`, gold `#CFA86E`; dark green header with `images/logo-light.png`, Cormorant Garamond + Jost). **Everything it sells comes from the ERP Catalog** (Products / Categories / Brands / Attributes, see business-rules.md "Catalog"); shop details and hero slides come from ERP > Website Content.
 
 ## Status
 | Phase | State |
