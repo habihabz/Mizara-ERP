@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../providers/dashboard_provider.dart';
 import 'business_ledger_screen.dart';
+import '../purchase/supplier_payments_screen.dart';
 import '../../widgets/kpi.dart';
 
 /// Cash & Bank: money in the cash box and the bank as the till (Qbizo) books it — cash / UPI / card sales,
@@ -90,6 +91,11 @@ class _CashBankScreenState extends State<CashBankScreen> {
       appBar: AppBar(
         title: const Text('Cash & Bank'),
         actions: [
+          IconButton(
+            tooltip: 'Supplier payments',
+            icon: const Icon(Icons.payments_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupplierPaymentsScreen())),
+          ),
           IconButton(
             tooltip: 'Business ledger',
             icon: const Icon(Icons.menu_book_rounded),

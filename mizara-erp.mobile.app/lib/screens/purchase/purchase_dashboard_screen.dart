@@ -11,6 +11,7 @@ import '../stock/dead_stock_screen.dart';
 import '../stock/negative_stock_screen.dart';
 import '../stock/slow_moving_screen.dart';
 import 'over_purchase_screen.dart';
+import 'supplier_payments_screen.dart';
 
 /// Purchase dashboard (Qbizo report "purchaseDash"; same as the web Offline ERP > Purchase Dashboard): purchases and
 /// purchase returns for a period vs the period before, per day, by supplier and the
@@ -186,6 +187,9 @@ class _PurchaseDashboardScreenState extends State<PurchaseDashboardScreen> {
               _deadLink(),
               const SizedBox(height: 8),
               _negativeLink(),
+              const SizedBox(height: 8),
+              _reportLink(Icons.payments_rounded, AppTheme.primary, 'Supplier payments',
+                  'Billed, paid and still owed per supplier, with statements', const SupplierPaymentsScreen()),
               const SizedBox(height: 16),
               _section('PURCHASES BY SUPPLIER', _byList()),
               const SizedBox(height: 16),

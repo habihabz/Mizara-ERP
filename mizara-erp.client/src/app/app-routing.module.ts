@@ -43,6 +43,7 @@ import { QbizoSlowMovingComponent } from './pages/qbizo-slow-moving/qbizo-slow-m
 import { QbizoDeadStockComponent } from './pages/qbizo-dead-stock/qbizo-dead-stock.component';
 import { QbizoNegativeStockComponent } from './pages/qbizo-negative-stock/qbizo-negative-stock.component';
 import { QbizoLedgerComponent } from './pages/qbizo-ledger/qbizo-ledger.component';
+import { QbizoSupplierPaymentsComponent } from './pages/qbizo-supplier-payments/qbizo-supplier-payments.component';
 import { ItemPhotosComponent } from './pages/item-photos/item-photos.component';
 import { QbizoCashBankComponent } from './pages/qbizo-cash-bank/qbizo-cash-bank.component';
 import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
@@ -127,6 +128,7 @@ const routes: Routes = [
       { path: 'qbizo-dead-stock', component: QbizoDeadStockComponent },
       { path: 'qbizo-negative-stock', component: QbizoNegativeStockComponent },
       { path: 'qbizo-ledger', component: QbizoLedgerComponent },
+      { path: 'qbizo-supplier-payments', component: QbizoSupplierPaymentsComponent },
       { path: 'qbizo-cash-bank', component: QbizoCashBankComponent },
 
       // Accounts

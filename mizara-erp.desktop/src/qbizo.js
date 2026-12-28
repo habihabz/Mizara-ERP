@@ -1175,6 +1175,86 @@ const REPORTS = {
       WHERE a.root = N'income' AND j.d >= @from
       GROUP BY a.name, a.grp HAVING SUM(j.cr - j.dr) <> 0 ORDER BY amount DESC;`,
   },
+  // Supplier payments (same as supplierPayments in QbizoRepository.cs): bills, returns, payments and balance per supplier.
+  supplierPayments: {
+    params: p => range(p),
+    sql: `${RU}
+      -- Supplier balance & payments for [@from, @to] from Qbizo accounts: supplier = account under the Accounts Payable group tree.
+      -- Owed = credit − debit (with the account opening balance, debit-positive). In the period: billed = credits of purchase
+      -- invoices (VoucherType 2), returned = debits of purchase returns (4), paid = every other debit (payments, journals),
+      -- other = every other credit (adjustments). balance = opening + billed − returned − paid + other (owed at @to).
+      -- Sets: 1 suppliers (with opening or activity), 2 payments in the period (newest first), 3 purchase bills in the period
+      -- (to match ERP purchase-money bills whose supplier name differs, by amount and date).
+      DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
+      DECLARE @g TABLE (GroupID INT PRIMARY KEY);
+      ;WITH t AS (SELECT GroupID FROM dbo.AccountGroups WHERE ISNULL(IsDeleted, 0) = 0 AND GroupName = N'Accounts Payable'
+                  UNION ALL
+                  SELECT c.GroupID FROM dbo.AccountGroups c JOIN t ON c.ParentID = t.GroupID WHERE ISNULL(c.IsDeleted, 0) = 0)
+      INSERT INTO @g SELECT DISTINCT GroupID FROM t;
+      DECLARE @a TABLE (AccountID BIGINT PRIMARY KEY, name NVARCHAR(200), opening DECIMAL(18,2));
+      INSERT INTO @a SELECT a.AccountID, LTRIM(RTRIM(a.Name)), -ISNULL(a.OpeningBalance, 0)
+      FROM dbo.Accounts a JOIN @g g ON g.GroupID = a.GroupID WHERE ISNULL(a.IsDeleted, 0) = 0;
+      DECLARE @j TABLE (AccountID BIGINT, d DATETIME, vt INT, vname NVARCHAR(100), vno NVARCHAR(60), dr DECIMAL(18,2), cr DECIMAL(18,2), nar NVARCHAR(300));
+      INSERT INTO @j SELECT j.LedgerID, h.JournalDate, h.VoucherType, h.VoucherName, CAST(h.VoucherNumber AS NVARCHAR(60)),
+             ISNULL(j.DebitAmount, 0), ISNULL(j.CreditAmount, 0), LEFT(LTRIM(RTRIM(ISNULL(NULLIF(j.Description, N''), h.Narration))), 300)
+      FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID JOIN @a a ON a.AccountID = j.LedgerID
+      WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate < @end;
+      SELECT x.supplier_id, x.supplier, x.opening, x.billed, x.returned, x.paid, x.other,
+             CAST(x.opening + x.billed - x.returned - x.paid + x.other AS DECIMAL(18,2)) AS balance, x.bills,
+             CONVERT(VARCHAR(10), x.last_bill, 120) AS last_bill, CONVERT(VARCHAR(10), x.last_paid, 120) AS last_paid
+      FROM (SELECT a.AccountID AS supplier_id, a.name AS supplier,
+                   CAST(a.opening + ISNULL(SUM(CASE WHEN j.d < @from THEN j.cr - j.dr END), 0) AS DECIMAL(18,2)) AS opening,
+                   CAST(ISNULL(SUM(CASE WHEN j.d >= @from AND j.vt = 2 THEN j.cr END), 0) AS DECIMAL(18,2)) AS billed,
+                   CAST(ISNULL(SUM(CASE WHEN j.d >= @from AND j.vt = 4 THEN j.dr END), 0) AS DECIMAL(18,2)) AS returned,
+                   CAST(ISNULL(SUM(CASE WHEN j.d >= @from AND j.vt <> 4 THEN j.dr END), 0) AS DECIMAL(18,2)) AS paid,
+                   CAST(ISNULL(SUM(CASE WHEN j.d >= @from AND j.vt NOT IN (2, 4) THEN j.cr END), 0) AS DECIMAL(18,2)) AS other,
+                   COUNT(CASE WHEN j.d >= @from AND j.vt = 2 AND j.cr > 0 THEN 1 END) AS bills,
+                   MAX(CASE WHEN j.vt = 2 AND j.cr > 0 THEN j.d END) AS last_bill,
+                   MAX(CASE WHEN j.vt NOT IN (2, 4) AND j.dr > 0 THEN j.d END) AS last_paid,
+                   COUNT(j.AccountID) AS n
+            FROM @a a LEFT JOIN @j j ON j.AccountID = a.AccountID
+            GROUP BY a.AccountID, a.name, a.opening) x
+      WHERE x.opening <> 0 OR x.billed <> 0 OR x.returned <> 0 OR x.paid <> 0 OR x.other <> 0
+      ORDER BY balance DESC, x.supplier;
+      SELECT TOP 500 CONVERT(VARCHAR(10), j.d, 120) AS date, j.AccountID AS supplier_id, a.name AS supplier, j.vname AS voucher, j.vno AS voucher_no,
+             CAST(j.dr AS DECIMAL(18,2)) AS amount, j.nar AS narration
+      FROM @j j JOIN @a a ON a.AccountID = j.AccountID
+      WHERE j.d >= @from AND j.vt <> 4 AND j.dr > 0
+      ORDER BY j.d DESC;
+      SELECT CONVERT(VARCHAR(10), j.d, 120) AS date, j.AccountID AS supplier_id, CAST(j.cr AS DECIMAL(18,2)) AS amount
+      FROM @j j WHERE j.d >= @from AND j.vt = 2 AND j.cr > 0;`
+  },
+  // One supplier's statement (same as supplierStatement in QbizoRepository.cs).
+  supplierStatement: {
+    params: p => ({ ...range(p), id: int(p.id, 1, 2147483647, 1) }),
+    sql: `${RU}
+      -- One supplier's statement (Qbizo account @id under Accounts Payable) for [@from, @to]: 1. supplier + owed before @from
+      -- (opening balance + credit − debit) and owed at @to  2. entries in the period, oldest first (bill_id = the purchase /
+      -- return TransactionID for purchaseBill, matched by voucher type, supplier and bill number, for purchases (2) / returns (4)).
+      DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
+      DECLARE @g TABLE (GroupID INT PRIMARY KEY);
+      ;WITH t AS (SELECT GroupID FROM dbo.AccountGroups WHERE ISNULL(IsDeleted, 0) = 0 AND GroupName = N'Accounts Payable'
+                  UNION ALL
+                  SELECT c.GroupID FROM dbo.AccountGroups c JOIN t ON c.ParentID = t.GroupID WHERE ISNULL(c.IsDeleted, 0) = 0)
+      INSERT INTO @g SELECT DISTINCT GroupID FROM t;
+      DECLARE @j TABLE (d DATETIME, vt INT, vname NVARCHAR(100), vno NVARCHAR(60), dr DECIMAL(18,2), cr DECIMAL(18,2), nar NVARCHAR(300));
+      INSERT INTO @j SELECT h.JournalDate, h.VoucherType, h.VoucherName, CAST(h.VoucherNumber AS NVARCHAR(60)),
+             ISNULL(j.DebitAmount, 0), ISNULL(j.CreditAmount, 0), LEFT(LTRIM(RTRIM(ISNULL(NULLIF(j.Description, N''), h.Narration))), 300)
+      FROM dbo.JournalDetails j JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID
+      WHERE j.LedgerID = @id AND h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate < @end;
+      SELECT a.AccountID AS supplier_id, LTRIM(RTRIM(a.Name)) AS supplier,
+             (SELECT TOP 1 COALESCE(NULLIF(LTRIM(RTRIM(p.Mobile)), N''), NULLIF(LTRIM(RTRIM(p.Phone)), N'')) FROM dbo.Persons p WHERE p.LedgerID = a.AccountID) AS phone,
+             CAST(-ISNULL(a.OpeningBalance, 0) + ISNULL((SELECT SUM(cr - dr) FROM @j WHERE d < @from), 0) AS DECIMAL(18,2)) AS opening,
+             CAST(-ISNULL(a.OpeningBalance, 0) + ISNULL((SELECT SUM(cr - dr) FROM @j), 0) AS DECIMAL(18,2)) AS closing
+      FROM dbo.Accounts a JOIN @g g ON g.GroupID = a.GroupID WHERE a.AccountID = @id AND ISNULL(a.IsDeleted, 0) = 0;
+      SELECT TOP 1000 CONVERT(VARCHAR(16), d, 120) AS date, vt, vname AS voucher, vno AS voucher_no,
+             b.TransactionID AS bill_id, dr AS debit, cr AS credit, nar AS narration
+      FROM @j x
+      OUTER APPLY (SELECT TOP 1 m.TransactionID FROM dbo.StockMovement m
+                   WHERE x.vt IN (2, 4) AND m.VoucherType = x.vt AND m.LedgerID = @id AND CAST(m.VoucherNumber AS NVARCHAR(60)) = x.vno
+                     AND ISNULL(m.IsDeleted, 0) = 0) b
+      WHERE x.d >= @from ORDER BY x.d, x.vno;`
+  },
   // Reorder by supplier (same as QbizoRepository.cs "supplierReorder").
   supplierReorder: {
     params: p => ({ days: int(p.days, 7, 180, 30), within: int(p.within, 0, 90, 15), cover: int(p.cover, 7, 120, 30) }),

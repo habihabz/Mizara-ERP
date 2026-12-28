@@ -1,0 +1,10 @@
+.sp-search { width: 200px !important; }
+.sp-check { justify-content: flex-end; }
+.sp-check span { font-size: 13px; color: #555; padding-bottom: 6px; white-space: nowrap; }
+.sp-t tbody tr { cursor: pointer; }
+.sp-t tbody tr.lg-sum { cursor: default; }
+.sp-t tr.sp-sel td { background: #e8f1ed; }
+.sp-t td, .sp-t th { white-space: nowrap; }
+.sp-st { position: sticky; top: 10px; }
+.sp-close { font-size: 26px; line-height: 1; }
+@media print { .sp-close { display: none !important; } }

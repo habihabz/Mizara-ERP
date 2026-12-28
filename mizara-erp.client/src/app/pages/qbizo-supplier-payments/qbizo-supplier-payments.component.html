@@ -1,0 +1,125 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb lg-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Supplier Payments</li>
+      <li class="lg-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-purchases" title="Purchase Dashboard"><i class="fa fa-truck"></i> Purchases</a>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-ledger" title="Business Ledger"><i class="fa fa-book"></i> Ledger</a>
+        <button type="button" class="btn btn-light btn-sm" (click)="print()" title="Print"><i class="fa fa-print"></i></button>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel lg-filter">
+      <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="load()"></label>
+      <label>Up to <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="load()"></label>
+      <label>Supplier <input type="search" class="form-control form-control-sm sp-search" placeholder="Search" [(ngModel)]="search" (ngModelChange)="filter()"></label>
+      <label class="sp-check"><span><input type="checkbox" [(ngModel)]="owedOnly" (ngModelChange)="filter()"> Only suppliers still owed</span></label>
+      <a href="javascript:;" class="lg-reset" *ngIf="from !== '2026-10-01'" (click)="reset()">from 1 Oct 2026</a>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+    <div class="alert alert-warning py-2" *ngIf="erpError"><i class="fa fa-exclamation-circle"></i> {{ erpError }}</div>
+
+    <ng-container *ngIf="tot">
+      <div class="lg-kpis">
+        <div class="kpi"><small>Suppliers</small><b>{{ rows.length }}</b><span>{{ tot.owing }} still owed</span></div>
+        <div class="kpi"><small>Billed</small><b class="gold">{{ money(tot.billed) }}</b><span>{{ tot.bills }} bills · returns {{ money(tot.returned) }}</span></div>
+        <div class="kpi"><small>Paid in Qbizo</small><b>{{ money(tot.paid) }}</b><span>payments entered in Qbizo</span></div>
+        <div class="kpi"><small>Paid from purchase money</small><b>{{ money(tot.erp_paid) }}</b><span>ERP, not posted in Qbizo</span></div>
+        <div class="kpi main"><small>Balance owed · {{ day(to) }}</small><b>{{ money(tot.balance) }}</b><span>opening {{ money(tot.opening) }}</span></div>
+      </div>
+      <p class="lg-note">Balance = opening + billed − returned − paid in Qbizo − paid from purchase money (ERP). Click a supplier for the statement.</p>
+
+      <div class="row">
+        <div [class.col-lg-7]="sel" [class.col-12]="!sel">
+          <div class="x_panel">
+            <h2 class="lg-h">Suppliers <small>{{ day(from) }} – {{ day(to) }}</small></h2>
+            <div class="text-muted p-2" *ngIf="!rows.length">No suppliers.</div>
+            <div class="table-responsive" *ngIf="rows.length">
+              <table class="table table-sm table-hover lg-t sp-t">
+                <thead><tr><th>Supplier</th><th class="text-right">Opening</th><th class="text-right">Billed</th><th class="text-right">Returned</th>
+                  <th class="text-right">Paid (Qbizo)</th><th class="text-right">Paid (purchase money)</th><th class="text-right">Balance</th>
+                  <th class="text-right">Bills</th><th>Last bill</th><th>Last paid</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let r of rows" (click)="open(r)" [class.sp-sel]="sel === r">
+                    <td>{{ r.supplier }} <span class="badge badge-light" *ngIf="!r.inQbizo" title="Only in purchase money (ERP)">ERP</span></td>
+                    <td class="text-right">{{ money(r.opening) }}</td>
+                    <td class="text-right">{{ money(r.billed) }}</td>
+                    <td class="text-right">{{ r.returned ? money(r.returned) : '' }}</td>
+                    <td class="text-right">{{ r.paid ? money(r.paid) : '' }}</td>
+                    <td class="text-right">{{ r.erp_paid ? money(r.erp_paid) : '' }}<small class="text-muted d-block" *ngIf="r.erp_posted">+{{ money(r.erp_posted) }} posted</small></td>
+                    <td class="text-right font-weight-bold" [class.text-danger]="r.balance >= 1" [class.text-success]="r.balance < 1">{{ money(r.balance) }}</td>
+                    <td class="text-right">{{ r.bills }}</td>
+                    <td>{{ day(r.last_bill) }}</td>
+                    <td>{{ day(r.last_paid) || '—' }}</td>
+                  </tr>
+                  <tr class="lg-sum">
+                    <td>Total</td><td class="text-right">{{ money(tot.opening) }}</td><td class="text-right">{{ money(tot.billed) }}</td>
+                    <td class="text-right">{{ money(tot.returned) }}</td><td class="text-right">{{ money(tot.paid) }}</td>
+                    <td class="text-right">{{ money(tot.erp_paid) }}</td><td class="text-right">{{ money(tot.balance) }}</td>
+                    <td class="text-right">{{ tot.bills }}</td><td colspan="2"></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="x_panel">
+            <h2 class="lg-h">Payments <small>{{ payments.length }} in the period</small></h2>
+            <div class="text-muted p-2" *ngIf="!payments.length">No supplier payments in this period, in Qbizo or in purchase money.</div>
+            <div class="table-responsive" *ngIf="payments.length">
+              <table class="table table-sm lg-t">
+                <thead><tr><th>Date</th><th>Supplier</th><th>From</th><th>Reference</th><th class="text-right">Amount</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let p of payments" [class.text-muted]="!p.counted">
+                    <td>{{ day(p.date) }}</td><td>{{ p.supplier }}</td>
+                    <td>{{ p.source }}<small class="d-block text-muted" *ngIf="p.note">{{ p.note }}</small></td>
+                    <td>{{ p.ref }}</td><td class="text-right">{{ money(p.amount) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-5" *ngIf="sel">
+          <div class="x_panel sp-st">
+            <h2 class="lg-h d-flex align-items-start">
+              <span>{{ sel.supplier }}<small class="d-block">Statement {{ day(from) }} – {{ day(to) }}<ng-container *ngIf="st?.phone"> · {{ st.phone }}</ng-container></small></span>
+              <button type="button" class="close ml-auto sp-close" (click)="close()" title="Close">&times;</button>
+            </h2>
+            <div class="text-muted p-2" *ngIf="stLoading"><i class="fa fa-spinner fa-spin"></i> Loading…</div>
+            <div class="alert alert-danger py-2" *ngIf="stError">{{ stError }}</div>
+            <table class="table table-sm lg-t" *ngIf="!stLoading && st">
+              <thead><tr><th>Date</th><th>Entry</th><th class="text-right">Bill</th><th class="text-right">Paid</th><th class="text-right">Owed</th></tr></thead>
+              <tbody>
+                <tr class="lg-sec"><td colspan="4">Opening balance</td><td class="text-right">{{ money(st.opening) }}</td></tr>
+                <tr *ngFor="let l of stLines" [class.text-muted]="l.muted">
+                  <td class="text-nowrap">{{ day(l.date) }}</td>
+                  <td>{{ l.voucher }} {{ l.voucher_no }}<small class="d-block text-muted" *ngIf="l.narration && l.narration !== l.voucher + ':' + l.voucher_no">{{ l.narration }}</small></td>
+                  <td class="text-right">{{ l.credit ? money(l.credit) : '' }}</td>
+                  <td class="text-right">{{ l.debit ? money(l.debit) : '' }}</td>
+                  <td class="text-right">{{ money(l.balance) }}</td>
+                </tr>
+                <tr *ngIf="!stLines.length"><td colspan="5" class="text-muted">No entries in this period.</td></tr>
+                <tr class="lg-sum big"><td colspan="4">Owed at {{ day(to) }}</td><td class="text-right">{{ money(st.closing) }}</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+  </ng-container>
+
+  <div class="lg-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading supplier accounts…</div>
+</div>

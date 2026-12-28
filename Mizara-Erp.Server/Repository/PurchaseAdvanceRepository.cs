@@ -116,6 +116,27 @@ namespace Mizara_Erp.Server.Repository
                 param("id", SqlDbType.Int, id)).ToList().FirstOrDefault() ?? new DbResult();
         }
 
+        public List<Dictionary<string, object?>> getSupplierAdvancePayments(PurchaseAdvanceFilter filter)
+        {
+            var to = (filter.to_date ?? IndiaTime.Today).Date;
+            var from = (filter.from_date ?? to.AddMonths(-3)).Date;
+            if (from > to) (from, to) = (to, from);
+            var rows = new List<Dictionary<string, object?>>();
+            using var cn = new SqlConnection(db.Database.GetConnectionString());
+            using var cmd = new SqlCommand("dbo.getSupplierAdvancePayments", cn) { CommandType = CommandType.StoredProcedure, CommandTimeout = 30 };
+            cmd.Parameters.Add(param("@from_date", SqlDbType.Date, from));
+            cmd.Parameters.Add(param("@to_date", SqlDbType.Date, to));
+            cn.Open();
+            using var rd = cmd.ExecuteReader();
+            while (rd.Read())
+            {
+                var row = new Dictionary<string, object?>();
+                for (int i = 0; i < rd.FieldCount; i++) row[rd.GetName(i)] = rd.IsDBNull(i) ? null : rd.GetValue(i);
+                rows.Add(row);
+            }
+            return rows;
+        }
+
         public List<PurchaseJournalLine> getPurchaseAdvanceJournal(int id)
         {
             return db.Set<PurchaseJournalLine>().FromSqlRaw("EXEC dbo.getPurchaseAdvanceJournal @id",

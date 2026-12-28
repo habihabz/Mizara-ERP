@@ -5,6 +5,7 @@
       <li class="breadcrumb-item"><a>Offline ERP</a></li>
       <li class="breadcrumb-item active">Business Ledger</li>
       <li class="lg-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-supplier-payments" title="What each supplier was billed, paid and is still owed"><i class="fa fa-money"></i> Supplier payments</a>
         <button type="button" class="btn btn-light btn-sm" (click)="print()" title="Print"><i class="fa fa-print"></i></button>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>

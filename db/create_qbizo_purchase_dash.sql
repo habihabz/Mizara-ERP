@@ -89,6 +89,39 @@ SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
 WHERE m.m_link = 'qbizo-ledger' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
 GO
 
-SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock', 'qbizo-slow-moving', 'qbizo-dead-stock', 'qbizo-negative-stock', 'qbizo-ledger');
+-- Offline ERP > Supplier Payments (route qbizo-supplier-payments, Qbizo reports supplierPayments / supplierStatement):
+-- admin role; the staff app opens it from the Purchase Dashboard and Cash & Bank.
+DECLARE @menuId7 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-supplier-payments')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Supplier Payments', 'qbizo-supplier-payments', '', @menuId7, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-supplier-payments' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
+-- Supplier bills paid from purchase money (PurchaseAdvanceBills) dated @from_date .. @to_date, newest first, for the Supplier
+-- Payments report (merged with the Qbizo supplier accounts by supplier name). posted_yn = 'Y': the purchase is already keyed
+-- into the books (Qbizo), so the report does not count that payment again.
+CREATE OR ALTER PROCEDURE dbo.getSupplierAdvancePayments
+    @from_date DATE,
+    @to_date DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT b.pab_id AS id, b.pab_advance AS advance_id, CONVERT(VARCHAR(10), ISNULL(b.pab_date, pa.pa_date), 120) AS date,
+           ISNULL(NULLIF(LTRIM(RTRIM(sp.s_name)), N''), LTRIM(RTRIM(ISNULL(b.pab_supplier_name, N'')))) AS supplier,
+           ISNULL(b.pab_bill_no, N'') AS bill_no, CAST(ISNULL(b.pab_bill_amount, 0) AS DECIMAL(18,2)) AS bill_amount,
+           CAST(ISNULL(b.pab_paid_amount, 0) AS DECIMAL(18,2)) AS paid_amount, ISNULL(pa.pa_person, N'') AS person,
+           pa.pa_status AS status, ISNULL(pa.pa_posted_yn, 'N') AS posted_yn
+    FROM dbo.PurchaseAdvanceBills b
+    JOIN dbo.PurchaseAdvances pa ON pa.pa_id = b.pab_advance
+    LEFT JOIN dbo.Suppliers sp ON sp.s_id = b.pab_supplier
+    WHERE ISNULL(b.pab_date, pa.pa_date) >= @from_date AND ISNULL(b.pab_date, pa.pa_date) <= @to_date
+    ORDER BY ISNULL(b.pab_date, pa.pa_date) DESC, b.pab_id DESC;
+END
+GO
+
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('qbizo-purchases', 'qbizo-overstock', 'qbizo-slow-moving', 'qbizo-dead-stock', 'qbizo-negative-stock', 'qbizo-ledger', 'qbizo-supplier-payments');
 SELECT mm_id, mm_key, mm_name FROM dbo.MobileMenus WHERE mm_key = 'purchase_dash';
 GO

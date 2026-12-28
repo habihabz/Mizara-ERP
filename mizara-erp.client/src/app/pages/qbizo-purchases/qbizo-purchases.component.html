@@ -9,6 +9,7 @@
         <a class="btn btn-light btn-sm" routerLink="/qbizo-slow-moving" title="Items in stock that sell slowly or not at all"><i class="fa fa-hourglass-end"></i> Slow-moving items</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-dead-stock" title="Items with no sale for a long time"><i class="fa fa-archive"></i> Dead stock</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-negative-stock" title="Items with stock below zero"><i class="fa fa-minus-circle"></i> Negative stock</a>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-supplier-payments" title="What each supplier was billed, paid and is still owed"><i class="fa fa-money"></i> Supplier payments</a>
         <span class="pd-last" *ngIf="kpi?.last_purchase">Last purchase {{ dayShort(kpi.last_purchase) }}</span>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>

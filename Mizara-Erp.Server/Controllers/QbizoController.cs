@@ -42,6 +42,8 @@ namespace Mizara_Erp.Server.Controllers
             ["deadStock"] = new[] { "stock_ageing", "purchase_dash" },
             ["negativeStock"] = new[] { "stock_ageing", "purchase_dash" },
             ["ledger"] = new[] { "cash_bank" },
+            ["supplierPayments"] = new[] { "purchase_dash", "cash_bank" },
+            ["supplierStatement"] = new[] { "purchase_dash", "cash_bank" },
         };
 
         public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo, IMobileMenu _imm)
