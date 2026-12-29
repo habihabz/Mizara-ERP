@@ -1,0 +1,92 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb sm-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Supplier Payment History</li>
+      <li class="sm-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-supplier-payments" title="Supplier balances, statements and payment entry"><i class="fa fa-money"></i> Supplier payments</a>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-purchases" title="Purchase Dashboard"><i class="fa fa-truck"></i> Purchases</a>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel sm-filter">
+      <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="load()"></label>
+      <label>Up to <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="load()"></label>
+      <label>Entered in
+        <select class="form-control form-control-sm" [(ngModel)]="source" (change)="apply()">
+          <option value="All">Everywhere</option><option *ngFor="let s of sources">{{ s }}</option></select></label>
+      <label>Paid by
+        <select class="form-control form-control-sm" [(ngModel)]="mode" (change)="apply()">
+          <option value="All">Any</option><option *ngFor="let m of modes">{{ m }}</option></select></label>
+      <label title="ERP payments already keyed into Qbizo are in the Qbizo list: show their ERP copy too (greyed, not totalled)">
+        <span><input type="checkbox" [(ngModel)]="showPosted" (ngModelChange)="apply()"> Show ERP copies of posted payments</span></label>
+      <a href="javascript:;" class="ml-2" *ngIf="from !== '2026-10-01'" (click)="reset()">from 1 Oct 2026</a>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+    <div class="alert alert-warning py-2" *ngIf="warn"><i class="fa fa-exclamation-circle"></i> {{ warn }}</div>
+
+    <div class="sm-kpis" *ngIf="rows.length">
+      <div class="kpi main"><small>Paid to suppliers</small><b>{{ money(paid) }}</b><span class="sub">{{ counted.length }} payments · {{ supplierCount }} suppliers</span></div>
+      <div class="kpi"><small>Cash</small><b>{{ money(by('Cash')) }}</b><span class="sub">from the cash box</span></div>
+      <div class="kpi"><small>Bank</small><b>{{ money(by('Bank')) }}</b><span class="sub">transfer / UPI / cheque</span></div>
+      <div class="kpi"><small>Purchase money</small><b>{{ money(by('Purchase money')) }}</b><span class="sub">bills paid by the buyer</span></div>
+      <div class="kpi"><small>Not yet in Qbizo</small><b class="text-warning">{{ money(from_('Entered in ERP') + from_('Purchase money')) }}</b><span class="sub">entered in the ERP, not posted</span></div>
+    </div>
+
+    <div class="x_panel" *ngIf="rows.length || !loading">
+      <div class="sm-ph">
+        <div class="sm-tabs">
+          <button type="button" [class.on]="view === 'payments'" (click)="setView('payments')"><i class="fa fa-list"></i> Payments</button>
+          <button type="button" [class.on]="view === 'supplier'" (click)="setView('supplier')"><i class="fa fa-truck"></i> By supplier</button>
+          <button type="button" [class.on]="view === 'month'" (click)="setView('month')"><i class="fa fa-calendar"></i> By month</button>
+        </div>
+        <div class="sm-tools">
+          <input type="text" class="form-control form-control-sm sm-search" [(ngModel)]="search" (input)="apply()" placeholder="Search supplier, reference or note">
+          <button type="button" class="btn btn-light btn-sm" *ngIf="search" (click)="clearSearch()" title="Clear the search"><i class="fa fa-times"></i></button>
+          <div class="sm-seg">
+            <button type="button" [class.on]="show === 'table'" (click)="setShow('table')"><i class="fa fa-table"></i> Table</button>
+            <button type="button" [class.on]="show === 'graph'" (click)="setShow('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="text-muted sm-empty" *ngIf="!loading && !filtered.length">
+        {{ rows.length ? 'No payment matches the filter.' : 'No supplier payments between ' + day(from) + ' and ' + day(to) + '.' }}</div>
+
+      <ng-container *ngIf="show === 'table' && filtered.length">
+        <ng-container *ngIf="view === 'payments'">
+          <div class="text-right mb-1"><button type="button" class="btn btn-light btn-sm" (click)="exportCsv(payGrid)"><i class="fa fa-download"></i> CSV</button></div>
+          <ag-grid-angular #payGrid class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 560px;"
+            [rowData]="filtered" [columnDefs]="cols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="total" [getRowStyle]="rowStyle"
+            [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+            (rowClicked)="onRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+        </ng-container>
+        <ag-grid-angular *ngIf="view !== 'payments'" class="ag-theme-quartz ag-theme-acmecorp" style="width:100%; height: 520px;"
+          [rowData]="groupRows" [columnDefs]="groupCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="groupTotal" [getRowStyle]="rowStyle"
+          [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onGroupRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      </ng-container>
+      <ng-container *ngIf="show === 'graph' && filtered.length">
+        <div class="text-right mb-1"><small class="text-muted mr-2">{{ view === 'supplier' ? 'Top 15 suppliers' : 'Paid each month' }} · click a bar for its payments</small>
+          <button type="button" class="btn btn-light btn-sm" (click)="downloadChart()" title="Download PNG"><i class="fa fa-download"></i></button></div>
+        <div class="sm-chart"><canvas id="sph-graph"></canvas></div>
+      </ng-container>
+
+      <div class="sm-note">Every payment to a supplier between {{ day(from) }} and {{ day(to) }}: payment vouchers in Qbizo (and bills paid at once), payments
+        entered in the ERP and purchase-money bills. ERP payments marked posted are already in the Qbizo list, so they are left out<ng-container *ngIf="postedHidden"> ({{ postedHidden }} hidden)</ng-container>.
+        Click a payment to see only that supplier; click a supplier or month to list its payments.</div>
+    </div>
+  </ng-container>
+
+  <div class="sm-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading supplier payments…</div>
+</div>

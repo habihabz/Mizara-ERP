@@ -1261,6 +1261,36 @@ namespace Mizara_Erp.Server.Repository
                 FROM @j j WHERE j.d >= @from AND j.vt = 2 AND j.cr > 0;
                 """),
 
+            // Supplier payment history: every payment to a supplier in the period with the cash / bank account it came from. Same as qbizo.js.
+            ["supplierPaymentHistory"] = (Range, $"""
+                {RU}
+                -- Supplier payment history for [@from, @to] from Qbizo: every debit to a supplier account (Accounts Payable tree) other than a
+                -- purchase return (VoucherType 4), newest first, with the account it was paid from (the credit line of the same voucher, a cash or
+                -- bank account first): mode = Cash (Cash In Hand tree), Bank (Bank tree) or Other (journal / adjustment).
+                DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
+                DECLARE @g TABLE (GroupID INT PRIMARY KEY, root NVARCHAR(10));
+                ;WITH t AS (SELECT GroupID, CASE GroupName WHEN N'Accounts Payable' THEN N'payable' WHEN N'Cash In Hand' THEN N'cash' ELSE N'bank' END AS root
+                            FROM dbo.AccountGroups WHERE ISNULL(IsDeleted, 0) = 0 AND GroupName IN (N'Accounts Payable', N'Cash In Hand', N'Bank')
+                            UNION ALL
+                            SELECT c.GroupID, t.root FROM dbo.AccountGroups c JOIN t ON c.ParentID = t.GroupID WHERE ISNULL(c.IsDeleted, 0) = 0)
+                INSERT INTO @g SELECT GroupID, MIN(root) FROM t GROUP BY GroupID;
+                SELECT TOP 5000 CONVERT(VARCHAR(10), h.JournalDate, 120) AS date, a.AccountID AS supplier_id, LTRIM(RTRIM(a.Name)) AS supplier,
+                       h.VoucherName AS voucher, CAST(h.VoucherNumber AS NVARCHAR(60)) AS voucher_no, CAST(j.DebitAmount AS DECIMAL(18,2)) AS amount,
+                       ISNULL(c.mode, N'Other') AS mode, c.account AS paid_from,
+                       LEFT(LTRIM(RTRIM(ISNULL(NULLIF(j.Description, N''), h.Narration))), 300) AS narration
+                FROM dbo.JournalDetails j
+                JOIN dbo.JournalHeader h ON h.JournalID = j.JournalID
+                JOIN dbo.Accounts a ON a.AccountID = j.LedgerID AND ISNULL(a.IsDeleted, 0) = 0
+                JOIN @g g ON g.GroupID = a.GroupID AND g.root = N'payable'
+                OUTER APPLY (SELECT TOP 1 LTRIM(RTRIM(a2.Name)) AS account, CASE g2.root WHEN N'cash' THEN N'Cash' WHEN N'bank' THEN N'Bank' END AS mode
+                             FROM dbo.JournalDetails j2 JOIN dbo.Accounts a2 ON a2.AccountID = j2.LedgerID LEFT JOIN @g g2 ON g2.GroupID = a2.GroupID
+                             WHERE j2.JournalID = j.JournalID AND ISNULL(j2.CreditAmount, 0) > 0 AND j2.LedgerID <> j.LedgerID
+                             ORDER BY CASE WHEN g2.root IN (N'cash', N'bank') THEN 0 ELSE 1 END, j2.CreditAmount DESC) c
+                WHERE h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0 AND h.JournalDate >= @from AND h.JournalDate < @end
+                  AND h.VoucherType <> 4 AND ISNULL(j.DebitAmount, 0) > 0
+                ORDER BY h.JournalDate DESC, h.JournalID DESC;
+                """),
+
             // One supplier's statement (Qbizo account id): opening, entries with bill links, closing. Same as qbizo.js.
             ["supplierStatement"] = (p => { var a = Range(p); a.id = Math.Max(1, Math.Min(int.MaxValue, Num(p, "id") ?? 0)); return a; }, $"""
                 {RU}

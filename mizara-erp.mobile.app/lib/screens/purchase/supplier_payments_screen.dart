@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
 import 'supplier_payment_form_screen.dart';
+import 'supplier_payment_history_screen.dart';
 
 /// Lower-case letters and digits only, so "A ONE FANCY, TIRUR" and "A One Fancy Tirur" match.
 String _key(Object? name) => '${name ?? ''}'.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
@@ -278,6 +279,11 @@ class _SupplierPaymentsScreenState extends State<SupplierPaymentsScreen> {
       appBar: AppBar(
         title: const Text('Supplier Payments'),
         actions: [
+          IconButton(
+            tooltip: 'Payment history',
+            icon: const Icon(Icons.history_rounded),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SupplierPaymentHistoryScreen())),
+          ),
           IconButton(tooltip: 'Period', icon: const Icon(Icons.date_range_rounded), onPressed: _pickRange),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _loading ? null : _load),
         ],

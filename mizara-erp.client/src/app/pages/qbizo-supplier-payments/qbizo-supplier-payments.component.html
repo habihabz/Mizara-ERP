@@ -6,6 +6,7 @@
       <li class="breadcrumb-item active">Supplier Payments</li>
       <li class="lg-bc-tools" *ngIf="ready">
         <button type="button" class="btn btn-primary btn-sm" (click)="openForm()" title="Record a payment made to a supplier"><i class="fa fa-plus"></i> Add payment</button>
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-supplier-payment-history" title="Every payment made to suppliers"><i class="fa fa-history"></i> History</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-purchases" title="Purchase Dashboard"><i class="fa fa-truck"></i> Purchases</a>
         <a class="btn btn-light btn-sm" routerLink="/qbizo-ledger" title="Business Ledger"><i class="fa fa-book"></i> Ledger</a>
         <button type="button" class="btn btn-light btn-sm" (click)="print()" title="Print"><i class="fa fa-print"></i></button>
