@@ -171,6 +171,10 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
     if (saved == true) _load();
   }
 
+  void _openNotes() {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => _NotesScreen(shop: _shop, post: _post)));
+  }
+
   void _openJournal() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => _JournalScreen(shop: _shop, post: _post)));
   }
@@ -181,6 +185,7 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
       appBar: AppBar(
         title: const Text('Money Book'),
         actions: [
+          IconButton(tooltip: 'Notes in hand', icon: const Icon(Icons.payments_outlined), onPressed: _shop == 0 ? null : _openNotes),
           IconButton(tooltip: 'Month-end journal', icon: const Icon(Icons.receipt_long_rounded), onPressed: _shop == 0 ? null : _openJournal),
           IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _load),
         ],
@@ -334,6 +339,7 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
       });
 
   Widget _quickActions() => Wrap(spacing: 8, runSpacing: 6, children: [
+        ActionChip(avatar: const Icon(Icons.payments_outlined, size: 18), label: const Text('Notes in hand'), onPressed: _openNotes),
         ActionChip(avatar: const Icon(Icons.swap_horiz_rounded, size: 18), label: const Text('Transfer'), onPressed: () => _openEntry()),
         ActionChip(
             avatar: const Icon(Icons.person_rounded, size: 18),
@@ -825,6 +831,188 @@ class _JournalScreenState extends State<_JournalScreen> {
               )),
         ],
       ]),
+    );
+  }
+}
+
+/// Notes in hand: how many of each note / coin every cash pot holds now
+/// (last count of the pot + money entries counted by notes after it).
+class _NotesScreen extends StatefulWidget {
+  final int shop;
+  final Future<dynamic> Function(String, dynamic) post;
+  const _NotesScreen({required this.shop, required this.post});
+
+  @override
+  State<_NotesScreen> createState() => _NotesScreenState();
+}
+
+class _NotesScreenState extends State<_NotesScreen> {
+  List<Map<String, dynamic>> _pots = [];
+  List<Map<String, dynamic>> _notes = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final j = await widget.post(ApiConstants.moneyNotesEndpoint, {'shop': widget.shop});
+      if (!mounted) return;
+      setState(() {
+        _pots = (j['pots'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _notes = (j['rows'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _of(int pot) => _notes.where((n) => Fmt.toInt(n['mp_id']) == pot).toList();
+
+  String _face(Map<String, dynamic> n) => '₹${Fmt.toDouble(n['d']).toStringAsFixed(0)}${n['t'] == 'C' ? ' coin' : ''}';
+
+  @override
+  Widget build(BuildContext context) {
+    final total = _pots.fold(0.0, (s, p) => s + Fmt.toDouble(p['notes_total']));
+    // All pots together, per note / coin.
+    final all = <String, (String, double, int)>{};
+    for (final n in _notes) {
+      final key = '${n['t']}${Fmt.toDouble(n['d'])}';
+      final prev = all[key];
+      all[key] = (Fmt.str(n['t']), Fmt.toDouble(n['d']), (prev?.$3 ?? 0) + Fmt.toInt(n['c']));
+    }
+    final allList = all.values.where((v) => v.$3 != 0).toList()
+      ..sort((a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) * -1 : b.$2.compareTo(a.$2));
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Notes in hand'),
+        actions: [IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _load)],
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
+                    Card(
+                      color: AppTheme.primary,
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          const Text('Notes & coins in all cash pots', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                          Text(Fmt.money(total), style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+                          if (allList.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: allList
+                                  .map((v) => Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+                                        child: Text('₹${v.$2.toStringAsFixed(0)}${v.$1 == 'C' ? ' coin' : ''} × ${v.$3}',
+                                            style: const TextStyle(color: Colors.white, fontSize: 12)),
+                                      ))
+                                  .toList(),
+                            ),
+                          ],
+                        ]),
+                      ),
+                    ),
+                    ..._pots.map(_potCard),
+                    const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: Text(
+                        'Notes in hand = the last count of the pot (opening count; the cash box uses the last Daily Cash count) '
+                        'plus money entries counted by notes after it.',
+                        style: TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                  ]),
+                ),
+    );
+  }
+
+  Widget _potCard(Map<String, dynamic> p) {
+    final id = Fmt.toInt(p['mp_id']);
+    final notes = _of(id);
+    final type = Fmt.str(p['mp_type']);
+    final book = Fmt.toDouble(p['mp_balance']);
+    final counted = Fmt.toDouble(p['notes_total']);
+    final diff = book - counted;
+    final hasCount = Fmt.toInt(p['counted']) == 1 || notes.isNotEmpty;
+    final pieces = notes.fold(0, (s, n) => s + Fmt.toInt(n['c']));
+    final date = Fmt.date(p['count_date']);
+    return Card(
+      margin: const EdgeInsets.only(top: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Icon(_potIcon(type), color: _potColor(type), size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text(Fmt.str(p['mp_name']), style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+            Text('Book ${Fmt.money(book, compact: true)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+          ]),
+          const SizedBox(height: 6),
+          if (!hasCount)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Text('Not counted yet. Count the notes in Pots & opening on the web.',
+                  style: TextStyle(color: AppTheme.textSecondary, fontSize: 13)),
+            )
+          else ...[
+            ...notes.map((n) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(children: [
+                    SizedBox(
+                      width: 90,
+                      child: Text(_face(n),
+                          style: TextStyle(fontWeight: FontWeight.w600, color: n['t'] == 'C' ? Colors.orange.shade800 : AppTheme.success)),
+                    ),
+                    Expanded(child: Text('× ${Fmt.toInt(n['c'])}', style: TextStyle(color: Fmt.toInt(n['c']) < 0 ? AppTheme.danger : null))),
+                    Text(Fmt.money(n['amount'], compact: true)),
+                  ]),
+                )),
+            const Divider(height: 14),
+            Row(children: [
+              Expanded(child: Text('$pieces notes & coins', style: const TextStyle(fontWeight: FontWeight.bold))),
+              Text(Fmt.money(counted), style: const TextStyle(fontWeight: FontWeight.bold)),
+            ]),
+            if (diff.abs() >= 0.01)
+              Container(
+                margin: const EdgeInsets.only(top: 6),
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(color: AppTheme.warning.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
+                child: Text(
+                  '${diff > 0 ? 'Money book has' : 'Notes are'} ${Fmt.money(diff.abs())} more: money moved without a note count. Count again to match.',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Text(
+              '${Fmt.str(p['count_kind'])}${date != null ? ' ${Fmt.day(date)}' : ''}'
+              '${Fmt.toInt(p['entries_counted']) > 0 ? ' + ${Fmt.toInt(p['entries_counted'])} entries counted by notes' : ''}',
+              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+            ),
+          ],
+        ]),
+      ),
     );
   }
 }

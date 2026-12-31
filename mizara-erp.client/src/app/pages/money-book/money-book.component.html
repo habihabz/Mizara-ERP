@@ -10,6 +10,8 @@
                         <i class="fa fa-book"></i> Money book</button>
                     <button type="button" class="btn" [ngClass]="tab === 'journal' ? 'btn-info' : 'btn-outline-info'" (click)="setTab('journal')">
                         <i class="fa fa-file-text-o"></i> Month-end journal</button>
+                    <button type="button" class="btn" [ngClass]="tab === 'notes' ? 'btn-info' : 'btn-outline-info'" (click)="setTab('notes')">
+                        <i class="fa fa-money"></i> Notes in hand</button>
                 </div>
             </li>
         </ol>
@@ -128,6 +130,61 @@
             </div>
         </div>
     </div>
+    <!-- ═══ Notes in hand ═══ -->
+    <div class="x_panel" *ngIf="tab === 'notes'">
+        <div class="x_content" style="display: block;">
+            <div class="nh-top">
+                <div class="nh-total">
+                    <small>Notes &amp; coins in all cash pots</small>
+                    <b>₹{{ notesGrandTotal | number:'1.2-2' }}</b>
+                </div>
+                <div class="nh-all" *ngIf="notesAll.length">
+                    <span class="nh-chip" *ngFor="let n of notesAll" [class.coin]="n.t === 'C'">₹{{ n.d }}{{ n.t === 'C' ? ' coin' : '' }} <b>× {{ n.c }}</b></span>
+                </div>
+                <div class="ml-auto mb-tools">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="openSetup()"><i class="fa fa-cog"></i> Pots &amp; opening</button>
+                    <button type="button" class="btn btn-sm btn-outline-info" (click)="loadNotes()"><i class="fa fa-refresh" [class.fa-spin]="notesLoading"></i> Refresh</button>
+                </div>
+            </div>
+            <div class="nh-grid">
+                <div class="nh-card" *ngFor="let p of notesPots" [ngClass]="'pt-' + (p.mp_type || '').toLowerCase()">
+                    <div class="nh-head">
+                        <span><i class="fa" [ngClass]="icons[p.mp_type]"></i> {{ p.mp_name }}</span>
+                        <span class="nh-book">Money book ₹{{ p.mp_balance | number:'1.0-0' }}</span>
+                    </div>
+                    <div *ngIf="!p.counted && !notesOf(p.mp_id).length" class="nh-empty">
+                        Not counted yet. Count the notes in <a (click)="openSetup()">Pots &amp; opening</a>.
+                    </div>
+                    <table class="table table-sm nh-table" *ngIf="notesOf(p.mp_id).length">
+                        <thead><tr><th>Note / coin</th><th class="text-right">Count</th><th class="text-right">Amount</th></tr></thead>
+                        <tbody>
+                            <tr *ngFor="let n of notesOf(p.mp_id)" [class.neg]="n.c < 0">
+                                <td><span class="nh-face" [class.coin]="n.t === 'C'">₹{{ n.d | number:'1.0-0' }}</span> {{ n.t === 'C' ? 'coin' : 'note' }}</td>
+                                <td class="text-right">{{ n.c }}</td>
+                                <td class="text-right">{{ n.amount | number:'1.0-0' }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot><tr><td>Total</td><td class="text-right">{{ notesPieces(p.mp_id) }}</td><td class="text-right">₹{{ p.notes_total | number:'1.0-0' }}</td></tr></tfoot>
+                    </table>
+                    <div class="nh-diff" *ngIf="(p.counted || notesOf(p.mp_id).length) && p.mp_balance - p.notes_total !== 0"
+                        [class.more]="p.mp_balance - p.notes_total > 0">
+                        <i class="fa fa-info-circle"></i>
+                        {{ p.mp_balance - p.notes_total > 0 ? 'Money book has' : 'Notes are' }}
+                        ₹{{ (p.mp_balance - p.notes_total > 0 ? p.mp_balance - p.notes_total : p.notes_total - p.mp_balance) | number:'1.0-0' }} more:
+                        money moved without a note count (sales, expenses …). Count again to match.
+                    </div>
+                    <div class="nh-foot" *ngIf="p.counted || p.entries_counted">
+                        {{ p.count_kind }} {{ p.count_date | date:'dd MMM yyyy' }}<span *ngIf="p.entries_counted"> + {{ p.entries_counted }} entr{{ p.entries_counted === 1 ? 'y' : 'ies' }} counted by notes</span>
+                    </div>
+                </div>
+            </div>
+            <p class="small text-muted mt-2 mb-0">
+                Notes in hand = the last count of the pot (Pots &amp; opening; the cash box uses the last Daily Cash count)
+                plus money entries counted by notes after it.
+            </p>
+        </div>
+    </div>
+
 </div>
 
 <!-- ═══ Entry modal ═══ -->
@@ -203,44 +260,101 @@
     <div class="modal-dialog modal-xl" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fa fa-cog"></i> Pots, ledgers &amp; opening balances</h5>
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h5 class="modal-title"><i class="fa fa-cog"></i> Pots &amp; opening balances</h5>
+                <button type="button" class="close" (click)="closeSetup()" aria-label="Close"><span aria-hidden="true">&times;</span></button>
             </div>
-            <div class="modal-body">
-                <p class="small text-muted mb-2">
+            <div class="modal-body su-body">
+                <p class="su-intro">
                     Enter what each pot held on its opening date (the money book starts on 1 January 2027).
-                    For the owner's money enter what the shop already owed you. Ledger = name in the offline ERP (blank = default).
+                    Cash pots: count the notes — the opening balance is their total and the count is kept.
                 </p>
-                <div class="table-responsive">
-                    <table class="table table-sm mb-setup">
-                        <thead><tr><th>Pot</th><th>Name</th><th>Ledger in offline ERP</th><th class="text-right">Opening balance</th><th>Opening date</th><th>Active</th><th></th></tr></thead>
-                        <tbody>
-                            <tr *ngFor="let p of setupPots">
-                                <td class="text-nowrap"><i class="fa" [ngClass]="icons[p.mp_type]"></i> {{ p.mp_type }}
-                                    <small class="text-muted" *ngIf="p.mp_shop === 0"> shared</small></td>
-                                <td><input class="form-control form-control-sm" [(ngModel)]="p.mp_name" [disabled]="p.mp_type === 'Bank'"></td>
-                                <td><input class="form-control form-control-sm" [(ngModel)]="p.mp_ledger" [placeholder]="p.mp_ledger_name || ''"></td>
-                                <td>
-                                    <div class="input-group input-group-sm">
-                                        <input type="number" class="form-control form-control-sm text-right" step="0.01" [(ngModel)]="p.mp_opening_balance" (input)="p.mp_opening_denoms = null">
-                                        <div class="input-group-append" *ngIf="isCashPot(p)">
-                                            <button type="button" class="btn btn-outline-info" title="Count by notes" [class.active]="countFor === p" (click)="startCount(p)"><i class="fa fa-money"></i></button>
+
+                <div class="su-section"><i class="fa fa-money"></i> Cash pots</div>
+                <div class="su-grid">
+                    <div class="su-card" *ngFor="let p of setupCashPots" [class.dirty]="p.dirty" [class.off]="p.mp_active_yn === 'N'">
+                        <div class="su-head">
+                            <span class="su-icon" [ngClass]="'pt-' + p.mp_type.toLowerCase()"><i class="fa" [ngClass]="icons[p.mp_type]"></i></span>
+                            <input class="form-control form-control-sm su-name" [(ngModel)]="p.mp_name" (ngModelChange)="p.dirty = true" aria-label="Pot name">
+                            <label class="su-active" [title]="p.mp_type === 'Cash' ? 'The cash box is always on' : 'Use this pot'">
+                                <input type="checkbox" [checked]="p.mp_active_yn !== 'N'" [disabled]="p.mp_type === 'Cash'"
+                                    (change)="p.mp_active_yn = $any($event.target).checked ? 'Y' : 'N'; p.dirty = true"> Active</label>
+                        </div>
+                        <div class="su-main">
+                            <div class="su-notes">
+                                <div class="su-col">
+                                    <div class="su-col-h">Notes</div>
+                                    <ng-container *ngFor="let r of p.notes">
+                                        <div class="su-note" *ngIf="r.t === 'N'">
+                                            <span class="su-face">₹{{ r.d }}</span>
+                                            <input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="r.c"
+                                                (ngModelChange)="onSetupNote(p)" [attr.aria-label]="'₹' + r.d + ' notes'">
+                                            <span class="su-amt">{{ (r.c || 0) * r.d | number:'1.0-0' }}</span>
                                         </div>
-                                    </div>
-                                    <div class="notes-line small" *ngIf="p.mp_opening_denoms">{{ notesLine(p.mp_opening_denoms) }}</div>
-                                </td>
-                                <td><input type="date" class="form-control form-control-sm" [(ngModel)]="p.mp_opening_date"></td>
-                                <td class="text-center"><input type="checkbox" [checked]="p.mp_active_yn !== 'N'" [disabled]="p.mp_type === 'Cash'"
-                                    (change)="p.mp_active_yn = $any($event.target).checked ? 'Y' : 'N'"></td>
-                                <td><button class="btn btn-sm btn-success" (click)="savePot(p)"><i class="fa fa-check"></i></button></td>
+                                    </ng-container>
+                                </div>
+                                <div class="su-col">
+                                    <div class="su-col-h">Coins</div>
+                                    <ng-container *ngFor="let r of p.notes">
+                                        <div class="su-note" *ngIf="r.t === 'C'">
+                                            <span class="su-face coin">₹{{ r.d }}</span>
+                                            <input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="r.c"
+                                                (ngModelChange)="onSetupNote(p)" [attr.aria-label]="'₹' + r.d + ' coins'">
+                                            <span class="su-amt">{{ (r.c || 0) * r.d | number:'1.0-0' }}</span>
+                                        </div>
+                                    </ng-container>
+                                </div>
+                            </div>
+                            <div class="su-side">
+                                <div class="su-total">
+                                    <small>Opening balance</small>
+                                    <b>₹{{ p.mp_opening_balance | number:'1.2-2' }}</b>
+                                    <span>{{ setupNoteCount(p) }} notes &amp; coins</span>
+                                    <a class="su-clear" *ngIf="setupNoteCount(p)" (click)="clearSetupNotes(p)"><i class="fa fa-eraser"></i> Clear count</a>
+                                </div>
+                                <label class="su-lbl">Opening date</label>
+                                <input type="date" class="form-control form-control-sm" [(ngModel)]="p.mp_opening_date" (ngModelChange)="p.dirty = true">
+                                <label class="su-lbl">Ledger in offline ERP</label>
+                                <input class="form-control form-control-sm" [(ngModel)]="p.mp_ledger" (ngModelChange)="p.dirty = true" [placeholder]="p.mp_ledger_name || ''">
+                            </div>
+                        </div>
+                        <div class="su-foot">
+                            <span class="su-state" *ngIf="p.dirty"><i class="fa fa-circle"></i> Not saved</span>
+                            <span class="su-state ok" *ngIf="!p.dirty && p.mp_opening_denoms"><i class="fa fa-check"></i> Count saved</span>
+                            <button type="button" class="btn btn-sm btn-success ml-auto" [disabled]="!p.dirty || p.busy" (click)="savePot(p)">
+                                <i class="fa" [ngClass]="p.busy ? 'fa-spinner fa-spin' : 'fa-check'"></i> Save</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="su-section"><i class="fa fa-university"></i> Banks &amp; owner's money</div>
+                <div class="table-responsive">
+                    <table class="table table-sm su-table">
+                        <thead><tr><th>Pot</th><th>Ledger in offline ERP</th><th class="text-right">Opening balance</th><th>Opening date</th><th class="text-center">Active</th><th></th></tr></thead>
+                        <tbody>
+                            <tr *ngFor="let p of setupOtherPots" [class.dirty]="p.dirty">
+                                <td class="text-nowrap"><i class="fa" [ngClass]="icons[p.mp_type]"></i>
+                                    <input *ngIf="p.mp_type !== 'Bank'" class="form-control form-control-sm d-inline-block su-inline" [(ngModel)]="p.mp_name" (ngModelChange)="p.dirty = true">
+                                    <b *ngIf="p.mp_type === 'Bank'"> {{ p.mp_name }}</b>
+                                    <small class="text-muted" *ngIf="p.mp_shop === 0"> shared</small>
+                                    <div class="small text-muted" *ngIf="p.mp_type === 'Owner'">What the shop already owed you</div></td>
+                                <td><input class="form-control form-control-sm" [(ngModel)]="p.mp_ledger" (ngModelChange)="p.dirty = true" [placeholder]="p.mp_ledger_name || ''"></td>
+                                <td><input type="number" class="form-control form-control-sm text-right" step="0.01" [(ngModel)]="p.mp_opening_balance" (ngModelChange)="p.dirty = true"></td>
+                                <td><input type="date" class="form-control form-control-sm" [(ngModel)]="p.mp_opening_date" (ngModelChange)="p.dirty = true"></td>
+                                <td class="text-center"><input type="checkbox" [checked]="p.mp_active_yn !== 'N'"
+                                    (change)="p.mp_active_yn = $any($event.target).checked ? 'Y' : 'N'; p.dirty = true"></td>
+                                <td class="text-nowrap"><button class="btn btn-sm btn-success" [disabled]="!p.dirty || p.busy" (click)="savePot(p)">
+                                    <i class="fa" [ngClass]="p.busy ? 'fa-spinner fa-spin' : 'fa-check'"></i></button></td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
-                <ng-container *ngIf="countFor && countFor !== 'entry'" [ngTemplateOutlet]="noteCounter"></ng-container>
-                <p class="small text-muted mb-0">Bank pots follow the bank accounts (Accounts › Bank Accounts). Cash pots: <i class="fa fa-money"></i> counts the notes; then press <i class="fa fa-check"></i> to save.</p>
+                <p class="small text-muted mb-0">Bank pots follow the bank accounts (Accounts › Bank Accounts).</p>
             </div>
-            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button></div>
+            <div class="modal-footer">
+                <span class="mr-auto su-unsaved" *ngIf="setupDirty"><i class="fa fa-exclamation-circle"></i> {{ setupDirty }} pot(s) not saved</span>
+                <button type="button" class="btn btn-secondary" (click)="closeSetup()">Close</button>
+                <button type="button" class="btn btn-success" [disabled]="!setupDirty" (click)="saveAllPots()"><i class="fa fa-check"></i> Save all</button>
+            </div>
         </div>
     </div>
 </div>

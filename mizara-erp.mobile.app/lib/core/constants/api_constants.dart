@@ -90,6 +90,7 @@ class ApiConstants {
   static const String moneyPotsEndpoint = '/api/MoneyBook/getMoneyPots';
   static const String moneyBookEndpoint = '/api/MoneyBook/getMoneyBook';
   static const String moneyJournalEndpoint = '/api/MoneyBook/getMoneyBookJournal';
+  static const String moneyNotesEndpoint = '/api/MoneyBook/getMoneyNotes';
   static const String moneyEntryEndpoint = '/api/MoneyBook/getMoneyEntry';
   static const String moneyEntrySaveEndpoint = '/api/MoneyBook/createOrUpdateMoneyEntry';
   static const String moneyEntryDeleteEndpoint = '/api/MoneyBook/deleteMoneyEntry';

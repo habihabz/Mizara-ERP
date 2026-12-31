@@ -90,6 +90,13 @@ namespace Mizara_Erp.Server.Repository
             return new MoneyBookResult { rows = sets.ElementAtOrDefault(0) ?? new(), pots = sets.ElementAtOrDefault(1) ?? new() };
         }
 
+        /// <summary>Notes in hand per cash pot: pots = book balance + notes total, rows = notes (t, d, c).</summary>
+        public MoneyBookResult getMoneyNotes(MoneyBookFilter f)
+        {
+            var sets = exec("dbo.getMoneyNotes", param("shop", SqlDbType.Int, f.shop));
+            return new MoneyBookResult { pots = sets.ElementAtOrDefault(0) ?? new(), rows = sets.ElementAtOrDefault(1) ?? new() };
+        }
+
         public Dictionary<string, object?>? getMoneyEntry(int id) =>
             exec("dbo.getMoneyEntry", param("id", SqlDbType.Int, id)).FirstOrDefault()?.FirstOrDefault();
 

@@ -1063,6 +1063,73 @@ BEGIN
 END;
 GO
 
+-- ─── Notes in hand: how many of each note / coin every cash pot holds now ───
+-- Start from the last count of the pot, then add / take away money entries counted by notes after it:
+--   Cash box: the last Daily Cash count (closing, else opening) on or after the pot's opening date, else the opening count.
+--   Change / petty cash / savings box: the opening count.
+-- Entries on the day of the count are included unless the count is a day close.
+-- Result 1 = pots (book balance, notes total, last count), result 2 = notes (pot, t N/C, d, c).
+CREATE OR ALTER PROCEDURE dbo.getMoneyNotes
+    @shop INT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    EXEC dbo.ensureMoneyPots;
+    DECLARE @p TABLE (mp_id INT PRIMARY KEY, base_json NVARCHAR(MAX), base_date DATE, base_kind NVARCHAR(30), same_day BIT);
+
+    INSERT INTO @p
+    SELECT p.mp_id,
+           CASE WHEN d.dc_id IS NOT NULL THEN ISNULL(d.dc_closing_denoms, d.dc_opening_denoms) ELSE p.mp_opening_denoms END,
+           ISNULL(d.dc_date, p.mp_opening_date),
+           CASE WHEN d.dc_id IS NULL THEN N'Opening count'
+                WHEN d.dc_closing_denoms IS NOT NULL THEN N'Day close count' ELSE N'Day open count' END,
+           CASE WHEN d.dc_id IS NOT NULL AND d.dc_closing_denoms IS NOT NULL THEN 0 ELSE 1 END
+    FROM dbo.MoneyPots p
+    OUTER APPLY (SELECT TOP 1 x.dc_id, x.dc_date, x.dc_opening_denoms, x.dc_closing_denoms
+                 FROM dbo.DailyCash x
+                 WHERE p.mp_type = 'Cash' AND x.dc_shop = p.mp_shop AND x.dc_date >= p.mp_opening_date
+                   AND ISJSON(ISNULL(x.dc_closing_denoms, x.dc_opening_denoms)) = 1
+                 ORDER BY x.dc_date DESC) d
+    WHERE p.mp_type IN ('Cash', 'Change', 'Petty', 'Savings') AND p.mp_active_yn = 'Y'
+      AND (ISNULL(@shop, 0) = 0 OR p.mp_shop = @shop);
+
+    DECLARE @n TABLE (mp_id INT, t CHAR(1), d DECIMAL(10,2), c INT);
+    INSERT INTO @n
+    SELECT k.mp_id, j.t, j.d, j.c
+    FROM @p k CROSS APPLY OPENJSON(CASE WHEN ISJSON(k.base_json) = 1 THEN k.base_json ELSE '[]' END)
+                          WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    SELECT k.mp_id, j.t, j.d, CASE WHEN m.me_to_pot = k.mp_id THEN j.c ELSE -j.c END
+    FROM @p k
+    JOIN dbo.MoneyEntries m ON (m.me_to_pot = k.mp_id OR m.me_from_pot = k.mp_id)
+                           AND (m.me_date > k.base_date OR (m.me_date = k.base_date AND k.same_day = 1))
+                           AND ISJSON(m.me_denoms) = 1
+    CROSS APPLY OPENJSON(m.me_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
+
+    SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_sort,
+           p.mp_opening_balance + ISNULL(b.net, 0) AS mp_balance,
+           ISNULL(t.total, 0) AS notes_total,
+           k.base_kind AS count_kind, k.base_date AS count_date,
+           CASE WHEN ISJSON(k.base_json) = 1 THEN 1 ELSE 0 END AS counted,
+           ISNULL(e.cnt, 0) AS entries_counted
+    FROM @p k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.mp_id
+    LEFT JOIN dbo.Shops s ON s.s_id = p.mp_shop
+    OUTER APPLY (SELECT SUM(x.mv_in - x.mv_out) AS net FROM dbo.fn_moneyMovements(p.mp_id) x) b
+    OUTER APPLY (SELECT SUM(n.d * n.c) AS total FROM @n n WHERE n.mp_id = k.mp_id) t
+    OUTER APPLY (SELECT COUNT(*) AS cnt FROM dbo.MoneyEntries m
+                 WHERE (m.me_to_pot = k.mp_id OR m.me_from_pot = k.mp_id) AND ISJSON(m.me_denoms) = 1
+                   AND (m.me_date > k.base_date OR (m.me_date = k.base_date AND k.same_day = 1))) e
+    ORDER BY p.mp_shop, p.mp_sort;
+
+    SELECT n.mp_id, n.t, n.d, SUM(n.c) AS c, SUM(n.c) * n.d AS amount
+    FROM @n n
+    GROUP BY n.mp_id, n.t, n.d
+    HAVING SUM(n.c) <> 0
+    ORDER BY n.mp_id, CASE WHEN n.t = 'N' THEN 0 ELSE 1 END, n.d DESC;
+END;
+GO
+
 -- ─── Month-end journal for the offline ERP ────────────────────────
 -- One consolidated voucher per kind for the month (dated the last day of the month):
 --   Expenses (Payment per pot; Journal when the owner paid), Salary (Payment per pot),

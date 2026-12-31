@@ -33,7 +33,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
   currentUser: User = new User();
   private subscription = new Subscription();
 
-  tab: 'book' | 'journal' = 'book';
+  tab: 'book' | 'journal' | 'notes' = 'book';
   shop = 0;
   from_date: string | null = null;
   to_date: string | null = null;
@@ -48,7 +48,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
   entry: MoneyEntry = this.blankEntry();
   saving = false;
 
-  setupPots: MoneyPot[] = [];
+  setupPots: SetupPot[] = [];
 
   month = format(startOfMonth(subMonths(new Date(), 1)), 'yyyy-MM');
   journal: JournalLine[] = [];
@@ -121,6 +121,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
       this.pot = 0;
       this.load();
       if (this.tab === 'journal') this.loadJournal();
+      if (this.tab === 'notes') this.loadNotes();
     }));
   }
 
@@ -284,32 +285,99 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
     this.countFor = null;
   }
 
-  // ─── Pots setup (names, ledgers, opening balances) ──────────
+  // ─── Pots setup (names, ledgers, opening balances; cash pots counted by notes) ──
   openSetup(): void {
     this.imoneyBook.getMoneyPots(this.shop, true).subscribe(
       (data: MoneyPot[]) => {
-        this.setupPots = data.map(p => ({ ...p, mp_opening_date: String(p.mp_opening_date || '').substring(0, 10) }));
+        this.setupPots = data.map(p => ({
+          ...p, mp_opening_date: String(p.mp_opening_date || '').substring(0, 10),
+          notes: this.parseNotes(p.mp_opening_denoms), dirty: false, busy: false
+        }));
         this.countFor = null;
-        $('#moneyPotsModal').modal('show');
+        $('#moneyPotsModal').modal({ backdrop: 'static', keyboard: false });
       },
       err => this.log('getMoneyPots', err)
     );
   }
 
-  savePot(p: MoneyPot): void {
-    this.imoneyBook.saveMoneyPot(p).subscribe(
+  get setupCashPots(): SetupPot[] { return this.setupPots.filter(p => this.isCashPot(p)); }
+  get setupOtherPots(): SetupPot[] { return this.setupPots.filter(p => !this.isCashPot(p)); }
+  get setupDirty(): number { return this.setupPots.filter(p => p.dirty).length; }
+
+  setupNotesTotal(p: SetupPot): number { return p.notes.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
+  setupNoteCount(p: SetupPot): number { return p.notes.reduce((s, r) => s + (r.c || 0), 0); }
+
+  /** A note count changed: the opening balance is the total of the notes. */
+  onSetupNote(p: SetupPot): void {
+    p.dirty = true;
+    if (p.notes.some(r => (r.c || 0) > 0)) p.mp_opening_balance = this.setupNotesTotal(p);
+  }
+
+  clearSetupNotes(p: SetupPot): void { p.notes.forEach(r => r.c = null); p.mp_opening_balance = 0; p.dirty = true; }
+
+  savePot(p: SetupPot, quiet = false): Promise<boolean> {
+    if (p.notes.some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) {
+      this.snackBar.showError(`${p.mp_name}: counts must be whole numbers, not negative`); return Promise.resolve(false);
+    }
+    const used = this.isCashPot(p) ? p.notes.filter(r => (r.c || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.c })) : [];
+    p.mp_opening_denoms = used.length ? JSON.stringify(used) : null;
+    if (used.length) p.mp_opening_balance = this.setupNotesTotal(p);
+    p.busy = true;
+    return new Promise(resolve => this.imoneyBook.saveMoneyPot(p).subscribe(
       (r: DbResult) => {
-        if (r.id > 0) { this.snackBar.showSuccess(`${p.mp_name} saved`); this.load(); }
-        else this.snackBar.showError(r.message);
+        p.busy = false;
+        if (r.id > 0) { p.dirty = false; if (!quiet) { this.snackBar.showSuccess(`${p.mp_name} saved`); this.load(); } resolve(true); }
+        else { this.snackBar.showError(`${p.mp_name}: ${r.message}`); resolve(false); }
       },
-      err => this.log('saveMoneyPot', err)
+      err => { p.busy = false; this.log('saveMoneyPot', err); resolve(false); }
+    ));
+  }
+
+  async saveAllPots(): Promise<void> {
+    let ok = true;
+    for (const p of this.setupPots.filter(x => x.dirty)) ok = (await this.savePot(p, true)) && ok;
+    if (ok) { this.snackBar.showSuccess('Pots saved'); $('#moneyPotsModal').modal('hide'); }
+    this.load();
+    if (this.tab === 'notes') this.loadNotes();
+  }
+
+  closeSetup(): void {
+    if (!this.setupDirty) { $('#moneyPotsModal').modal('hide'); return; }
+    Swal.fire({ title: 'Save your changes?', text: `${this.setupDirty} pot(s) changed and not saved yet.`, icon: 'question',
+                showCancelButton: true, showDenyButton: true, confirmButtonText: 'Save', denyButtonText: 'Discard', cancelButtonText: 'Keep editing' })
+      .then(res => {
+        if (res.isConfirmed) this.saveAllPots();
+        else if (res.isDenied) $('#moneyPotsModal').modal('hide');
+      });
+  }
+
+  // ─── Notes in hand (last count ± money entries counted by notes) ──
+  notesPots: any[] = [];
+  notesRows: any[] = [];
+  notesLoading = false;
+
+  loadNotes(): void {
+    this.notesLoading = true;
+    this.imoneyBook.getMoneyNotes(this.shop).subscribe(
+      res => { this.notesPots = res.pots || []; this.notesRows = res.rows || []; this.notesLoading = false; },
+      err => { this.notesLoading = false; this.log('getMoneyNotes', err); }
     );
   }
 
+  notesOf(id: number): any[] { return this.notesRows.filter(r => r.mp_id === id); }
+  notesPieces(id: number): number { return this.notesOf(id).reduce((s, r) => s + (r.c || 0), 0); }
+  get notesGrandTotal(): number { return this.notesPots.reduce((s, p) => s + (p.notes_total || 0), 0); }
+  /** Every denomination over all cash pots of the shop. */
+  get notesAll(): { t: string; d: number; c: number }[] {
+    return DENOMINATIONS.map(x => ({ t: x.t, d: x.d, c: this.notesRows.filter(r => r.t === x.t && +r.d === x.d).reduce((s, r) => s + r.c, 0) }))
+      .filter(x => x.c !== 0);
+  }
+
   // ─── Month-end journal ──────────────────────────────────────
-  setTab(t: 'book' | 'journal'): void {
+  setTab(t: 'book' | 'journal' | 'notes'): void {
     this.tab = t;
     if (t === 'journal' && !this.journal.length) this.loadJournal();
+    if (t === 'notes') this.loadNotes();
   }
 
   loadJournal(): void {
@@ -356,3 +424,6 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
     if (error?.status !== 401) this.ierrorLog.createLog(this.pageLink, action, error?.message, this.currentUser.u_id);
   }
 }
+
+/** A pot in the setup dialog: its note counter and whether it has unsaved changes. */
+interface SetupPot extends MoneyPot { notes: NoteCount[]; dirty: boolean; busy: boolean; }

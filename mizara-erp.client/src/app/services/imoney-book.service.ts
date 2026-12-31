@@ -15,6 +15,10 @@ export class IMoneyBookService {
     return this.http.post<MoneyPot[]>(this.apiUrl + '/getMoneyPots', { shop, all });
   }
 
+  getMoneyNotes(shop: number): Observable<{ pots: any[]; rows: any[] }> {
+    return this.http.post<{ pots: any[]; rows: any[] }>(this.apiUrl + '/getMoneyNotes', { shop });
+  }
+
   getMoneyBook(shop: number, pot: number, from_date: string | null, to_date: string | null): Observable<{ pots: MoneyPot[]; rows: MoneyMovement[] }> {
     return this.http.post<{ pots: MoneyPot[]; rows: MoneyMovement[] }>(this.apiUrl + '/getMoneyBook', { shop, pot, from_date, to_date });
   }

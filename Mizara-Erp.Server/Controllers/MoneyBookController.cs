@@ -34,7 +34,7 @@ namespace Mizara_Erp.Server.Controllers
         }
 
         [HttpPost("getMoneyPots")]
-        [MobileMenu("money_book", "expenses", "add_expense", "cash_bank")]
+        [MobileMenu("money_book", "expenses", "add_expense", "cash_bank", "purchases", "new_purchase")]
         public IActionResult getMoneyPots([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyPots(filter), "load the pots");
 
         [HttpPost("getMoneyBook")]
@@ -44,6 +44,10 @@ namespace Mizara_Erp.Server.Controllers
         [HttpPost("getMoneyBookJournal")]
         [MobileMenu("money_book")]
         public IActionResult getMoneyBookJournal([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyBookJournal(filter), "build the journal");
+
+        [HttpPost("getMoneyNotes")]
+        [MobileMenu("money_book")]
+        public IActionResult getMoneyNotes([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyNotes(filter), "count the notes");
 
         [HttpPost("getMoneyEntry")]
         [MobileMenu("money_book")]
