@@ -77,7 +77,7 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
   String _search = '';
 
   static const _statuses = ['All', 'Deleted', 'Edited', 'Live'];
-  static const _pays = ['All', 'Cash', 'Bank', 'Cash + Bank', 'Credit'];
+  static const _pays = ['All', 'Cash', 'Bank', 'Cash + Bank', 'Credit', 'Other'];
 
   @override
   void initState() {
@@ -155,15 +155,22 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
 
   String get _periodLabel => _from == _to ? Fmt.day(_from) : '${Fmt.day(_from)} – ${Fmt.day(_to)}';
 
-  List<SalesInvoice> get _filtered {
+  /// Bills matching status and search, before the paid-by button.
+  List<SalesInvoice> get _base {
     final q = _search.trim().toLowerCase();
-    return _rows.where((r) => (_status == 'All' || r.status == _status) && (_pay == 'All' || r.payType == _pay)
+    return _rows.where((r) => (_status == 'All' || r.status == _status)
         && (q.isEmpty || '${r.billNo} ${r.customer} ${r.mobile} ${r.createdBy} ${r.paidBy}'.toLowerCase().contains(q))).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final rows = _filtered;
+    final base = _base;
+    final rows = base.where((r) => _pay == 'All' || r.payType == _pay).toList();
+    // paid-by buttons: bills and sales per payment type (deleted bills not counted); empty types hidden
+    final payStats = [
+      for (final p in _pays)
+        (p: p, list: base.where((r) => !r.deleted && (p == 'All' || r.payType == p)).toList()),
+    ].where((x) => x.p == 'All' || x.list.isNotEmpty || x.p == _pay).toList();
     final live = rows.where((r) => !r.deleted).toList();
     final del = rows.where((r) => r.deleted).toList();
     double sum(double Function(SalesInvoice) f) => live.fold(0.0, (t, r) => t + f(r));
@@ -189,6 +196,16 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
         Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.danger)))
       else ...[
         _hero(sales, gp, live.length),
+        const SizedBox(height: 10),
+        const Text('PAID BY', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: .6)),
+        const SizedBox(height: 6),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final x in payStats)
+              _payButton(x.p, x.list.fold(0.0, (t, r) => t + r.total), x.list.length),
+          ]),
+        ),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
           _chip('Discount', _m(sum((r) => r.discount))),
@@ -216,12 +233,6 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
                   selectedColor: s == 'Deleted' ? const Color(0xFFFDE2E1) : null,
                   onSelected: (_) => setState(() => _status = s),
                 ),
-              ),
-            const SizedBox(width: 6),
-            for (final p in _pays)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(label: Text(p == 'All' ? 'Any payment' : p), selected: _pay == p, onSelected: (_) => setState(() => _pay = p)),
               ),
           ]),
         ),
@@ -296,6 +307,41 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
       ),
     ]),
   );
+
+  /// One paid-by button: payment type, sales and bills; selected = filled green. Tap again on a type to go back to all.
+  Widget _payButton(String p, double total, int n) {
+    final on = _pay == p;
+    final c = p == 'All' ? AppTheme.primary : _payColor(p);
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: on ? const Color(0xFF07533D) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _pay = on && p != 'All' ? 'All' : p),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 104),
+            padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border(
+                left: BorderSide(color: on ? const Color(0xFF07533D) : c, width: 4),
+                top: BorderSide(color: on ? const Color(0xFF07533D) : AppTheme.border),
+                right: BorderSide(color: on ? const Color(0xFF07533D) : AppTheme.border),
+                bottom: BorderSide(color: on ? const Color(0xFF07533D) : AppTheme.border),
+              ),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              Text(p == 'All' ? 'All payments' : p, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: on ? Colors.white : AppTheme.textSecondary)),
+              Text(_m(total), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: on ? Colors.white : const Color(0xFF07533D))),
+              Text('$n bills', style: TextStyle(fontSize: 11, color: on ? Colors.white70 : AppTheme.textMuted)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _chip(String label, String value, {bool danger = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
