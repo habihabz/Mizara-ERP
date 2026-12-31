@@ -65,6 +65,30 @@
                 <a href="javascript:void(0)" (click)="pickPot(null)">show all pots</a>
             </div>
 
+            <!-- Notes in the chosen cash pot -->
+            <div class="pot-notes" *ngIf="selectedPot as sp">
+                <ng-container *ngIf="isCashPot(sp); else noNotes">
+                    <div class="pn-head">
+                        <span><i class="fa fa-money"></i> Notes &amp; coins in {{ sp.mp_name }}</span>
+                        <span class="pn-sum" *ngIf="notesOf(sp.mp_id).length">{{ notesPieces(sp.mp_id) }} pieces · ₹{{ notesTotalOf(sp.mp_id) | number:'1.0-0' }}</span>
+                        <a class="ml-auto" href="javascript:void(0)" (click)="setTab('notes')">All pots</a>
+                    </div>
+                    <div class="pn-list" *ngIf="notesOf(sp.mp_id).length; else notCounted">
+                        <div class="pn-item" *ngFor="let n of notesOf(sp.mp_id)" [class.coin]="n.t === 'C'" [class.neg]="n.c < 0">
+                            <span class="pn-face">₹{{ n.d | number:'1.0-0' }}{{ n.t === 'C' ? ' coin' : '' }}</span>
+                            <b>× {{ n.c }}</b>
+                            <small>{{ n.amount | number:'1.0-0' }}</small>
+                        </div>
+                    </div>
+                    <ng-template #notCounted><div class="pn-empty">{{ notesLoading ? 'Loading…' : 'Not counted by notes yet — count them in Pots & opening.' }}</div></ng-template>
+                    <div class="pn-diff" *ngIf="notesOf(sp.mp_id).length && sp.mp_balance - notesTotalOf(sp.mp_id) !== 0">
+                        Money book ₹{{ sp.mp_balance | number:'1.0-0' }} vs notes ₹{{ notesTotalOf(sp.mp_id) | number:'1.0-0' }}:
+                        ₹{{ (sp.mp_balance - notesTotalOf(sp.mp_id)) | number:'1.0-0' }} moved without a note count.
+                    </div>
+                </ng-container>
+                <ng-template #noNotes><div class="pn-empty">{{ sp.mp_type === 'Bank' ? 'Bank money has no notes.' : 'The owner\'s money is an amount owed, not notes.' }}</div></ng-template>
+            </div>
+
             <ag-grid-angular #bookGrid class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;"
                 [rowData]="rows" [columnDefs]="colDefs" [defaultColDef]="defaultColDef"
                 [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"

@@ -155,6 +155,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
   }
 
   pickPot(p: MoneyPot | null): void {
+    if (p && this.isCashPot(p)) this.loadNotes();
     this.pot = p && this.pot !== p.mp_id ? p.mp_id : 0;
     this.load();
   }
@@ -389,6 +390,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
   }
 
   notesOf(id: number): any[] { return this.notesRows.filter(r => r.mp_id === id); }
+  notesTotalOf(id: number): number { return this.notesOf(id).reduce((s, r) => s + (r.amount || 0), 0); }
   notesPieces(id: number): number { return this.notesOf(id).reduce((s, r) => s + (r.c || 0), 0); }
   get notesGrandTotal(): number { return this.notesPots.reduce((s, p) => s + (p.notes_total || 0), 0); }
   /** Every denomination over all cash pots of the shop. */

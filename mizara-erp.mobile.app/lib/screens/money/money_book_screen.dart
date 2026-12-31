@@ -208,6 +208,7 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
                   _summary(),
                   const SizedBox(height: 10),
                   _potGrid(),
+                  _potNotes(),
                   const SizedBox(height: 10),
                   _quickActions(),
                   const SizedBox(height: 10),
@@ -287,6 +288,90 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
     );
   }
 
+  // Notes & coins of the chosen cash pot (Notes in hand).
+  List<Map<String, dynamic>> _potNoteRows = [];
+  List<Map<String, dynamic>> _potNotePots = [];
+  bool _potNotesLoading = false;
+
+  Future<void> _loadPotNotes() async {
+    setState(() => _potNotesLoading = true);
+    try {
+      final j = await _post(ApiConstants.moneyNotesEndpoint, {'shop': _shop});
+      if (!mounted) return;
+      setState(() {
+        _potNotePots = (j['pots'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _potNoteRows = (j['rows'] as List).map((e) => Map<String, dynamic>.from(e)).toList();
+        _potNotesLoading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _potNotesLoading = false);
+    }
+  }
+
+  Widget _potNotes() {
+    final p = _pots.where((x) => Fmt.toInt(x['mp_id']) == _pot).firstOrNull;
+    if (p == null) return const SizedBox.shrink();
+    final type = Fmt.str(p['mp_type']);
+    final isCash = const ['Cash', 'Change', 'Petty', 'Savings'].contains(type);
+    final notes = _potNoteRows.where((n) => Fmt.toInt(n['mp_id']) == _pot).toList();
+    final total = notes.fold(0.0, (s, n) => s + Fmt.toDouble(n['amount']));
+    final pieces = notes.fold(0, (s, n) => s + Fmt.toInt(n['c']));
+    final book = Fmt.toDouble(p['mp_balance']);
+    final known = _potNotePots.any((x) => Fmt.toInt(x['mp_id']) == _pot);
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.primary.withValues(alpha: 0.05),
+        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.payments_outlined, size: 18, color: AppTheme.primary),
+          const SizedBox(width: 6),
+          Expanded(child: Text('Notes & coins in ${Fmt.str(p['mp_name'])}', style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
+          if (notes.isNotEmpty) Text('$pieces · ${Fmt.money(total, compact: true)}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+        ]),
+        const SizedBox(height: 6),
+        if (!isCash)
+          Text(type == 'Bank' ? 'Bank money has no notes.' : 'The owner\'s money is an amount owed, not notes.',
+              style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+        else if (_potNotesLoading && !known)
+          const Text('Loading…', style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+        else if (notes.isEmpty)
+          const Text('Not counted by notes yet — count them in Pots & opening on the web.',
+              style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+        else ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: notes.map((n) {
+              final coin = n['t'] == 'C';
+              final c = Fmt.toInt(n['c']);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: coin ? Colors.orange.withValues(alpha: 0.12) : AppTheme.success.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text('₹${Fmt.toDouble(n['d']).toStringAsFixed(0)}${coin ? ' coin' : ''} × $c',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+                        color: c < 0 ? AppTheme.danger : (coin ? Colors.orange.shade800 : AppTheme.success))),
+              );
+            }).toList(),
+          ),
+          if ((book - total).abs() >= 0.01)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('Money book ${Fmt.money(book)} vs notes ${Fmt.money(total)}: ${Fmt.money(book - total)} moved without a note count.',
+                  style: const TextStyle(fontSize: 11.5, color: Color(0xFF8A5A00))),
+            ),
+        ],
+      ]),
+    );
+  }
+
   Widget _potGrid() => LayoutBuilder(builder: (context, c) {
         final cols = c.maxWidth > 600 ? 4 : (c.maxWidth > 380 ? 3 : 2);
         final w = (c.maxWidth - (cols - 1) * 8) / cols;
@@ -305,6 +390,7 @@ class _MoneyBookScreenState extends State<MoneyBookScreen> {
                 onTap: () {
                   _pot = active ? 0 : id;
                   _load();
+                  if (!active && const ['Cash', 'Change', 'Petty', 'Savings'].contains(type)) _loadPotNotes();
                 },
                 child: Container(
                   padding: const EdgeInsets.all(10),

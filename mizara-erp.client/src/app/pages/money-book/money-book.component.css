@@ -154,3 +154,18 @@
 .nc-sum { font-weight: 700; margin-top: 4px; text-align: right; color: #2A3F54; }
 .nc-sum.bad { color: #c82333; }
 @media (max-width: 767px) { .nc-sides.two { grid-template-columns: 1fr; } }
+
+/* Notes in the chosen pot */
+.pot-notes { background: #f4fbfc; border: 1px solid #b8dfe6; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; }
+.pn-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-weight: 600; color: #2A3F54; margin-bottom: 6px; }
+.pn-head a { font-weight: normal; font-size: 12.5px; }
+.pn-sum { font-weight: normal; font-size: 12.5px; color: #555; }
+.pn-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.pn-item { background: #eaf6ee; border-radius: 6px; padding: 4px 10px; display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.pn-item .pn-face { color: #1e7e34; font-weight: 600; }
+.pn-item.coin { background: #fff3e6; }
+.pn-item.coin .pn-face { color: #b35600; }
+.pn-item.neg b { color: #c82333; }
+.pn-item small { color: #73879C; }
+.pn-empty { font-size: 12.5px; color: #8a97a3; }
+.pn-diff { font-size: 12px; color: #8a5a00; margin-top: 6px; }
