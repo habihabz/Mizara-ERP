@@ -77,9 +77,20 @@ namespace Mizara_Erp.Server.Repository
                 param("close_day", SqlDbType.Char, d.dc_close_day),
                 param("user", SqlDbType.Int, user),
             };
-            return db.Set<DbResult>().FromSqlRaw(
+            var result = db.Set<DbResult>().FromSqlRaw(
                 "EXEC dbo.createOrUpdateDailyCash @dc_id,@dc_shop,@dc_date,@dc_opening_denoms,@dc_closing_denoms,@dc_erp_cash,@dc_erp_bank,@dc_collection_account,@dc_bank_deposit,@dc_deposit_account,@dc_savings,@dc_savings_source,@dc_savings_account,@dc_remarks,@banks,@close_day,@user",
                 parms).ToList().FirstOrDefault() ?? new DbResult();
+
+            // Money book: which notes went to the savings box / bank at close. Older clients send nothing.
+            if (result.id > 0 && (d.dc_savings_denoms != null || d.dc_deposit_denoms != null))
+            {
+                var moves = db.Set<DbResult>().FromSqlRaw("EXEC dbo.setDailyCashMoves @dc_id, @savings, @deposit",
+                    param("dc_id", SqlDbType.Int, result.id),
+                    param("savings", SqlDbType.NVarChar, d.dc_savings_denoms),
+                    param("deposit", SqlDbType.NVarChar, d.dc_deposit_denoms)).ToList().FirstOrDefault();
+                if (moves != null && moves.id <= 0) result.message += " — " + moves.message;
+            }
+            return result;
         }
 
         public DbResult deleteDailyCash(int id)

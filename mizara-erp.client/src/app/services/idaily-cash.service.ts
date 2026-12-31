@@ -44,6 +44,8 @@ export class IDailyCashService {
       dc_savings_source: d.dc_savings_source,
       dc_savings_account: d.dc_savings_account || null,
       dc_remarks: d.dc_remarks,
+      dc_savings_denoms: d.dc_savings_denoms ?? '[]',
+      dc_deposit_denoms: d.dc_deposit_denoms ?? '[]',
       dc_banks: banks.map(b => ({
         dcb_account: b.dcb_account,
         dcb_opening_balance: b.dcb_opening_balance || 0,

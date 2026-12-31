@@ -88,6 +88,8 @@ IF COL_LENGTH('dbo.DailyCash', 'dc_opening_difference') IS NULL ALTER TABLE dbo.
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;                     -- pot the cash was taken from (NULL = cash box)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
 IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}] (out of the from pot; into the to pot when me_to_denoms is NULL)
+IF COL_LENGTH('dbo.DailyCash', 'dc_savings_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_savings_denoms NVARCHAR(MAX) NULL;   -- notes moved to savings at day close (JSON [{t,d,c}])
+IF COL_LENGTH('dbo.DailyCash', 'dc_deposit_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_deposit_denoms NVARCHAR(MAX) NULL;   -- notes deposited to the bank at day close
 IF COL_LENGTH('dbo.MoneyEntries', 'me_to_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_to_denoms NVARCHAR(MAX) NULL;      -- transfer that changes notes: notes put into the to pot (same total)
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
@@ -728,6 +730,7 @@ BEGIN
            CAST(NULL AS NVARCHAR(100)) AS dc_savings_account_name,
            @target AS dc_savings_target,
            ISNULL(@prev_cash, 0) - dbo.fn_cashBookBefore(@shop, @date) AS dc_opening_difference,
+           CAST(NULL AS NVARCHAR(MAX)) AS dc_savings_denoms, CAST(NULL AS NVARCHAR(MAX)) AS dc_deposit_denoms,
            CAST(NULL AS NVARCHAR(200)) AS dc_cre_by_name,
            CAST(NULL AS NVARCHAR(200)) AS dc_closed_by_name;
 END;
@@ -1084,6 +1087,32 @@ BEGIN
 END;
 GO
 
+-- ─── Daily Cash close: which notes went to savings / the bank (the rest stays in the cash box) ───
+CREATE OR ALTER PROCEDURE dbo.setDailyCashMoves
+    @dc_id          INT,
+    @savings_denoms NVARCHAR(MAX),
+    @deposit_denoms NVARCHAR(MAX)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.DailyCash WHERE dc_id = @dc_id)
+    BEGIN SELECT 0 AS id, 'Daily Cash not found' AS message; RETURN; END;
+    IF ISJSON(@savings_denoms) <> 1 OR NOT EXISTS (SELECT 1 FROM OPENJSON(@savings_denoms) WITH (c INT '$.c') j WHERE j.c > 0) SET @savings_denoms = NULL;
+    IF ISJSON(@deposit_denoms) <> 1 OR NOT EXISTS (SELECT 1 FROM OPENJSON(@deposit_denoms) WITH (c INT '$.c') j WHERE j.c > 0) SET @deposit_denoms = NULL;
+    IF EXISTS (SELECT 1 FROM OPENJSON(ISNULL(@savings_denoms, '[]')) WITH (c INT '$.c') j WHERE j.c < 0)
+       OR EXISTS (SELECT 1 FROM OPENJSON(ISNULL(@deposit_denoms, '[]')) WITH (c INT '$.c') j WHERE j.c < 0)
+    BEGIN SELECT 0 AS id, 'Note counts cannot be negative' AS message; RETURN; END;
+    DECLARE @sav DECIMAL(14,2) = (SELECT SUM(d * c) FROM OPENJSON(ISNULL(@savings_denoms, '[]')) WITH (d DECIMAL(10,2) '$.d', c INT '$.c'));
+    DECLARE @dep DECIMAL(14,2) = (SELECT SUM(d * c) FROM OPENJSON(ISNULL(@deposit_denoms, '[]')) WITH (d DECIMAL(10,2) '$.d', c INT '$.c'));
+    IF @savings_denoms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.DailyCash WHERE dc_id = @dc_id AND dc_savings_source = 'Cash' AND dc_savings = @sav)
+    BEGIN SELECT 0 AS id, 'The savings notes must add up to the savings amount (from cash)' AS message; RETURN; END;
+    IF @deposit_denoms IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.DailyCash WHERE dc_id = @dc_id AND dc_bank_deposit = @dep)
+    BEGIN SELECT 0 AS id, 'The deposit notes must add up to the cash deposited' AS message; RETURN; END;
+    UPDATE dbo.DailyCash SET dc_savings_denoms = @savings_denoms, dc_deposit_denoms = @deposit_denoms WHERE dc_id = @dc_id;
+    SELECT @dc_id AS id, 'Saved' AS message;
+END;
+GO
+
 -- ─── Notes in hand: how many of each note / coin every cash pot holds now ───
 -- Start from the last count of the pot, then add / take away money entries counted by notes after it:
 --   Cash box: the last Daily Cash count (closing, else opening) on or after the pot's opening date, else the opening count.
@@ -1126,7 +1155,16 @@ BEGIN
                            AND (m.me_date > k.base_date OR (m.me_date = k.base_date AND k.same_day = 1))
                            AND ISJSON(m.me_denoms) = 1
     CROSS APPLY OPENJSON(CASE WHEN m.me_to_pot = k.mp_id AND ISJSON(m.me_to_denoms) = 1 THEN m.me_to_denoms ELSE m.me_denoms END)
-                WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
+                WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    -- Savings box: notes moved to savings at Daily Cash close (savings kept in the box, not a bank)
+    SELECT k.mp_id, j.t, j.d, j.c
+    FROM @p k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.mp_id AND p.mp_type = 'Savings'
+    JOIN dbo.DailyCash d ON d.dc_shop = p.mp_shop AND d.dc_savings_account IS NULL AND d.dc_savings_source = 'Cash'
+                        AND ISJSON(d.dc_savings_denoms) = 1
+                        AND (d.dc_date > k.base_date OR (d.dc_date = k.base_date AND k.same_day = 1))
+    CROSS APPLY OPENJSON(d.dc_savings_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
 
     SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_sort,
            p.mp_opening_balance + ISNULL(b.net, 0) AS mp_balance,

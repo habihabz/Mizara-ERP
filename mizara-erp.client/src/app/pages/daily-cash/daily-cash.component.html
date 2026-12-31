@@ -161,8 +161,9 @@
                         <span class="k-value">₹ {{ expectedCash | number:'1.2-2' }}</span>
                     </div>
                     <div class="dc-kpi">
-                        <span class="k-label"><i class="fa fa-moon-o"></i> Counted Cash</span>
+                        <span class="k-label"><i class="fa fa-moon-o"></i> Closing Cash</span>
                         <span class="k-value">{{ closingCash != null ? '₹ ' + (closingCash | number:'1.2-2') : '—' }}</span>
+                        <small class="k-book" *ngIf="closingEntered && (savingsNotes || depositNotes)">stays in the cash box</small>
                     </div>
                     <div class="dc-kpi diff" [ngClass]="diffClass(cashDifference)">
                         <span class="k-label"><i class="fa fa-money"></i> Cash Difference</span>
@@ -196,7 +197,7 @@
                                         <th class="text-left">Denomination</th>
                                         <th class="col-open">Opening</th>
                                         <th class="text-right col-open">Amount</th>
-                                        <th class="col-close">Closing</th>
+                                        <th class="col-close" title="All cash in the drawer at close, before notes go to savings / bank">Closing</th>
                                         <th class="text-right col-close">Amount</th>
                                     </tr>
                                 </thead>
@@ -222,10 +223,56 @@
                                         <td class="col-open"></td>
                                         <td class="text-right col-open">₹ {{ openingCash | number:'1.2-2' }}</td>
                                         <td class="col-close"></td>
-                                        <td class="text-right col-close">{{ closingCash != null ? '₹ ' + (closingCash | number:'1.2-2') : '—' }}</td>
+                                        <td class="text-right col-close">{{ countedCash != null ? '₹ ' + (countedCash | number:'1.2-2') : '—' }}</td>
                                     </tr>
                                 </tfoot>
                             </table>
+                        </div>
+
+                        <!-- Notes moved at close: to the savings box / bank; the rest stays in the cash box -->
+                        <div class="dc-card" *ngIf="closingEntered">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-exchange"></i> Move Notes at Close</span>
+                                <div class="dc-card-actions">
+                                    <button type="button" class="dc-link" *ngIf="canMoveSavings && (dc.dc_savings || 0) > 0" (click)="pickSavingsNotes()"
+                                        title="Pick the biggest notes for today's savings amount">
+                                        <i class="fa fa-magic"></i> Pick savings</button>
+                                    <button type="button" class="dc-link" (click)="clearMoves()"><i class="fa fa-eraser"></i> Clear</button>
+                                </div>
+                            </div>
+                            <table class="dc-denoms">
+                                <thead>
+                                    <tr>
+                                        <th class="text-left">Note</th>
+                                        <th>In drawer</th>
+                                        <th *ngIf="canMoveSavings">→ Savings</th>
+                                        <th *ngIf="banks.length > 0">→ Bank</th>
+                                        <th class="text-right">Stays</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr *ngFor="let r of moveRows; let i = index">
+                                        <td><span class="chip" [ngClass]="r.t === 'N' ? 'chip-note n' + r.d : 'chip-coin'">₹{{ r.d }}</span></td>
+                                        <td class="text-center">{{ r.close || 0 }}</td>
+                                        <td *ngIf="canMoveSavings"><input type="number" min="0" step="1" class="cnt" [max]="r.close || 0"
+                                                [(ngModel)]="r.sav" [name]="'sav' + r.t + r.d" placeholder="0" (ngModelChange)="onMoveChange()"></td>
+                                        <td *ngIf="banks.length > 0"><input type="number" min="0" step="1" class="cnt" [max]="r.close || 0"
+                                                [(ngModel)]="r.dep" [name]="'dep' + r.t + r.d" placeholder="0" (ngModelChange)="onMoveChange()"></td>
+                                        <td class="text-right amt" [class.text-danger]="stays(r) < 0">{{ stays(r) }} <small>· ₹{{ stays(r) * r.d | number:'1.0-0' }}</small></td>
+                                    </tr>
+                                    <tr *ngIf="moveRows.length === 0"><td colspan="5" class="text-muted text-center">Count the closing cash first</td></tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr>
+                                        <td>Total</td>
+                                        <td class="text-center">₹{{ countedCash | number:'1.0-0' }}</td>
+                                        <td *ngIf="canMoveSavings" class="text-right">₹{{ savingsNotes | number:'1.0-0' }}</td>
+                                        <td *ngIf="banks.length > 0" class="text-right">₹{{ depositNotes | number:'1.0-0' }}</td>
+                                        <td class="text-right">₹{{ closingCash | number:'1.0-0' }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                            <small class="text-muted d-block px-2 pb-2">Savings and the cash deposited follow the notes picked. The rest stays in the cash box (money book).</small>
                         </div>
                     </div>
 
@@ -301,7 +348,8 @@
                                 <div class="dc-money">
                                     <label for="dc_bank_deposit">Cash deposited to bank</label>
                                     <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_bank_deposit"
-                                            [(ngModel)]="dc.dc_bank_deposit" name="dc_bank_deposit"></div>
+                                            [(ngModel)]="dc.dc_bank_deposit" name="dc_bank_deposit" [readonly]="depositNotes > 0"
+                                            [title]="depositNotes > 0 ? 'From the notes moved to the bank' : ''"></div>
                                     <select class="m-select" *ngIf="(dc.dc_bank_deposit || 0) > 0" [(ngModel)]="dc.dc_deposit_account"
                                         name="dc_deposit_account" aria-label="Deposit account">
                                         <option [ngValue]="null">Deposited to…</option>
@@ -320,7 +368,8 @@
                                 <div class="dc-money">
                                     <label for="dc_savings">Amount</label>
                                     <div class="m-input"><span>₹</span><input type="number" min="0" step="0.01" id="dc_savings"
-                                            [(ngModel)]="dc.dc_savings" name="dc_savings"></div>
+                                            [(ngModel)]="dc.dc_savings" name="dc_savings" [readonly]="canMoveSavings && savingsNotes > 0"
+                                            [title]="canMoveSavings && savingsNotes > 0 ? 'From the notes moved to savings' : ''"></div>
                                 </div>
                                 <div class="dc-money">
                                     <label for="dc_savings_source">Taken from</label>

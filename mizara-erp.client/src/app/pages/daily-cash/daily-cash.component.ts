@@ -197,7 +197,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
         // Money book cash box balance before this day (null before the money book starts).
         this.bookCash = day.dc_opening_difference != null ? (day.dc_opening_cash || 0) - day.dc_opening_difference : null;
         this.banks = banks;
-        this.denoms = this.buildDenoms(day.dc_opening_denoms, day.dc_closing_denoms);
+        this.denoms = this.buildDenoms(day.dc_opening_denoms, day.dc_closing_denoms, day.dc_savings_denoms, day.dc_deposit_denoms);
         $('#dc_shop').val(day.dc_shop || 0).trigger('change');
         this.loadingDay = false;
         if (!showModal && wasNew && day.dc_id > 0) {
@@ -221,7 +221,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   clearClosing(): void {
-    this.denoms.forEach(r => r.close = null);
+    this.denoms.forEach(r => { r.close = null; r.sav = null; r.dep = null; });
   }
 
   copyOpeningToClosing(): void {
@@ -274,9 +274,45 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     return this.denoms.some(r => r.close != null);
   }
 
-  get closingCash(): number | null {
+  /** Everything counted in the drawer at close, before notes are moved out. */
+  get countedCash(): number | null {
     return this.closingEntered ? this.denoms.reduce((s, r) => s + (r.close || 0) * r.d, 0) : null;
   }
+
+  /** Closing cash = what stays in the cash box after notes go to savings / the bank. */
+  get closingCash(): number | null {
+    return this.closingEntered ? this.denoms.reduce((s, r) => s + this.stays(r) * r.d, 0) : null;
+  }
+
+  // ─── Notes moved at close (to savings box / bank) ─────────
+  stays(r: Denomination): number { return (r.close || 0) - (r.sav || 0) - (r.dep || 0); }
+  get savingsNotes(): number { return this.denoms.reduce((s, r) => s + (r.sav || 0) * r.d, 0); }
+  get depositNotes(): number { return this.denoms.reduce((s, r) => s + (r.dep || 0) * r.d, 0); }
+  get canMoveSavings(): boolean { return this.dc.dc_savings_source === 'Cash'; }
+  get moveRows(): Denomination[] {
+    return this.denoms.filter(r => (r.close || 0) > 0 || (r.sav || 0) > 0 || (r.dep || 0) > 0);
+  }
+
+  /** Savings / deposit amounts follow the notes picked, when any are picked. */
+  onMoveChange(): void {
+    if (this.canMoveSavings && this.savingsNotes > 0) this.dc.dc_savings = this.savingsNotes;
+    if (this.depositNotes > 0) this.dc.dc_bank_deposit = this.depositNotes;
+  }
+
+  /** Move the biggest notes to savings until the savings amount is reached. */
+  pickSavingsNotes(): void {
+    let left = this.dc.dc_savings || 0;
+    this.denoms.forEach(r => {
+      const free = (r.close || 0) - (r.dep || 0);
+      const n = Math.max(0, Math.min(free, Math.floor(left / r.d + 1e-9)));
+      r.sav = n || null;
+      left = this.round(left - n * r.d);
+    });
+    if (left > 0) this.snackBarService.showError(`Not enough notes for the savings — ₹${left} short`);
+    this.onMoveChange();
+  }
+
+  clearMoves(): void { this.denoms.forEach(r => { r.sav = null; r.dep = null; }); }
 
   get bankOpening(): number {
     return this.banks.reduce((s, b) => s + (b.dcb_opening_balance || 0), 0);
@@ -328,9 +364,16 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     const d = this.dc;
     if (!d.dc_shop) { this.snackBarService.showError('Please select a shop'); return; }
     if (!d.dc_date) { this.snackBarService.showError('Please enter the date'); return; }
-    if (this.denoms.some(r => (r.open || 0) < 0 || (r.close || 0) < 0)) {
+    if (this.denoms.some(r => (r.open || 0) < 0 || (r.close || 0) < 0 || (r.sav || 0) < 0 || (r.dep || 0) < 0)) {
       this.snackBarService.showError('Denomination counts cannot be negative'); return;
     }
+    if (!this.canMoveSavings) this.denoms.forEach(r => r.sav = null);
+    if ((this.savingsNotes > 0 || this.depositNotes > 0) && !this.closingEntered) {
+      this.snackBarService.showError('Count the closing cash before moving notes'); return;
+    }
+    const over = this.denoms.find(r => this.stays(r) < 0);
+    if (over) { this.snackBarService.showError(`More ₹${over.d} moved than counted in the drawer`); return; }
+    this.onMoveChange();
     if ((d.dc_bank_deposit || 0) > 0 && !d.dc_deposit_account) {
       this.snackBarService.showError('Select the account the cash was deposited to'); return;
     }
@@ -349,8 +392,10 @@ export class DailyCashComponent implements OnInit, OnDestroy {
 
     d.dc_opening_denoms = JSON.stringify(this.denoms.filter(r => (r.open || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.open })));
     d.dc_closing_denoms = this.closingEntered
-      ? JSON.stringify(this.denoms.filter(r => (r.close || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.close })))
+      ? JSON.stringify(this.denoms.filter(r => this.stays(r) > 0).map(r => ({ t: r.t, d: r.d, c: this.stays(r) })))
       : null;
+    d.dc_savings_denoms = JSON.stringify(this.denoms.filter(r => (r.sav || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.sav })));
+    d.dc_deposit_denoms = JSON.stringify(this.denoms.filter(r => (r.dep || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.dep })));
 
     const confirm = closeDay && ((this.cashDifference || 0) !== 0 || (this.bankDifference || 0) !== 0)
       ? Swal.fire({
@@ -364,7 +409,10 @@ export class DailyCashComponent implements OnInit, OnDestroy {
       if (!ok) return;
       this.idailyCashService.createOrUpdateDailyCash(d, this.banks, closeDay, this.currentUser.u_id).subscribe(
         (result: DbResult) => {
-          if (result.message === 'Success') {
+          if (result.message?.startsWith('Success —')) {
+            this.snackBarService.showError(result.message);
+            this.idailyCashService.refresh();
+          } else if (result.message === 'Success') {
             this.snackBarService.showSuccess(closeDay ? 'Day closed' : 'Saved');
             this.idailyCashService.refresh();
             $('#dailyCashModal').modal('hide');
@@ -417,18 +465,26 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     return { ...base, color };
   }
 
-  private buildDenoms(openingJson: string | null, closingJson: string | null): Denomination[] {
+  private buildDenoms(openingJson: string | null, closingJson: string | null,
+    savingsJson: string | null = null, depositJson: string | null = null): Denomination[] {
     const parse = (json: string | null): { t: string; d: number; c: number }[] | null => {
       if (!json) return null;
       try { return JSON.parse(json); } catch { return null; }
     };
     const open = parse(openingJson) || [];
     const close = parse(closingJson);
+    const sav = parse(savingsJson) || [];
+    const dep = parse(depositJson) || [];
+    const of = (list: { t: string; d: number; c: number }[], x: { t: string; d: number }) =>
+      list.find(o => o.t === x.t && +o.d === x.d)?.c ?? 0;
+    // Closing is saved as what stayed in the cash box; the drawer count adds back the notes moved out.
     return DENOMINATIONS.map(x => ({
       t: x.t,
       d: x.d,
       open: open.find(o => o.t === x.t && +o.d === x.d)?.c ?? null,
-      close: close ? (close.find(o => o.t === x.t && +o.d === x.d)?.c ?? 0) : null,
+      close: close ? of(close, x) + of(sav, x) + of(dep, x) : null,
+      sav: of(sav, x) || null,
+      dep: of(dep, x) || null,
     }));
   }
 

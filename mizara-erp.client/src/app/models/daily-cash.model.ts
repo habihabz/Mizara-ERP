@@ -31,6 +31,8 @@ export class DailyCash {
   dc_expected_cash: number | null = null;
   dc_cash_difference: number | null = null;
   dc_opening_difference: number | null = null;   // counted at day open − money book cash box (money book)
+  dc_savings_denoms: string | null = null;       // notes moved to savings at close (JSON [{t,d,c}])
+  dc_deposit_denoms: string | null = null;       // notes deposited to the bank at close
   dc_expected_bank: number | null = null;
   dc_bank_difference: number | null = null;
   dc_remarks: string = '';
@@ -59,7 +61,9 @@ export interface Denomination {
   t: 'N' | 'C';
   d: number;
   open: number | null;
-  close: number | null;
+  close: number | null;   // counted in the drawer at close, before moving notes
+  sav: number | null;     // moved to savings at close
+  dep: number | null;     // deposited to the bank at close
 }
 
 // Indian Rupee notes and coins in circulation.

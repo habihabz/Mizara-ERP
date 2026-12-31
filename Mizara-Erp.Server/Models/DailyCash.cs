@@ -38,6 +38,8 @@ namespace Mizara_Erp.Server.Models
         public decimal? dc_expected_cash { get; set; }
         public decimal? dc_cash_difference { get; set; }
         public decimal? dc_opening_difference { get; set; }   // counted at day open − money book cash box balance (money book)
+        public string? dc_savings_denoms { get; set; }        // notes moved to the savings box at close (JSON [{t,d,c}])
+        public string? dc_deposit_denoms { get; set; }        // notes deposited to the bank at close
         public decimal? dc_expected_bank { get; set; }
         public decimal? dc_bank_difference { get; set; }
         public string? dc_remarks { get; set; }
