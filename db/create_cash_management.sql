@@ -264,11 +264,17 @@ FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM dbo.Constants WHERE cn_key = v.k);
 GO
 
+-- 'Food & Stay' was split into Food and Stay: rename it while no expense uses it.
+IF NOT EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = 'Food')
+    UPDATE m SET md_name = 'Food' FROM dbo.MasterData m
+    WHERE m.md_type = 'Expense Category' AND m.md_name = 'Food & Stay'
+      AND NOT EXISTS (SELECT 1 FROM dbo.Expenses e WHERE e.ex_category = m.md_id);
+
 INSERT INTO dbo.MasterData (md_name, md_active_yn, md_type, md_cre_by, md_cre_date)
 SELECT v.n, 'Y', 'Expense Category', 1, dbo.GetGulfTime()
 FROM (VALUES ('Rent'), ('Electricity'), ('Salary & Wages'), ('Tea & Snacks'), ('Transport & Courier'),
              ('Packing Material'), ('Repairs & Maintenance'), ('Shop Supplies'), ('Telephone & Internet'),
-             ('Bank Charges'), ('Marketing'), ('Miscellaneous'), ('Travel'), ('Food & Stay')) v(n)
+             ('Bank Charges'), ('Marketing'), ('Miscellaneous'), ('Travel'), ('Food'), ('Stay'), ('Transport')) v(n)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = v.n);
 GO
 
