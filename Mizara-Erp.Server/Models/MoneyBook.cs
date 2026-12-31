@@ -33,6 +33,7 @@ namespace Mizara_Erp.Server.Models
         public decimal me_amount { get; set; }
         public string? me_remarks { get; set; }
         public string? me_denoms { get; set; }   // JSON [{t,d,c}] notes counted; amount = their total
+        public string? me_to_denoms { get; set; }   // transfer that changes notes: notes put into the to pot
     }
 
     /// <summary>Two result sets as rows of column → value.</summary>

@@ -418,14 +418,50 @@ class _EntrySheetState extends State<_EntrySheet> {
   bool _saving = false;
   // Count by notes: key 'N500' / 'C5' → count. Empty = amount typed by hand.
   final Map<String, int> _notes = {};
+  // Transfer between cash pots that changes notes: notes put into the to pot (empty / _sameNotes = the same notes).
+  final Map<String, int> _toNotes = {};
+  bool _sameNotes = true;
   bool _counting = false;
+  // Notes each cash pot holds now (Notes in hand): pot id → 'N500' → count.
+  Map<int, Map<String, int>> _have = {};
 
-  double get _notesTotal => _denoms.fold(0.0, (s, d) => s + (_notes['${d.$1}${d.$2}'] ?? 0) * d.$2);
+  double _total(Map<String, int> m) => _denoms.fold(0.0, (s, d) => s + (m['${d.$1}${d.$2}'] ?? 0) * d.$2);
+  double get _notesTotal => _total(_notes);
 
-  String? get _notesJson {
-    final used = _denoms.where((d) => (_notes['${d.$1}${d.$2}'] ?? 0) > 0)
-        .map((d) => {'t': d.$1, 'd': d.$2, 'c': _notes['${d.$1}${d.$2}']}).toList();
+  String? _json(Map<String, int> m) {
+    final used = _denoms.where((d) => (m['${d.$1}${d.$2}'] ?? 0) > 0)
+        .map((d) => {'t': d.$1, 'd': d.$2, 'c': m['${d.$1}${d.$2}']}).toList();
     return used.isEmpty ? null : jsonEncode(used);
+  }
+
+  String? get _notesJson => _json(_notes);
+
+  bool _isCash(int? pot) => widget.pots.any((p) => Fmt.toInt(p['mp_id']) == pot && const ['Cash', 'Change', 'Petty', 'Savings'].contains(p['mp_type']));
+  bool get _bothSides => _kind == 'Transfer' && _isCash(_from) && _isCash(_to);
+  String _potName(int? id) => Fmt.str(widget.pots.where((p) => Fmt.toInt(p['mp_id']) == id).firstOrNull?['mp_name']);
+
+  Future<void> _loadHave() async {
+    try {
+      final j = await widget.post(ApiConstants.moneyNotesEndpoint, {'shop': widget.shop});
+      final have = <int, Map<String, int>>{};
+      for (final p in (j['pots'] as List)) {
+        have[Fmt.toInt(p['mp_id'])] = {};
+      }
+      for (final n in (j['rows'] as List)) {
+        have.putIfAbsent(Fmt.toInt(n['mp_id']), () => {})['${n['t']}${Fmt.toDouble(n['d']).toStringAsFixed(0)}'] = Fmt.toInt(n['c']);
+      }
+      if (mounted) setState(() => _have = have);
+    } catch (_) {}
+  }
+
+  static void _readNotes(dynamic json, Map<String, int> into) {
+    try {
+      final saved = json == null ? const [] : jsonDecode(Fmt.str(json)) as List;
+      for (final n in saved) {
+        final c = Fmt.toInt(n['c']);
+        if (c > 0) into['${n['t']}${Fmt.toInt(n['d'])}'] = c;
+      }
+    } catch (_) {}
   }
 
   String get _notesLine => _denoms.where((d) => (_notes['${d.$1}${d.$2}'] ?? 0) > 0)
@@ -458,15 +494,12 @@ class _EntrySheetState extends State<_EntrySheet> {
     if (e != null) {
       _amount.text = Fmt.toDouble(e['me_amount']).toStringAsFixed(2);
       _remarks.text = Fmt.str(e['me_remarks']);
-      try {
-        final saved = e['me_denoms'] == null ? const [] : jsonDecode(Fmt.str(e['me_denoms'])) as List;
-        for (final n in saved) {
-          final c = Fmt.toInt(n['c']);
-          if (c > 0) _notes['${n['t']}${Fmt.toInt(n['d'])}'] = c;
-        }
-      } catch (_) {}
+      _readNotes(e['me_denoms'], _notes);
+      _readNotes(e['me_to_denoms'], _toNotes);
+      _sameNotes = _toNotes.isEmpty;
     }
     _setKind(_kind);
+    _loadHave();
   }
 
   @override
@@ -495,6 +528,9 @@ class _EntrySheetState extends State<_EntrySheet> {
   Future<void> _save() async {
     final amount = double.tryParse(_amount.text.trim()) ?? 0;
     if (amount <= 0) return _toast('Please enter the amount');
+    if (_notes.isNotEmpty && _bothSides && !_sameNotes && _toNotes.isNotEmpty && _total(_toNotes) != _notesTotal) {
+      return _toast('Notes put in (${Fmt.money(_total(_toNotes))}) must add up to the notes taken out (${Fmt.money(_notesTotal)})');
+    }
     if (_def.from && _from == null) return _toast('Choose where the money comes from');
     if (_def.to && _to == null) return _toast('Choose where the money goes');
     setState(() => _saving = true);
@@ -509,6 +545,7 @@ class _EntrySheetState extends State<_EntrySheet> {
         'me_amount': amount,
         'me_remarks': _remarks.text.trim(),
         'me_denoms': _notesJson,
+        'me_to_denoms': _notes.isNotEmpty && _bothSides && !_sameNotes ? _json(_toNotes) : null,
       });
       if (!mounted) return;
       if (Fmt.toInt(r['id']) > 0) {
@@ -565,57 +602,98 @@ class _EntrySheetState extends State<_EntrySheet> {
         ),
       );
 
-  Widget _noteCounter() => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppTheme.primary.withValues(alpha: 0.05),
-          border: Border.all(color: AppTheme.primary.withValues(alpha: 0.25)),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          LayoutBuilder(builder: (context, c) {
-            final cols = c.maxWidth >= 420 ? 2 : 1;
-            final w = (c.maxWidth - (cols - 1) * 12) / cols;
-            return Wrap(spacing: 12, runSpacing: 6, children: _denoms.map((d) {
-              final key = '${d.$1}${d.$2}';
-              final count = _notes[key] ?? 0;
-              return SizedBox(
-                width: w,
-                child: Row(children: [
-                  SizedBox(
-                    width: 78,
-                    child: Text('₹${d.$2}${d.$1 == 'C' ? ' coin' : ''}',
-                        style: TextStyle(fontWeight: FontWeight.w600, color: d.$1 == 'C' ? Colors.orange.shade800 : AppTheme.success)),
-                  ),
-                  const Text('×  ', style: TextStyle(color: AppTheme.textSecondary)),
-                  SizedBox(
-                    width: 70,
-                    child: TextFormField(
-                      key: ValueKey('note-$key'),
-                      initialValue: count > 0 ? '$count' : '',
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      textAlign: TextAlign.right,
-                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
-                      onChanged: (v) => _setNote(key, v),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(Fmt.money(count * d.$2, compact: true),
-                        textAlign: TextAlign.right, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary)),
-                  ),
-                ]),
-              );
-            }).toList());
-          }),
-          const Divider(height: 16),
+  /// One column of notes and coins; [have] = what the pot holds now (shown as "of n", red when more is taken).
+  Widget _noteGrid(Map<String, int> notes, String tag, ValueChanged<(String, String)> onChanged, {Map<String, int>? have}) =>
+      LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth >= 420 ? 2 : 1;
+        final w = (c.maxWidth - (cols - 1) * 12) / cols;
+        return Wrap(spacing: 12, runSpacing: 6, children: _denoms.map((d) {
+          final key = '${d.$1}${d.$2}';
+          final count = notes[key] ?? 0;
+          final h = have?[key] ?? (have != null ? 0 : null);
+          return SizedBox(
+            width: w,
+            child: Row(children: [
+              SizedBox(
+                width: 72,
+                child: Text('₹${d.$2}${d.$1 == 'C' ? ' coin' : ''}',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: d.$1 == 'C' ? Colors.orange.shade800 : AppTheme.success)),
+              ),
+              const Text('×  ', style: TextStyle(color: AppTheme.textSecondary)),
+              SizedBox(
+                width: 64,
+                child: TextFormField(
+                  key: ValueKey('note-$tag-$key'),
+                  initialValue: count > 0 ? '$count' : '',
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  textAlign: TextAlign.right,
+                  decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
+                  onChanged: (v) => onChanged((key, v)),
+                ),
+              ),
+              if (h != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text('of $h',
+                      style: TextStyle(fontSize: 11, color: count > h ? AppTheme.danger : AppTheme.textSecondary, fontWeight: count > h ? FontWeight.bold : null)),
+                ),
+              Expanded(
+                child: Text(Fmt.money(count * d.$2, compact: true),
+                    textAlign: TextAlign.right, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary)),
+              ),
+            ]),
+          );
+        }).toList());
+      });
+
+  void _setToNote(String key, String v) {
+    final c = int.tryParse(v.trim()) ?? 0;
+    setState(() => c > 0 ? _toNotes[key] = c : _toNotes.remove(key));
+  }
+
+  Widget _noteCounter() {
+    final outPot = _def.from ? _from : null;
+    final title = _def.from ? 'Notes out of ${_potName(_from)}' : (_def.to ? 'Notes into ${_potName(_to)}' : 'Notes');
+    final toTotal = _total(_toNotes);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppTheme.primary.withValues(alpha: 0.05),
+        border: Border.all(color: AppTheme.primary.withValues(alpha: 0.25)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        _noteGrid(_notes, 'out', (r) => _setNote(r.$1, r.$2), have: _isCash(outPot) ? _have[outPot] : null),
+        Align(alignment: Alignment.centerRight, child: Text('Total ${Fmt.money(_notesTotal)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+        if (_bothSides) ...[
+          const Divider(height: 18),
           Row(children: [
-            Expanded(child: Text('Total ${Fmt.money(_notesTotal)}', style: const TextStyle(fontWeight: FontWeight.bold))),
-            TextButton(onPressed: () => setState(() => _counting = false), child: const Text('Done')),
+            Expanded(child: Text('Notes into ${_potName(_to)}', style: const TextStyle(fontWeight: FontWeight.w600))),
+            const Text('Same notes', style: TextStyle(fontSize: 12)),
+            Switch(value: _sameNotes, onChanged: (v) => setState(() => _sameNotes = v)),
           ]),
-        ]),
-      );
+          if (_sameNotes)
+            const Text('The same notes go in. Switch off to change notes, e.g. one ₹500 out, five ₹100 in.',
+                style: TextStyle(fontSize: 12, color: AppTheme.textSecondary))
+          else ...[
+            _noteGrid(_toNotes, 'in', (r) => _setToNote(r.$1, r.$2)),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'Total ${Fmt.money(toTotal)}${toTotal != _notesTotal ? ' · must be ${Fmt.money(_notesTotal)}' : ''}',
+                style: TextStyle(fontWeight: FontWeight.bold, color: toTotal != _notesTotal ? AppTheme.danger : null),
+              ),
+            ),
+          ],
+        ],
+        Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => setState(() => _counting = false), child: const Text('Done'))),
+      ]),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -663,7 +741,12 @@ class _EntrySheetState extends State<_EntrySheet> {
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
                 decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder(), isDense: true),
                 onChanged: (_) {
-                  if (_notes.isNotEmpty) setState(_notes.clear);
+                  if (_notes.isNotEmpty) {
+                    setState(() {
+                      _notes.clear();
+                      _toNotes.clear();
+                    });
+                  }
                 },
               ),
             ),

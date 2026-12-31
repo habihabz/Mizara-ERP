@@ -182,12 +182,13 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
   // ─── Entries ────────────────────────────────────────────────
   private blankEntry(): MoneyEntry {
     return { me_id: 0, me_shop: 0, me_date: format(new Date(), 'yyyy-MM-dd'), me_kind: 'Transfer',
-             me_from_pot: null, me_to_pot: null, me_amount: null, me_remarks: '' };
+             me_from_pot: null, me_to_pot: null, me_amount: null, me_remarks: '', me_denoms: null, me_to_denoms: null };
   }
 
   get kindDef() { return this.kinds.find(k => k.kind === this.entry.me_kind) || this.kinds[0]; }
 
   newEntry(kind = 'Transfer'): void {
+    this.loadNotes();
     this.entry = this.blankEntry();
     this.entry.me_shop = this.shop;
     this.setKind(kind);
@@ -242,10 +243,12 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
       });
   }
 
-  // ─── Count by notes (opening balance of a cash pot, money entries) ──
-  // countFor: 'entry' or the pot being counted; noteRows = the counter.
-  countFor: 'entry' | MoneyPot | null = null;
+  // ─── Count by notes (money entries) ──
+  // noteRows = notes out of the from pot (or into the only pot); toRows = notes into the to pot of a transfer that changes notes.
+  countFor: 'entry' | null = null;
   noteRows: NoteCount[] = [];
+  toRows: NoteCount[] = [];
+  sameNotes = true;
 
   isCashPot(p: MoneyPot | undefined | null): boolean { return !!p && CASH_POT_TYPES.includes(p.mp_type); }
 
@@ -260,28 +263,49 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
     return DENOMINATIONS.map(x => ({ t: x.t, d: x.d, c: saved.find(s => s.t === x.t && s.d === x.d)?.c ?? null }));
   }
 
-  startCount(target: 'entry' | MoneyPot): void {
-    if (this.countFor === target) { this.countFor = null; return; }
-    this.countFor = target;
-    this.noteRows = this.parseNotes(target === 'entry' ? this.entry.me_denoms : target.mp_opening_denoms);
+  get entryFrom(): MoneyPot | undefined { return this.kindDef.from ? this.pots.find(p => p.mp_id === this.entry.me_from_pot) : undefined; }
+  get entryTo(): MoneyPot | undefined { return this.kindDef.to ? this.pots.find(p => p.mp_id === this.entry.me_to_pot) : undefined; }
+  /** A transfer between two cash pots: the notes put in may differ from the notes taken out. */
+  get countBothSides(): boolean { return this.entry.me_kind === 'Transfer' && this.isCashPot(this.entryFrom) && this.isCashPot(this.entryTo); }
+  get countMainLabel(): string {
+    if (this.entryFrom) return 'Notes out of ' + this.entryFrom.mp_name;
+    if (this.entryTo) return 'Notes into ' + this.entryTo.mp_name;
+    return 'Notes';
+  }
+
+  /** Notes the from pot holds now (Notes in hand), null when unknown. */
+  haveOf(r: NoteCount): number | null {
+    const pot = this.entryFrom;
+    if (!pot || !this.isCashPot(pot) || !this.notesPots.some(p => p.mp_id === pot.mp_id)) return null;
+    return this.notesRows.filter(n => n.mp_id === pot.mp_id && n.t === r.t && +n.d === r.d).reduce((s, n) => s + n.c, 0);
+  }
+
+  startCount(): void {
+    if (this.countFor === 'entry') { this.countFor = null; return; }
+    this.countFor = 'entry';
+    this.noteRows = this.parseNotes(this.entry.me_denoms);
+    this.toRows = this.parseNotes(this.entry.me_to_denoms);
+    this.sameNotes = !this.entry.me_to_denoms;
+    this.loadNotes();
   }
 
   get notesTotal(): number { return this.noteRows.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
-  get countLabel(): string { return this.countFor === 'entry' ? 'the amount' : (this.countFor ? this.countFor.mp_name + ' opening balance' : ''); }
+  get toNotesTotal(): number { return this.toRows.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
 
   applyCount(): void {
-    if (this.noteRows.some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) {
+    const two = this.countBothSides && !this.sameNotes;
+    if ([...this.noteRows, ...(two ? this.toRows : [])].some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) {
       this.snackBar.showError('Counts must be whole numbers, not negative'); return;
     }
-    const used = this.noteRows.filter(r => (r.c || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.c }));
-    const json = used.length ? JSON.stringify(used) : null;
-    if (this.countFor === 'entry') {
-      this.entry.me_denoms = json;
-      if (json) this.entry.me_amount = this.notesTotal;
-    } else if (this.countFor) {
-      this.countFor.mp_opening_denoms = json;
-      this.countFor.mp_opening_balance = this.notesTotal;
+    const pick = (rows: NoteCount[]) => rows.filter(r => (r.c || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.c }));
+    const out = pick(this.noteRows);
+    if (two && out.length && this.toNotesTotal !== this.notesTotal) {
+      this.snackBar.showError(`Notes put in (₹${this.toNotesTotal}) must add up to the notes taken out (₹${this.notesTotal})`); return;
     }
+    const into = two ? pick(this.toRows) : [];
+    this.entry.me_denoms = out.length ? JSON.stringify(out) : null;
+    this.entry.me_to_denoms = out.length && into.length ? JSON.stringify(into) : null;
+    if (out.length) this.entry.me_amount = this.notesTotal;
     this.countFor = null;
   }
 

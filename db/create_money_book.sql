@@ -87,7 +87,8 @@ IF COL_LENGTH('dbo.MoneyPots', 'mp_opening_denoms') IS NULL ALTER TABLE dbo.Mone
 IF COL_LENGTH('dbo.DailyCash', 'dc_opening_difference') IS NULL ALTER TABLE dbo.DailyCash ADD dc_opening_difference DECIMAL(14,2) NULL;   -- cash counted at day open − money book cash box balance (recalcCashOpening)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;                     -- pot the cash was taken from (NULL = cash box)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
-IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}]
+IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}] (out of the from pot; into the to pot when me_to_denoms is NULL)
+IF COL_LENGTH('dbo.MoneyEntries', 'me_to_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_to_denoms NVARCHAR(MAX) NULL;      -- transfer that changes notes: notes put into the to pot (same total)
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_bank') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_bank DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherBank DEFAULT (0);
@@ -107,8 +108,8 @@ BEGIN
                        ('Savings', N'Savings box', 4), ('Owner', N'Owner''s money', 90)) t(t, n, o)
     WHERE NOT EXISTS (SELECT 1 FROM dbo.MoneyPots p WHERE p.mp_shop = s.s_id AND p.mp_type = t.t);
 
-    INSERT INTO dbo.MoneyPots (mp_shop, mp_type, mp_name, mp_bank_account, mp_opening_date, mp_sort, mp_cre_by)
-    SELECT ISNULL(b.ba_shop, 0), 'Bank', b.ba_name, b.ba_id, @start,
+    INSERT INTO dbo.MoneyPots (mp_shop, mp_type, mp_name, mp_bank_account, mp_opening_balance, mp_opening_date, mp_sort, mp_cre_by)
+    SELECT ISNULL(b.ba_shop, 0), 'Bank', b.ba_name, b.ba_id, b.ba_opening_balance, @start,
            CASE WHEN b.ba_type = 'Savings' THEN 20 ELSE 10 END, 1
     FROM dbo.BankAccounts b
     WHERE b.ba_active_yn = 'Y'
@@ -170,11 +171,13 @@ END;
 GO
 
 -- ─── Bank movements (replaces the cash-management version: + salary and money entries) ───
+-- Only movements on / after the account's money book opening date count (its opening balance is the balance that day).
 CREATE OR ALTER FUNCTION dbo.fn_bankMovements (@account INT)
 RETURNS TABLE
 AS
 RETURN
 (
+  SELECT bm.* FROM (
     SELECT d.dc_date AS mv_date, 1 AS mv_sort,
            CAST(N'Collection' AS NVARCHAR(30))                 AS mv_type,
            CAST(N'Card / UPI / bank sales' AS NVARCHAR(600))   AS mv_description,
@@ -271,6 +274,8 @@ RETURN
     JOIN dbo.DailyCash d ON d.dc_id = b.dcb_daily_cash
     JOIN dbo.Shops s ON s.s_id = d.dc_shop
     WHERE b.dcb_account = @account AND b.dcb_closing_balance IS NOT NULL
+  ) bm
+  WHERE bm.mv_date >= ISNULL((SELECT TOP 1 mp_opening_date FROM dbo.MoneyPots WHERE mp_bank_account = @account), dbo.fn_moneyBookStart())
 );
 GO
 
@@ -849,6 +854,11 @@ BEGIN
     WHERE mp_id = @mp_id;
     -- The cash box opening moves every day's opening difference.
     IF @type = 'Cash' EXEC dbo.recalcCashOpening @shop, NULL;
+    -- A bank pot's opening is the bank account's opening balance (Bank Accounts, Bank Ledger, Daily Cash).
+    IF @type = 'Bank'
+        UPDATE b SET ba_opening_balance = p.mp_opening_balance
+        FROM dbo.BankAccounts b JOIN dbo.MoneyPots p ON p.mp_bank_account = b.ba_id
+        WHERE p.mp_id = @mp_id AND b.ba_opening_balance <> p.mp_opening_balance;
     SELECT @mp_id AS id, 'Pot saved' AS message;
 END;
 GO
@@ -937,7 +947,8 @@ CREATE OR ALTER PROCEDURE dbo.createOrUpdateMoneyEntry
     @me_amount   DECIMAL(14,2),
     @me_remarks  NVARCHAR(500),
     @user        INT,
-    @me_denoms   NVARCHAR(MAX) = NULL
+    @me_denoms   NVARCHAR(MAX) = NULL,
+    @me_to_denoms NVARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -969,6 +980,16 @@ BEGIN
     END;
     IF ISNULL(@me_amount, 0) <= 0
     BEGIN SELECT 0 AS id, 'Please enter an amount greater than zero' AS message; RETURN; END;
+
+    -- Transfer that changes notes (e.g. one 500 out, five 100 in): the notes put in must add up to the amount.
+    IF @me_kind <> 'Transfer' OR @me_denoms IS NULL OR ISJSON(@me_to_denoms) <> 1 SET @me_to_denoms = NULL;
+    IF @me_to_denoms IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM OPENJSON(@me_to_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j WHERE j.c < 0 OR j.d <= 0)
+        BEGIN SELECT 0 AS id, 'Note counts cannot be negative' AS message; RETURN; END;
+        IF ISNULL((SELECT SUM(j.d * j.c) FROM OPENJSON(@me_to_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j), 0) <> @me_amount
+        BEGIN SELECT 0 AS id, 'The notes put in must add up to the notes taken out' AS message; RETURN; END;
+    END;
 
     IF @me_kind IN ('Own money in', 'Own money spent') SET @me_from_pot = @owner;
     IF @me_kind = 'Own money spent' SET @me_to_pot = NULL;
@@ -1004,14 +1025,14 @@ BEGIN
         BEGIN SELECT 0 AS id, 'Entry not found' AS message; RETURN; END;
         UPDATE dbo.MoneyEntries
         SET me_shop = @me_shop, me_date = @me_date, me_kind = @me_kind, me_from_pot = @me_from_pot, me_to_pot = @me_to_pot,
-            me_amount = @me_amount, me_denoms = @me_denoms, me_remarks = NULLIF(LTRIM(RTRIM(@me_remarks)), N''),
+            me_amount = @me_amount, me_denoms = @me_denoms, me_to_denoms = @me_to_denoms, me_remarks = NULLIF(LTRIM(RTRIM(@me_remarks)), N''),
             me_upd_by = @user, me_upd_date = dbo.GetGulfTime()
         WHERE me_id = @me_id;
     END
     ELSE
     BEGIN
-        INSERT INTO dbo.MoneyEntries (me_shop, me_date, me_kind, me_from_pot, me_to_pot, me_amount, me_denoms, me_remarks, me_cre_by)
-        VALUES (@me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_denoms, NULLIF(LTRIM(RTRIM(@me_remarks)), N''), @user);
+        INSERT INTO dbo.MoneyEntries (me_shop, me_date, me_kind, me_from_pot, me_to_pot, me_amount, me_denoms, me_to_denoms, me_remarks, me_cre_by)
+        VALUES (@me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_denoms, @me_to_denoms, NULLIF(LTRIM(RTRIM(@me_remarks)), N''), @user);
         SET @me_id = CAST(SCOPE_IDENTITY() AS INT);
     END;
 
@@ -1104,7 +1125,8 @@ BEGIN
     JOIN dbo.MoneyEntries m ON (m.me_to_pot = k.mp_id OR m.me_from_pot = k.mp_id)
                            AND (m.me_date > k.base_date OR (m.me_date = k.base_date AND k.same_day = 1))
                            AND ISJSON(m.me_denoms) = 1
-    CROSS APPLY OPENJSON(m.me_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
+    CROSS APPLY OPENJSON(CASE WHEN m.me_to_pot = k.mp_id AND ISJSON(m.me_to_denoms) = 1 THEN m.me_to_denoms ELSE m.me_denoms END)
+                WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
 
     SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_sort,
            p.mp_opening_balance + ISNULL(b.net, 0) AS mp_balance,
@@ -1330,6 +1352,27 @@ BEGIN
         INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
         SELECT 1, m.mm_id, m.mm_sort, 'N' FROM dbo.MobileMenus m WHERE m.mm_key = 'money_book';
 END
+GO
+
+-- Bank account opening balance edited on Bank Accounts: the bank pot follows.
+CREATE OR ALTER TRIGGER dbo.trg_BankAccounts_Pot ON dbo.BankAccounts
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    UPDATE p SET mp_opening_balance = i.ba_opening_balance
+    FROM dbo.MoneyPots p JOIN inserted i ON i.ba_id = p.mp_bank_account
+    WHERE p.mp_opening_balance <> i.ba_opening_balance;
+END;
+GO
+
+-- One place for a bank's opening: the money book pot wins when only it was filled, else the bank account.
+UPDATE b SET ba_opening_balance = p.mp_opening_balance
+FROM dbo.BankAccounts b JOIN dbo.MoneyPots p ON p.mp_bank_account = b.ba_id
+WHERE p.mp_opening_balance <> 0 AND b.ba_opening_balance = 0;
+UPDATE p SET mp_opening_balance = b.ba_opening_balance
+FROM dbo.MoneyPots p JOIN dbo.BankAccounts b ON b.ba_id = p.mp_bank_account
+WHERE p.mp_opening_balance <> b.ba_opening_balance;
 GO
 
 -- Bring every Daily Cash day in line with the money book version (date order, so opening differences follow).

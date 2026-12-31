@@ -46,6 +46,7 @@ export interface MoneyEntry {
   me_amount: number | null;
   me_remarks: string;
   me_denoms?: string | null;   // JSON [{t,d,c}] notes counted; the amount is their total
+  me_to_denoms?: string | null;   // transfer that changes notes: notes put into the to pot
 }
 
 /** A row of the note counter: note / coin, face value, count. */

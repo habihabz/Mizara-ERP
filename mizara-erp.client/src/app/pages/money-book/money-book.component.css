@@ -140,3 +140,17 @@
   .su-grid { grid-template-columns: 1fr; }
   .su-side { flex-basis: 100%; }
 }
+
+/* Note counter: out of / into */
+.nc-sides { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.nc-sides.two { grid-template-columns: 1fr 1fr; }
+.nc-side { min-width: 0; }
+.nc-side .nc-row { margin-bottom: 4px; }
+.nc-side .nc-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.nc-same-lbl { margin: 0 0 0 auto; font-weight: normal; font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.nc-same { font-size: 12.5px; color: #555; background: #fff; border: 1px dashed #b8dfe6; border-radius: 4px; padding: 10px; }
+.nc-have { flex: 0 0 44px; font-size: 11px; color: #8a97a3; }
+.nc-have.over { color: #c82333; font-weight: 600; }
+.nc-sum { font-weight: 700; margin-top: 4px; text-align: right; color: #2A3F54; }
+.nc-sum.bad { color: #c82333; }
+@media (max-width: 767px) { .nc-sides.two { grid-template-columns: 1fr; } }

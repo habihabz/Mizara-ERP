@@ -210,14 +210,14 @@
                     <div class="form-group col-md-4 col-6">
                         <label for="me_amount">Amount <span class="text-danger">*</span></label>
                         <input type="number" id="me_amount" class="form-control text-right" min="0" step="0.01"
-                            [(ngModel)]="entry.me_amount" (input)="entry.me_denoms = null" name="me_amount">
+                            [(ngModel)]="entry.me_amount" (input)="entry.me_denoms = null; entry.me_to_denoms = null" name="me_amount">
                     </div>
                     <div class="form-group col-md-4 col-12 d-flex align-items-end">
-                        <button type="button" class="btn btn-outline-info btn-block" (click)="startCount('entry')">
+                        <button type="button" class="btn btn-outline-info btn-block" (click)="startCount()">
                             <i class="fa fa-money"></i> {{ countFor === 'entry' ? 'Close note count' : 'Count by notes' }}</button>
                     </div>
                 </div>
-                <div class="notes-line" *ngIf="entry.me_denoms && countFor !== 'entry'"><i class="fa fa-money"></i> {{ notesLine(entry.me_denoms) }}</div>
+                <div class="notes-line" *ngIf="entry.me_denoms && countFor !== 'entry'"><i class="fa fa-money"></i> {{ notesLine(entry.me_denoms) }}<span *ngIf="entry.me_to_denoms"> <i class="fa fa-long-arrow-right"></i> {{ notesLine(entry.me_to_denoms) }}</span></div>
                 <ng-container *ngIf="countFor === 'entry'" [ngTemplateOutlet]="noteCounter"></ng-container>
                 <div class="form-row">
                     <div class="form-group col-md-6" *ngIf="kindDef.from">
@@ -359,23 +359,46 @@
     </div>
 </div>
 
-<!-- ═══ Note counter (entry amount / opening balance of a cash pot) ═══ -->
+<!-- ═══ Note counter (money entry; a transfer between cash pots can change notes) ═══ -->
 <ng-template #noteCounter>
     <div class="note-counter">
-        <div class="nc-head"><i class="fa fa-money"></i> Count the notes for {{ countLabel }}</div>
-        <div class="nc-grid">
-            <div class="nc-row" *ngFor="let r of noteRows">
-                <span class="nc-face" [class.coin]="r.t === 'C'">₹{{ r.d }}<small *ngIf="r.t === 'C'"> coin</small></span>
-                <span class="nc-x">×</span>
-                <input type="number" class="form-control form-control-sm text-right" min="0" step="1" [(ngModel)]="r.c" [ngModelOptions]="{standalone: true}">
-                <span class="nc-amt">{{ (r.c || 0) * r.d | number:'1.0-0' }}</span>
+        <div class="nc-sides" [class.two]="countBothSides">
+            <div class="nc-side">
+                <div class="nc-head"><i class="fa fa-money"></i> {{ countMainLabel }}</div>
+                <div class="nc-row" *ngFor="let r of noteRows">
+                    <span class="nc-face" [class.coin]="r.t === 'C'">₹{{ r.d }}<small *ngIf="r.t === 'C'"> coin</small></span>
+                    <span class="nc-x">×</span>
+                    <input type="number" class="form-control form-control-sm text-right" min="0" step="1" [(ngModel)]="r.c" [ngModelOptions]="{standalone: true}">
+                    <span class="nc-have" *ngIf="haveOf(r) as have; else noHave" [class.over]="(r.c || 0) > have" title="Notes this pot holds now">of {{ have }}</span>
+                    <ng-template #noHave><span class="nc-have" *ngIf="haveOf(r) === 0" [class.over]="(r.c || 0) > 0">of 0</span></ng-template>
+                    <span class="nc-amt">{{ (r.c || 0) * r.d | number:'1.0-0' }}</span>
+                </div>
+                <div class="nc-sum">Total ₹{{ notesTotal | number:'1.2-2' }}</div>
+            </div>
+            <div class="nc-side" *ngIf="countBothSides">
+                <div class="nc-head"><i class="fa fa-arrow-right"></i> Notes into {{ entryTo?.mp_name }}
+                    <label class="nc-same-lbl"><input type="checkbox" [(ngModel)]="sameNotes" [ngModelOptions]="{standalone: true}"> Same notes</label></div>
+                <div class="nc-same" *ngIf="sameNotes">
+                    The same notes go into {{ entryTo?.mp_name }}.<br>Untick <b>Same notes</b> to change notes — e.g. one ₹500 out, five ₹100 in.
+                </div>
+                <ng-container *ngIf="!sameNotes">
+                    <div class="nc-row" *ngFor="let r of toRows">
+                        <span class="nc-face" [class.coin]="r.t === 'C'">₹{{ r.d }}<small *ngIf="r.t === 'C'"> coin</small></span>
+                        <span class="nc-x">×</span>
+                        <input type="number" class="form-control form-control-sm text-right" min="0" step="1" [(ngModel)]="r.c" [ngModelOptions]="{standalone: true}">
+                        <span class="nc-amt">{{ (r.c || 0) * r.d | number:'1.0-0' }}</span>
+                    </div>
+                    <div class="nc-sum" [class.bad]="toNotesTotal !== notesTotal">
+                        Total ₹{{ toNotesTotal | number:'1.2-2' }}
+                        <span *ngIf="toNotesTotal !== notesTotal"> · {{ toNotesTotal > notesTotal ? 'more' : 'less' }} than taken out by ₹{{ (toNotesTotal > notesTotal ? toNotesTotal - notesTotal : notesTotal - toNotesTotal) | number:'1.0-0' }}</span>
+                    </div>
+                </ng-container>
             </div>
         </div>
         <div class="nc-foot">
-            <b>Total ₹{{ notesTotal | number:'1.2-2' }}</b>
             <span class="ml-auto">
                 <button type="button" class="btn btn-sm btn-secondary" (click)="countFor = null">Cancel</button>
-                <button type="button" class="btn btn-sm btn-info" (click)="applyCount()"><i class="fa fa-check"></i> Use this total</button>
+                <button type="button" class="btn btn-sm btn-info" (click)="applyCount()"><i class="fa fa-check"></i> Use these notes</button>
             </span>
         </div>
     </div>

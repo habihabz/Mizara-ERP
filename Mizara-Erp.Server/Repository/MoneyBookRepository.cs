@@ -112,7 +112,7 @@ namespace Mizara_Erp.Server.Repository
                 param("mp_opening_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(p.mp_opening_denoms) ? null : p.mp_opening_denoms));
 
         public DbResult createOrUpdateMoneyEntry(MoneyEntryInput e, string username) =>
-            one("EXEC dbo.createOrUpdateMoneyEntry @me_id, @me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_remarks, @user, @me_denoms",
+            one("EXEC dbo.createOrUpdateMoneyEntry @me_id, @me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_remarks, @user, @me_denoms, @me_to_denoms",
                 param("me_id", SqlDbType.Int, e.me_id),
                 param("me_shop", SqlDbType.Int, e.me_shop),
                 param("me_date", SqlDbType.Date, e.me_date),
@@ -122,7 +122,8 @@ namespace Mizara_Erp.Server.Repository
                 new SqlParameter("me_amount", SqlDbType.Decimal) { Precision = 14, Scale = 2, Value = e.me_amount },
                 param("me_remarks", SqlDbType.NVarChar, e.me_remarks ?? ""),
                 param("user", SqlDbType.Int, userId(username)),
-                param("me_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(e.me_denoms) ? null : e.me_denoms));
+                param("me_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(e.me_denoms) ? null : e.me_denoms),
+                param("me_to_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(e.me_to_denoms) ? null : e.me_to_denoms));
 
         public DbResult deleteMoneyEntry(int id) =>
             one("EXEC dbo.deleteMoneyEntry @id", param("id", SqlDbType.Int, id));
