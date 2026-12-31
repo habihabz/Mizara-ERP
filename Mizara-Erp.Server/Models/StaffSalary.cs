@@ -41,7 +41,26 @@ namespace Mizara_Erp.Server.Models
         public DateTime? stp_cre_date { get; set; }
     }
 
-    /// <summary>getSalarySheet row: gross by pay type - advances - staff purchases = net.</summary>
+    /// <summary>Incentive or bonus added to the salary of sad_month and paid with it.</summary>
+    public class SalaryAddition
+    {
+        [Key]
+        public int sad_id { get; set; }
+        public int sad_employee { get; set; }
+        public string? sad_employee_code { get; set; }
+        public string? sad_employee_name { get; set; }
+        /// <summary>Incentive / Bonus</summary>
+        public string sad_type { get; set; } = "Incentive";
+        public DateTime sad_date { get; set; }
+        public DateTime? sad_month { get; set; }
+        public decimal sad_amount { get; set; }
+        public string? sad_remarks { get; set; }
+        public int sad_cre_by { get; set; }
+        public string? sad_cre_by_name { get; set; }
+        public DateTime? sad_cre_date { get; set; }
+    }
+
+    /// <summary>getSalarySheet row: gross by pay type + incentives + bonus - advances - staff purchases = net.</summary>
     public class SalarySheetRow
     {
         [Key]
@@ -62,6 +81,9 @@ namespace Mizara_Erp.Server.Models
         public int ss_advance_count { get; set; }
         public decimal ss_purchases { get; set; }
         public int ss_purchase_count { get; set; }
+        public decimal ss_incentives { get; set; }
+        public decimal ss_bonus { get; set; }
+        public int ss_addition_count { get; set; }
         public decimal ss_net { get; set; }
         /// <summary>SalaryReleases.sr_id when the month is released (figures are then the frozen payslip).</summary>
         public int? ss_release_id { get; set; }
@@ -75,5 +97,7 @@ namespace Mizara_Erp.Server.Models
         public int shop { get; set; }
         /// <summary>yyyy-MM; blank = all months (lists) or the current month (salary sheet).</summary>
         public string? month { get; set; }
+        /// <summary>Incentives & bonus list: Incentive / Bonus; blank = both.</summary>
+        public string? type { get; set; }
     }
 }

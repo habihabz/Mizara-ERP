@@ -41,8 +41,10 @@
         <ng-container *ngIf="tab === 'sheet'">
           <button class="btn btn-default btn-sm" (click)="exportCsv()"><i class="fa fa-download"></i> CSV</button>
         </ng-container>
-        <button class="btn btn-primary btn-sm" *ngIf="tab !== 'purchases'" (click)="newAdvance()"><i class="fa fa-plus"></i> Advance</button>
-        <button class="btn btn-primary btn-sm" *ngIf="tab !== 'advances'" (click)="newPurchase()"><i class="fa fa-plus"></i> Staff purchase</button>
+        <button class="btn btn-primary btn-sm" *ngIf="tab === 'sheet' || tab === 'additions'" (click)="newAddition(0, 'Incentive')"><i class="fa fa-plus"></i> Incentive</button>
+        <button class="btn btn-primary btn-sm" *ngIf="tab === 'sheet' || tab === 'additions'" (click)="newAddition(0, 'Bonus')"><i class="fa fa-plus"></i> Bonus</button>
+        <button class="btn btn-primary btn-sm" *ngIf="tab === 'sheet' || tab === 'advances'" (click)="newAdvance()"><i class="fa fa-plus"></i> Advance</button>
+        <button class="btn btn-primary btn-sm" *ngIf="tab === 'sheet' || tab === 'purchases'" (click)="newPurchase()"><i class="fa fa-plus"></i> Staff purchase</button>
       </div>
     </div>
   </div>
@@ -51,12 +53,14 @@
   <div class="x_panel" *ngIf="tab === 'sheet'">
     <div class="ss-kpis" *ngIf="sheetTotals.length">
       <div class="kpi"><small>Gross salary</small><b>{{ fmt(sheetTotals[0].ss_gross) }}</b></div>
+      <div class="kpi" *ngIf="+sheetTotals[0].ss_incentives"><small>Incentives</small><b class="text-success">+{{ fmt(sheetTotals[0].ss_incentives) }}</b></div>
+      <div class="kpi" *ngIf="+sheetTotals[0].ss_bonus"><small>Bonus</small><b class="text-success">+{{ fmt(sheetTotals[0].ss_bonus) }}</b></div>
       <div class="kpi"><small>Advances</small><b class="text-danger">−{{ fmt(sheetTotals[0].ss_advances) }}</b></div>
       <div class="kpi"><small>Staff purchases</small><b class="text-danger">−{{ fmt(sheetTotals[0].ss_purchases) }}</b></div>
       <div class="kpi main"><small>Net to pay</small><b>{{ fmt(sheetTotals[0].ss_net) }}</b></div>
     </div>
     <p class="ss-hint"><i class="fa fa-info-circle"></i> Fixed = monthly salary · Daily = days present × rate · Hourly = hours × rate
-      (from Attendance). Net = gross − advances − staff purchases of the salary month. Click a row for the details.</p>
+      (from Attendance). Net = gross + incentives + bonus − advances − staff purchases of the salary month. Click a row for the details.</p>
     <div *ngIf="!sheet.length && !loading">No staff found for this month.</div>
     <ag-grid-angular #sheetGrid class="ag-theme-quartz ag-theme-acmecorp ss-click" style="width: 100%;" [domLayout]="domLayout"
       [rowData]="sheet" [columnDefs]="sheetCols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="sheetTotals"
@@ -70,6 +74,17 @@
     <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
       [rowData]="advances" [columnDefs]="advanceCols" [defaultColDef]="defaultColDef" [components]="components"
       [pinnedBottomRowData]="advanceTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="15"
+      [paginationPageSizeSelector]="[15, 30, 50, 100]" [enableCellTextSelection]="true">
+    </ag-grid-angular>
+  </div>
+
+  <!-- Incentives & bonus -->
+  <div class="x_panel" *ngIf="tab === 'additions'">
+    <p class="ss-hint"><i class="fa fa-info-circle"></i> Incentives and bonuses are added to the salary of the month chosen and paid with it when that month is released.</p>
+    <div *ngIf="!additions.length && !loading">No incentives or bonus for this month.</div>
+    <ag-grid-angular class="ag-theme-quartz ag-theme-acmecorp" style="width: 100%;" [domLayout]="domLayout"
+      [rowData]="additions" [columnDefs]="additionCols" [defaultColDef]="defaultColDef" [components]="components"
+      [pinnedBottomRowData]="additionTotals" [getRowStyle]="getRowStyle" [pagination]="true" [paginationPageSize]="15"
       [paginationPageSizeSelector]="[15, 30, 50, 100]" [enableCellTextSelection]="true">
     </ag-grid-angular>
   </div>
@@ -103,6 +118,10 @@
               <ng-container *ngIf="detail.ss_pay_type === 'Fixed'">{{ detail.ss_days }} day(s) attended</ng-container>
             </td>
             <td class="text-right font-weight-bold">{{ fmt(detail.ss_gross) }}</td></tr>
+          <tr *ngIf="+detail.ss_incentives || +detail.ss_bonus || detail.ss_addition_count"><td>Incentives</td><td class="text-muted"></td>
+            <td class="text-right text-success">+{{ fmt(detail.ss_incentives) }}</td></tr>
+          <tr *ngIf="+detail.ss_incentives || +detail.ss_bonus || detail.ss_addition_count"><td>Bonus</td><td class="text-muted"></td>
+            <td class="text-right text-success">+{{ fmt(detail.ss_bonus) }}</td></tr>
           <tr><td>Salary advances</td><td class="text-muted">{{ detail.ss_advance_count }} entry(ies)</td>
             <td class="text-right text-danger">−{{ fmt(detail.ss_advances) }}</td></tr>
           <tr><td>Staff purchases</td><td class="text-muted">{{ detail.ss_purchase_count }} bill(s)</td>
@@ -138,8 +157,20 @@
                 [title]="detail.ss_open_days ? 'Fix the days without end time first' : 'Freeze this salary as a payslip the staff member can see'">
                 <i class="fa" [class.fa-paper-plane]="!releasing" [class.fa-spinner]="releasing" [class.fa-spin]="releasing"></i> Release salary</button></div>
           </div>
-          <small class="text-muted">Releasing freezes these figures as the payslip, shows it to the staff member in the app and locks the month's attendance, advances and purchases.</small>
+          <small class="text-muted">Releasing freezes these figures as the payslip, shows it to the staff member in the app and locks the month's attendance, advances, purchases, incentives and bonus.</small>
         </div>
+
+        <h6 class="ss-sec">Incentives &amp; bonus
+          <button class="btn btn-link btn-sm p-0 ml-2" *ngIf="!detailReleased" (click)="newAddition(detail.ss_employee, 'Incentive')"><i class="fa fa-plus"></i> incentive</button>
+          <button class="btn btn-link btn-sm p-0 ml-2" *ngIf="!detailReleased" (click)="newAddition(detail.ss_employee, 'Bonus')"><i class="fa fa-plus"></i> bonus</button></h6>
+        <table class="table table-sm table-hover" *ngIf="detailAdditions.length; else noAdd">
+          <thead><tr><th>Date</th><th>Type</th><th>Remarks</th><th class="text-right">Amount</th><th></th></tr></thead>
+          <tbody><tr *ngFor="let a of detailAdditions">
+            <td>{{ date(a.sad_date) }}</td><td>{{ a.sad_type }}</td>
+            <td>{{ a.sad_remarks }}</td><td class="text-right text-success">+{{ fmt(a.sad_amount) }}</td>
+            <td class="text-right"><a *ngIf="!detailReleased" href="javascript:void(0)" (click)="editAddition(a)"><i class="fa fa-edit"></i></a></td></tr></tbody>
+        </table>
+        <ng-template #noAdd><p class="text-muted">None</p></ng-template>
 
         <h6 class="ss-sec">Advances <button class="btn btn-link btn-sm p-0 ml-2" *ngIf="!detailReleased" (click)="newAdvance(detail.ss_employee)"><i class="fa fa-plus"></i> add</button></h6>
         <table class="table table-sm table-hover" *ngIf="detailAdvances.length; else noAdv">
@@ -202,6 +233,46 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" data-dismiss="modal">Cancel</button>
         <button class="btn btn-success" (click)="saveAdvance()"><i class="fa fa-save"></i> Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Incentive / bonus form -->
+<div class="modal fade" id="ssAdditionModal" role="dialog" aria-hidden="true">
+  <div class="modal-dialog" role="document">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">{{ addition.sad_id ? 'Edit' : 'New' }} {{ addition.sad_type }}</h5>
+        <button type="button" class="close" data-dismiss="modal">&times;</button></div>
+      <div class="modal-body">
+        <div class="form-group"><label>Type <span class="req">*</span></label>
+          <div class="btn-group btn-group-toggle d-flex">
+            <button type="button" class="btn btn-sm w-50" [class.btn-success]="addition.sad_type === 'Incentive'" [class.btn-outline-success]="addition.sad_type !== 'Incentive'"
+              (click)="addition.sad_type = 'Incentive'"><i class="fa fa-line-chart"></i> Incentive</button>
+            <button type="button" class="btn btn-sm w-50" [class.btn-success]="addition.sad_type === 'Bonus'" [class.btn-outline-success]="addition.sad_type !== 'Bonus'"
+              (click)="addition.sad_type = 'Bonus'"><i class="fa fa-gift"></i> Bonus</button>
+          </div></div>
+        <div class="form-group"><label>Staff <span class="req">*</span></label>
+          <select class="form-control" [(ngModel)]="addition.sad_employee">
+            <option [ngValue]="0">Select staff</option>
+            <option *ngFor="let e of activeEmployees" [ngValue]="e.e_id">{{ e.e_code }} - {{ e.e_name }}</option>
+          </select></div>
+        <div class="form-row">
+          <div class="col form-group"><label>Date <span class="req">*</span></label>
+            <input type="date" class="form-control" [(ngModel)]="addition.sad_date"></div>
+          <div class="col form-group"><label>Add to salary of</label>
+            <input type="month" class="form-control" [(ngModel)]="addition.sad_month"></div>
+        </div>
+        <div class="form-group"><label>Amount <span class="req">*</span></label>
+          <input type="number" class="form-control" min="0" step="0.01" [(ngModel)]="addition.sad_amount"></div>
+        <div class="form-group"><label>Reason / remarks</label>
+          <input type="text" class="form-control" maxlength="500" [(ngModel)]="addition.sad_remarks"
+            [placeholder]="addition.sad_type === 'Bonus' ? 'e.g. Festival bonus' : 'e.g. Sales target reached'"></div>
+        <small class="text-muted">Paid with the salary of that month when it is released.</small>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-dismiss="modal">Cancel</button>
+        <button class="btn btn-success" (click)="saveAddition()"><i class="fa fa-save"></i> Save</button>
       </div>
     </div>
   </div>
@@ -302,12 +373,18 @@
             <tr><td>{{ slip.sr_pay_type }} pay ({{ fmt(slip.sr_rate) }} {{ payLabel(slip.sr_pay_type) }})</td>
               <td class="text-muted">{{ slip.sr_days }} day(s){{ slip.sr_pay_type === 'Hourly' ? ' · ' + slip.sr_hours + ' h' : '' }}</td>
               <td class="text-right">{{ fmt(slip.sr_gross) }}</td></tr>
+            <tr *ngIf="+slip.sr_incentives"><td>Incentives</td><td></td><td class="text-right">+{{ fmt(slip.sr_incentives) }}</td></tr>
+            <tr *ngIf="+slip.sr_bonus"><td>Bonus</td><td></td><td class="text-right">+{{ fmt(slip.sr_bonus) }}</td></tr>
             <tr><td>Salary advances</td><td></td><td class="text-right">−{{ fmt(slip.sr_advances) }}</td></tr>
             <tr><td>Staff purchases</td><td></td><td class="text-right">−{{ fmt(slip.sr_purchases) }}</td></tr>
             <tr class="ss-net"><td colspan="2">Net paid</td><td class="text-right">{{ fmt(slip.sr_net) }}</td></tr>
           </table>
           <p class="text-muted">Paid {{ slip.sr_paid_date }} by {{ slip.sr_paid_mode }}{{ slip.sr_account_name ? ' (' + slip.sr_account_name + ')' : '' }}
             · released by {{ slip.sr_released_by }} on {{ slip.sr_released_date }}{{ slip.sr_remarks ? ' · ' + slip.sr_remarks : '' }}</p>
+          <ng-container *ngIf="slipAdditions.length">
+            <h6 class="ss-sec">Incentives &amp; bonus</h6>
+            <table class="table table-sm"><tr *ngFor="let a of slipAdditions"><td>{{ a.date }}</td><td>{{ a.type }}</td><td>{{ a.remarks }}</td><td class="text-right">{{ fmt(a.amount) }}</td></tr></table>
+          </ng-container>
           <ng-container *ngIf="slipAdvances.length">
             <h6 class="ss-sec">Advances</h6>
             <table class="table table-sm"><tr *ngFor="let a of slipAdvances"><td>{{ a.date }}</td><td>{{ a.mode }}</td><td>{{ a.remarks }}</td><td class="text-right">{{ fmt(a.amount) }}</td></tr></table>

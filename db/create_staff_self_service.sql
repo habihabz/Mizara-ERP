@@ -67,7 +67,7 @@ RETURN
 GO
 
 -- ─── My attendance & pay. Sets: 1 profile/today, 2 month pay, 3 last payout, 4 attendance, 5 advances, 6 purchases, 7 payslips,
---     8 shops, 9 salary of every month (Paid / In progress / Not released) ───
+--     8 shops, 9 salary of every month (Paid / In progress / Not released), 10 incentives & bonus of the month ───
 CREATE OR ALTER PROCEDURE dbo.getMyStaffHome
     @username NVARCHAR(100),
     @month    VARCHAR(7) = ''
@@ -103,7 +103,8 @@ BEGIN
     SELECT FORMAT(@start, 'yyyy-MM') AS month, ISNULL(r.sr_days, x.days) AS days, ISNULL(r.sr_hours, x.hours) AS hours,
            x.open_days, ISNULL(r.sr_gross, x.gross) AS gross, ISNULL(r.sr_advances, x.advances) AS advances,
            ISNULL(r.sr_purchases, x.purchases) AS purchases,
-           ISNULL(r.sr_net, CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2))) AS net,
+           ISNULL(r.sr_incentives, x.incentives) AS incentives, ISNULL(r.sr_bonus, x.bonus) AS bonus,
+           ISNULL(r.sr_net, CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2))) AS net,
            r.sr_id AS release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS paid_date
     FROM dbo.fn_salarySheet(@start, 0, ISNULL(@emp, -1)) x
     LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = @start;
@@ -134,7 +135,7 @@ BEGIN
 
     -- 7 payslips (last 12)
     SELECT TOP 12 r.sr_id, CONVERT(CHAR(7), r.sr_month, 120) AS month, FORMAT(r.sr_month, 'MMMM yyyy') AS month_name,
-           r.sr_gross AS gross, r.sr_advances AS advances, r.sr_purchases AS purchases, r.sr_net AS net,
+           r.sr_gross AS gross, r.sr_advances AS advances, r.sr_purchases AS purchases, r.sr_incentives AS incentives, r.sr_bonus AS bonus, r.sr_net AS net,
            r.sr_paid_mode AS paid_mode, CONVERT(CHAR(10), r.sr_paid_date, 120) AS paid_date
     FROM dbo.SalaryReleases r WHERE r.sr_employee = @emp ORDER BY r.sr_month DESC;
 
@@ -149,6 +150,7 @@ BEGIN
         ((SELECT MIN(DATEFROMPARTS(YEAR(a_date), MONTH(a_date), 1)) FROM dbo.Attendance WHERE a_employee = @emp)),
         ((SELECT MIN(sa_month) FROM dbo.SalaryAdvances WHERE sa_employee = @emp)),
         ((SELECT MIN(stp_month) FROM dbo.StaffPurchases WHERE stp_employee = @emp)),
+        ((SELECT MIN(sad_month) FROM dbo.SalaryAdditions WHERE sad_employee = @emp)),
         ((SELECT MIN(sr_month) FROM dbo.SalaryReleases WHERE sr_employee = @emp))) v(m));
     IF @first IS NULL OR @first > @cur SET @first = @cur;
     IF @first < DATEADD(MONTH, -23, @cur) SET @first = DATEADD(MONTH, -23, @cur);
@@ -157,7 +159,8 @@ BEGIN
            ISNULL(r.sr_pay_type, x.e_pay_type) AS pay_type, ISNULL(r.sr_rate, x.rate) AS rate,
            ISNULL(r.sr_days, x.days) AS days, ISNULL(r.sr_hours, x.hours) AS hours, x.open_days,
            ISNULL(r.sr_gross, x.gross) AS gross, ISNULL(r.sr_advances, x.advances) AS advances, ISNULL(r.sr_purchases, x.purchases) AS purchases,
-           ISNULL(r.sr_net, CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2))) AS net,
+           ISNULL(r.sr_incentives, x.incentives) AS incentives, ISNULL(r.sr_bonus, x.bonus) AS bonus,
+           ISNULL(r.sr_net, CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2))) AS net,
            r.sr_id AS release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS paid_date, r.sr_paid_mode AS paid_mode,
            CASE WHEN r.sr_id IS NOT NULL THEN 'Paid' WHEN mo.m = @cur THEN 'In progress' ELSE 'Not released' END AS status
     FROM mo
@@ -165,6 +168,10 @@ BEGIN
     LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = mo.m
     ORDER BY mo.m DESC
     OPTION (MAXRECURSION 30);
+
+    -- 10 incentives & bonus of the month
+    SELECT sad_id, CONVERT(CHAR(10), sad_date, 120) AS sad_date, sad_type, sad_amount, sad_remarks
+    FROM dbo.SalaryAdditions WHERE sad_employee = @emp AND sad_month = @start ORDER BY sad_date DESC;
 END
 GO
 

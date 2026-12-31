@@ -75,5 +75,26 @@ namespace Mizara_Erp.Server.Repository
 
         public DbResult deleteStaffPurchase(int id) =>
             one("EXEC dbo.deleteStaffPurchase @id", new SqlParameter("id", id));
+
+        public List<SalaryAddition> getSalaryAdditions(StaffSalaryFilter f) =>
+            db.Set<SalaryAddition>().FromSqlRaw("EXEC dbo.getSalaryAdditions @employee, @shop, @month, @type",
+                param("employee", SqlDbType.Int, f.employee),
+                param("shop", SqlDbType.Int, f.shop),
+                param("month", SqlDbType.Date, monthStart(f.month)),
+                param("type", SqlDbType.VarChar, f.type ?? "")).ToList();
+
+        public DbResult createOrUpdateSalaryAddition(SalaryAddition a) =>
+            one("EXEC dbo.createOrUpdateSalaryAddition @sad_id, @sad_employee, @sad_type, @sad_date, @sad_month, @sad_amount, @sad_remarks, @user",
+                param("sad_id", SqlDbType.Int, a.sad_id),
+                param("sad_employee", SqlDbType.Int, a.sad_employee),
+                param("sad_type", SqlDbType.VarChar, a.sad_type ?? ""),
+                param("sad_date", SqlDbType.Date, a.sad_date.Date),
+                param("sad_month", SqlDbType.Date, a.sad_month?.Date),
+                new SqlParameter("sad_amount", SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = a.sad_amount },
+                param("sad_remarks", SqlDbType.NVarChar, a.sad_remarks ?? ""),
+                param("user", SqlDbType.Int, a.sad_cre_by));
+
+        public DbResult deleteSalaryAddition(int id) =>
+            one("EXEC dbo.deleteSalaryAddition @id", new SqlParameter("id", id));
     }
 }

@@ -60,7 +60,7 @@ mixin _FormBits<T extends StatefulWidget> on State<T> {
       );
 
   /// Salary month the amount is deducted from: previous, this and next month around [value].
-  Widget monthField(DateTime value, ValueChanged<DateTime> onChanged) {
+  Widget monthField(DateTime value, ValueChanged<DateTime> onChanged, {String label = 'Deduct from salary of'}) {
     final now = StaffProvider.monthStart(DateTime.now());
     final options = <DateTime>{
       for (var i = -3; i <= 1; i++) DateTime(now.year, now.month + i, 1),
@@ -72,7 +72,7 @@ mixin _FormBits<T extends StatefulWidget> on State<T> {
       child: DropdownButtonFormField<DateTime>(
         initialValue: StaffProvider.monthStart(value),
         isExpanded: true,
-        decoration: dec('Deduct from salary of'),
+        decoration: dec(label),
         items: options.map((m) => DropdownMenuItem(value: m, child: Text(StaffProvider.monthLabel(m)))).toList(),
         onChanged: (v) => v == null ? null : onChanged(v),
       ),
@@ -244,6 +244,122 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
             remarksField(_a.remarks, (v) => _a.remarks = v),
             const SizedBox(height: 4),
             saveButton(_saving, _isNew ? 'Save Advance' : 'Update Advance', _save),
+            if (_a.createdBy.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text('Entered by ${_a.createdBy}',
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════ Incentive / bonus ═══════════════════════════
+class AdditionFormScreen extends StatefulWidget {
+  final AdditionEntry? entry;
+  final DateTime? month;
+  final int employee;
+  final String type;
+  const AdditionFormScreen({super.key, this.entry, this.month, this.employee = 0, this.type = 'Incentive'});
+
+  /// Pops true when saved or deleted.
+  static Future<bool?> open(BuildContext context, {AdditionEntry? entry, DateTime? month, int employee = 0, String type = 'Incentive'}) =>
+      Navigator.push<bool>(context,
+          MaterialPageRoute(builder: (_) => AdditionFormScreen(entry: entry, month: month, employee: employee, type: type)));
+
+  @override
+  State<AdditionFormScreen> createState() => _AdditionFormScreenState();
+}
+
+class _AdditionFormScreenState extends State<AdditionFormScreen> with _FormBits {
+  late AdditionEntry _a;
+  bool _saving = false;
+  bool get _isNew => _a.id == 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.entry;
+    _a = e == null
+        ? AdditionEntry(employee: widget.employee, type: widget.type, month: widget.month ?? DateTime.now())
+        : AdditionEntry(
+            id: e.id, employee: e.employee, employeeName: e.employeeName, type: e.type, date: e.date, month: e.month,
+            amount: e.amount, remarks: e.remarks, createdBy: e.createdBy);
+    WidgetsBinding.instance.addPostFrameCallback((_) => context.read<StaffProvider>().loadStaff());
+  }
+
+  Future<void> _save() async {
+    String? problem;
+    if (_a.employee == 0) {
+      problem = 'Please select a staff member';
+    } else if (_a.amount <= 0) {
+      problem = 'Amount must be more than zero';
+    }
+    if (problem != null) return toast(problem, error: true);
+    setState(() => _saving = true);
+    final user = context.read<AuthProvider>().currentUser;
+    final res = await context.read<StaffProvider>().saveAddition(_a, user?.id ?? 0);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (res.ok) {
+      toast(res.message.isEmpty ? 'Saved' : res.message);
+      Navigator.pop(context, true);
+    } else {
+      toast(res.message.isEmpty ? 'Could not save' : res.message, error: true);
+    }
+  }
+
+  Future<void> _delete() async {
+    if (!await confirmDelete('Delete this ${_a.type.toLowerCase()}?', '${_a.employeeName} · ${Fmt.money(_a.amount)}')) return;
+    if (!mounted) return;
+    final res = await context.read<StaffProvider>().deleteAddition(_a.id);
+    if (!mounted) return;
+    if (res.ok) {
+      toast('${_a.type} deleted');
+      Navigator.pop(context, true);
+    } else {
+      toast(res.message, error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isNew ? _a.type : 'Edit ${_a.type}'),
+        actions: [
+          if (!_isNew) IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: _saving ? null : _delete),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'Incentive', label: Text('Incentive'), icon: Icon(Icons.trending_up_rounded)),
+                  ButtonSegment(value: 'Bonus', label: Text('Bonus'), icon: Icon(Icons.card_giftcard_rounded)),
+                ],
+                selected: {_a.type},
+                onSelectionChanged: (s) => setState(() => _a.type = s.first),
+              ),
+            ),
+            staffField(_a.employee, (v) => setState(() => _a.employee = v)),
+            dateField('Date *', _a.date, (d) => setState(() => _a.date = d)),
+            monthField(_a.month, (m) => setState(() => _a.month = m), label: 'Add to salary of'),
+            amountField(_a.amount, (v) => _a.amount = v),
+            remarksField(_a.remarks, (v) => _a.remarks = v),
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text('Paid with the salary of that month when it is released.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            ),
+            saveButton(_saving, _isNew ? 'Save ${_a.type}' : 'Update ${_a.type}', _save),
             if (_a.createdBy.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

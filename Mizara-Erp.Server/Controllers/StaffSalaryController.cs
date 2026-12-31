@@ -6,7 +6,7 @@ using Mizara_Erp.Server.Services;
 
 namespace Mizara_Erp.Server.Controllers
 {
-    /// <summary>Salary advances, staff purchases (Qbizo till bills) and the monthly salary sheet.</summary>
+    /// <summary>Salary advances, staff purchases (Qbizo till bills), incentives & bonus and the monthly salary sheet.</summary>
     [Route("api/[controller]")]
     [ApiController]
     [Authorize]
@@ -53,5 +53,14 @@ namespace Mizara_Erp.Server.Controllers
 
         [HttpPost("deleteStaffPurchase")]
         public IActionResult deleteStaffPurchase([FromBody] int id) => run(() => iss.deleteStaffPurchase(id), "delete the staff purchase");
+
+        [HttpPost("getSalaryAdditions")]
+        public IActionResult getSalaryAdditions([FromBody] StaffSalaryFilter filter) => run(() => iss.getSalaryAdditions(filter), "load incentives and bonus");
+
+        [HttpPost("createOrUpdateSalaryAddition")]
+        public IActionResult createOrUpdateSalaryAddition([FromBody] SalaryAddition addition) => run(() => iss.createOrUpdateSalaryAddition(addition), "save the incentive / bonus");
+
+        [HttpPost("deleteSalaryAddition")]
+        public IActionResult deleteSalaryAddition([FromBody] int id) => run(() => iss.deleteSalaryAddition(id), "delete the incentive / bonus");
     }
 }

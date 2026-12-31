@@ -39,6 +39,7 @@ namespace Mizara_Erp.Server.Models
         public DbSet<PayrollReport> PayrollReport { get; set; }
         public DbSet<SalaryAdvance> SalaryAdvances { get; set; }
         public DbSet<StaffPurchase> StaffPurchases { get; set; }
+        public DbSet<SalaryAddition> SalaryAdditions { get; set; }
         public DbSet<SalarySheetRow> SalarySheet { get; set; }
 
         // Mobile menu allocation

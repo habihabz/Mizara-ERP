@@ -29,6 +29,21 @@ export class StaffPurchase {
   stp_cre_by_name: string = '';
 }
 
+/** Incentive or bonus added to the salary of sad_month (paid with it). */
+export class SalaryAddition {
+  sad_id: number = 0;
+  sad_employee: number = 0;
+  sad_employee_code: string = '';
+  sad_employee_name: string = '';
+  sad_type: 'Incentive' | 'Bonus' = 'Incentive';
+  sad_date: string | null = null;
+  sad_month: string | null = null;
+  sad_amount: number | null = null;
+  sad_remarks: string = '';
+  sad_cre_by: number = 0;
+  sad_cre_by_name: string = '';
+}
+
 export interface SalarySheetRow {
   ss_employee: number;
   ss_employee_code: string;
@@ -47,6 +62,9 @@ export interface SalarySheetRow {
   ss_advance_count: number;
   ss_purchases: number;
   ss_purchase_count: number;
+  ss_incentives: number;
+  ss_bonus: number;
+  ss_addition_count: number;
   ss_net: number;
   /** Set when the month is released (payslip); the figures are then frozen. */
   ss_release_id?: number | null;

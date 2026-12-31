@@ -23,6 +23,7 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
   late SalaryRow _row = widget.row;
   List<AdvanceEntry> _advances = [];
   List<StaffPurchaseEntry> _purchases = [];
+  List<AdditionEntry> _additions = [];
   List<AttendanceEntry> _days = [];
   bool _loading = true;
   String? _error;
@@ -48,12 +49,14 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
         p.advances(widget.month, employee: id),
         p.purchases(widget.month, employee: id),
         p.attendances(widget.month, end, employee: id),
+        p.additions(widget.month, employee: id),
       ]);
       final sheet = r[0] as List<SalaryRow>;
       if (sheet.isNotEmpty) _row = sheet.first;
       _advances = r[1] as List<AdvanceEntry>;
       _purchases = r[2] as List<StaffPurchaseEntry>;
       _days = (r[3] as List<AttendanceEntry>)..sort((a, b) => a.date.compareTo(b.date));
+      _additions = r[4] as List<AdditionEntry>;
     } catch (e) {
       _error = e.toString();
     }
@@ -91,6 +94,14 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
               if (_error != null)
                 Padding(padding: const EdgeInsets.all(16), child: Text(_error!, style: const TextStyle(color: AppTheme.danger))),
               if (!_loading && _error == null) ...[
+                _section('Incentives & bonus', Icons.card_giftcard_rounded,
+                    r.released ? null : () => _addAddition(r.employee)),
+                if (_additions.isEmpty) _none(),
+                ..._additions.map((a) => _line(
+                      title: '+ ${Fmt.money(a.amount)} · ${a.type}',
+                      sub: '${Fmt.day(a.date)}${a.remarks.isNotEmpty ? ' · ${a.remarks}' : ''}',
+                      onTap: r.released ? null : () => _after(AdditionFormScreen.open(context, entry: a)),
+                    )),
                 _section('Salary advances', Icons.payments_rounded,
                     r.released ? null : () => _after(AdvanceFormScreen.open(context, month: widget.month, employee: r.employee))),
                 if (_advances.isEmpty) _none(),
@@ -133,6 +144,33 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
         ),
       ),
     );
+  }
+
+  /// Incentive or bonus: ask which, then open the form.
+  Future<void> _addAddition(int employee) async {
+    final type = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.trending_up_rounded, color: AppTheme.success),
+            title: const Text('Incentive'),
+            subtitle: const Text('e.g. sales target reached'),
+            onTap: () => Navigator.pop(ctx, 'Incentive'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.card_giftcard_rounded, color: AppTheme.success),
+            title: const Text('Bonus'),
+            subtitle: const Text('e.g. festival or yearly bonus'),
+            onTap: () => Navigator.pop(ctx, 'Bonus'),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (type == null || !mounted) return;
+    _after(AdditionFormScreen.open(context, month: widget.month, employee: employee, type: type));
   }
 
   // ───────── release (pay) the salary ─────────
@@ -281,6 +319,8 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
       decoration: BoxDecoration(color: AppTheme.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppTheme.border)),
       child: Column(children: [
         _calcRow('Gross pay', basis, Fmt.money(r.gross)),
+        if (r.incentives > 0) _calcRow('Incentives', '', '+ ${Fmt.money(r.incentives)}', color: AppTheme.success),
+        if (r.bonus > 0) _calcRow('Bonus', '', '+ ${Fmt.money(r.bonus)}', color: AppTheme.success),
         _calcRow('Advances', '${r.advanceCount} entry(ies)', '− ${Fmt.money(r.advances)}', color: AppTheme.danger),
         _calcRow('Staff purchases', '${r.purchaseCount} bill(s)', '− ${Fmt.money(r.purchases)}', color: AppTheme.danger),
         const Divider(height: 20),

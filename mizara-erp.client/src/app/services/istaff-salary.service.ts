@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { DbResult } from '../models/dbresult.model';
-import { SalaryAdvance, SalaryReleaseInput, SalarySheetRow, ShopLocation, StaffPurchase, StaffSalaryFilter } from '../models/staff-salary.model';
+import { SalaryAddition, SalaryAdvance, SalaryReleaseInput, SalarySheetRow, ShopLocation, StaffPurchase, StaffSalaryFilter } from '../models/staff-salary.model';
 
 /** HR > salary sheet, salary advances and staff purchases (api/StaffSalary). */
 @Injectable({ providedIn: 'root' })
@@ -47,6 +47,21 @@ export class IStaffSalaryService {
 
   deleteStaffPurchase(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(this.apiUrl + '/deleteStaffPurchase', id);
+  }
+
+  getSalaryAdditions(f: StaffSalaryFilter): Observable<SalaryAddition[]> {
+    return this.http.post<SalaryAddition[]>(this.apiUrl + '/getSalaryAdditions', f);
+  }
+
+  createOrUpdateSalaryAddition(a: SalaryAddition): Observable<DbResult> {
+    return this.http.post<DbResult>(this.apiUrl + '/createOrUpdateSalaryAddition', {
+      sad_id: a.sad_id, sad_employee: a.sad_employee, sad_type: a.sad_type, sad_date: a.sad_date, sad_month: a.sad_month || null,
+      sad_amount: +(a.sad_amount || 0), sad_remarks: a.sad_remarks || '', sad_cre_by: a.sad_cre_by
+    });
+  }
+
+  deleteSalaryAddition(id: number): Observable<DbResult> {
+    return this.http.post<DbResult>(this.apiUrl + '/deleteSalaryAddition', id);
   }
 
   // ── release / payslip / shop check-in area (api/StaffSelf) ──

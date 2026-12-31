@@ -96,6 +96,7 @@ const routes: Routes = [
       { path: 'salary-sheet', component: StaffSalaryComponent, data: { tab: 'sheet' } },
       { path: 'salary-advances', component: StaffSalaryComponent, data: { tab: 'advances' } },
       { path: 'staff-purchases', component: StaffSalaryComponent, data: { tab: 'purchases' } },
+      { path: 'salary-additions', component: StaffSalaryComponent, data: { tab: 'additions' } },
       { path: 'hr-dashboard', component: HrDashboardComponent },
       { path: 'website-content', component: WebsiteContentComponent },
       { path: 'website-products', component: WebsiteProductsComponent },

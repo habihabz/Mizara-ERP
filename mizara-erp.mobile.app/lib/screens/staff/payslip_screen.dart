@@ -74,6 +74,8 @@ class _PayslipScreenState extends State<PayslipScreen> {
             style: const TextStyle(color: AppTheme.textSecondary)),
         const SizedBox(height: 12),
         _row('${s.payType} pay', basis, Fmt.money(s.gross)),
+        if (s.incentives > 0) _row('Incentives', '', '+ ${Fmt.money(s.incentives)}', color: AppTheme.success),
+        if (s.bonus > 0) _row('Bonus', '', '+ ${Fmt.money(s.bonus)}', color: AppTheme.success),
         _row('Salary advances', '${d.advances.length} entry(ies)', '− ${Fmt.money(s.advances)}', color: AppTheme.danger),
         _row('Staff purchases', '${d.purchases.length} bill(s)', '− ${Fmt.money(s.purchases)}', color: AppTheme.danger),
         const Divider(height: 20),
@@ -87,6 +89,11 @@ class _PayslipScreenState extends State<PayslipScreen> {
           '${s.releasedBy.isNotEmpty ? ' · released by ${s.releasedBy}' : ''}${s.remarks.isNotEmpty ? '\n${s.remarks}' : ''}',
           style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
         ),
+        if (d.additions.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('Incentives & bonus', style: TextStyle(fontWeight: FontWeight.w800)),
+          ...d.additions.map((a) => _row(Fmt.day(a.date), a.note, Fmt.money(a.amount))),
+        ],
         if (d.advances.isNotEmpty) ...[
           const SizedBox(height: 14),
           const Text('Advances', style: TextStyle(fontWeight: FontWeight.w800)),

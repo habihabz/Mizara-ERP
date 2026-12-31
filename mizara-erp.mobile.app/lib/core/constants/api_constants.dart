@@ -72,6 +72,9 @@ class ApiConstants {
   static const String salaryAdvancesEndpoint = '/api/StaffSalary/getSalaryAdvances';
   static const String salaryAdvanceSaveEndpoint = '/api/StaffSalary/createOrUpdateSalaryAdvance';
   static const String salaryAdvanceDeleteEndpoint = '/api/StaffSalary/deleteSalaryAdvance';
+  static const String salaryAdditionsEndpoint = '/api/StaffSalary/getSalaryAdditions';
+  static const String salaryAdditionSaveEndpoint = '/api/StaffSalary/createOrUpdateSalaryAddition';
+  static const String salaryAdditionDeleteEndpoint = '/api/StaffSalary/deleteSalaryAddition';
   static const String staffPurchasesEndpoint = '/api/StaffSalary/getStaffPurchases';
   static const String staffPurchaseSaveEndpoint = '/api/StaffSalary/createOrUpdateStaffPurchase';
   static const String staffPurchaseDeleteEndpoint = '/api/StaffSalary/deleteStaffPurchase';

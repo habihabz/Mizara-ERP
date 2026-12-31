@@ -11,7 +11,7 @@ import { Employee } from '../../models/employee.model';
 import { Shop } from '../../models/shop.model';
 import { BankAccount } from '../../models/bank-account.model';
 import { DbResult } from '../../models/dbresult.model';
-import { SalaryAdvance, SalaryReleaseInput, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
+import { SalaryAddition, SalaryAdvance, SalaryReleaseInput, SalarySheetRow, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
 import { IuserService } from '../../services/iuser.service';
 import { IEmployeeService } from '../../services/iemployee.service';
 import { IShopService } from '../../services/ishop.service';
@@ -23,7 +23,7 @@ import { IErrorLogService } from '../../services/ierror.log.service';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 declare var $: any;
 
-type Tab = 'sheet' | 'advances' | 'purchases';
+type Tab = 'sheet' | 'advances' | 'purchases' | 'additions';
 
 /** Gross pay by pay type — same rule as dbo.getSalarySheet (and the mobile Salary screen). */
 export function grossPay(payType: string, rate: number, days: number, hours: number): number {
@@ -33,9 +33,9 @@ export function grossPay(payType: string, rate: number, days: number, hours: num
 }
 
 /**
- * HR > Salary Sheet / Salary Advances / Staff Purchases (one page, three tabs; route data `tab`).
+ * HR > Salary Sheet / Salary Advances / Staff Purchases / Incentives & Bonus (one page, four tabs; route data `tab`).
  *  * Salary sheet: per staff member for a month — gross (Fixed salary, Daily days x rate, Hourly hours x rate)
- *    minus advances minus staff purchases = net to pay.
+ *    plus incentives and bonus, minus advances and staff purchases = net to pay.
  *  * Staff purchases link to the till (Qbizo) bill by its number; "View bill" opens the bill with its lines.
  */
 @Component({
@@ -50,6 +50,7 @@ export class StaffSalaryComponent implements OnInit {
     { key: 'sheet', label: 'Salary Sheet', link: 'salary-sheet', icon: 'fa-calculator' },
     { key: 'advances', label: 'Salary Advances', link: 'salary-advances', icon: 'fa-hand-o-right' },
     { key: 'purchases', label: 'Staff Purchases', link: 'staff-purchases', icon: 'fa-shopping-bag' },
+    { key: 'additions', label: 'Incentives & Bonus', link: 'salary-additions', icon: 'fa-gift' },
   ];
 
   currentUser: User = new User();
@@ -65,6 +66,9 @@ export class StaffSalaryComponent implements OnInit {
   sheetTotals: any[] = [];
   advanceTotals: any[] = [];
   purchaseTotals: any[] = [];
+  additions: SalaryAddition[] = [];
+  additionTotals: any[] = [];
+  addition: SalaryAddition = new SalaryAddition();
 
   advance: SalaryAdvance = new SalaryAdvance();
   purchase: StaffPurchase = new StaffPurchase();
@@ -74,6 +78,7 @@ export class StaffSalaryComponent implements OnInit {
   detail: SalarySheetRow | null = null;
   detailAdvances: SalaryAdvance[] = [];
   detailPurchases: StaffPurchase[] = [];
+  detailAdditions: SalaryAddition[] = [];
 
   // bill viewer
   bill: any = null;
@@ -87,6 +92,7 @@ export class StaffSalaryComponent implements OnInit {
   slip: any = null;
   slipAdvances: any[] = [];
   slipPurchases: any[] = [];
+  slipAdditions: any[] = [];
   slipLoading = false;
 
   domLayout: DomLayoutType = 'autoHeight';
@@ -138,10 +144,15 @@ export class StaffSalaryComponent implements OnInit {
         this.sheet = await firstValueFrom(this.api.getSalarySheet(this.filter));
         const s = (k: keyof SalarySheetRow) => this.sheet.reduce((a, r) => a + (+(r[k] ?? 0) || 0), 0);
         this.sheetTotals = this.sheet.length ? [{ ss_employee_name: 'Total', ss_days: s('ss_days'), ss_hours: s('ss_hours'), ss_gross: s('ss_gross'),
-          ss_advances: s('ss_advances'), ss_purchases: s('ss_purchases'), ss_net: s('ss_net') }] : [];
+          ss_incentives: s('ss_incentives'), ss_bonus: s('ss_bonus'), ss_advances: s('ss_advances'), ss_purchases: s('ss_purchases'), ss_net: s('ss_net') }] : [];
       } else if (this.tab === 'advances') {
         this.advances = await firstValueFrom(this.api.getSalaryAdvances(this.filter));
         this.advanceTotals = this.advances.length ? [{ sa_employee_name: 'Total', sa_amount: this.advances.reduce((a, r) => a + (+r.sa_amount! || 0), 0) }] : [];
+      } else if (this.tab === 'additions') {
+        this.additions = await firstValueFrom(this.api.getSalaryAdditions(this.filter));
+        const sum = (t?: string) => this.additions.filter(r => !t || r.sad_type === t).reduce((a, r) => a + (+r.sad_amount! || 0), 0);
+        this.additionTotals = this.additions.length ? [{ sad_employee_name: 'Total', sad_amount: sum(),
+          sad_remarks: `Incentives ${this.money(sum('Incentive'))} · Bonus ${this.money(sum('Bonus'))}` }] : [];
       } else {
         this.purchases = await firstValueFrom(this.api.getStaffPurchases(this.filter));
         this.purchaseTotals = this.purchases.length ? [{ stp_employee_name: 'Total', stp_amount: this.purchases.reduce((a, r) => a + (+r.stp_amount! || 0), 0) }] : [];
@@ -179,6 +190,8 @@ export class StaffSalaryComponent implements OnInit {
     { headerName: 'Days', field: 'ss_days', width: 75, cellStyle: this.right },
     { headerName: 'Hours', field: 'ss_hours', width: 85, cellStyle: this.right, valueFormatter: p => this.num(p.value) },
     { headerName: 'Gross', field: 'ss_gross', width: 115, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
+    { headerName: 'Incentives', field: 'ss_incentives', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#1e7e34' }), valueFormatter: p => +p.value ? '+' + this.money(p.value) : '' },
+    { headerName: 'Bonus', field: 'ss_bonus', width: 105, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#1e7e34' }), valueFormatter: p => +p.value ? '+' + this.money(p.value) : '' },
     { headerName: 'Advances', field: 'ss_advances', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
     { headerName: 'Purchases', field: 'ss_purchases', width: 110, cellStyle: p => ({ textAlign: 'right', color: p.node.rowPinned ? '#fff' : '#c82333' }), valueFormatter: p => +p.value ? '−' + this.money(p.value) : '' },
     { headerName: 'Net to pay', field: 'ss_net', width: 125, cellStyle: p => ({ textAlign: 'right', fontWeight: 'bold', color: p.node.rowPinned ? '#fff' : (+p.value < 0 ? '#c82333' : '#1e7e34') }), valueFormatter: p => this.money(p.value) },
@@ -213,6 +226,18 @@ export class StaffSalaryComponent implements OnInit {
     ...this.actions(d => this.editPurchase(d), d => this.deletePurchase(d)),
   ];
 
+  additionCols: ColDef[] = [
+    { headerName: 'Date', field: 'sad_date', width: 110, valueFormatter: p => this.date(p.value) },
+    { headerName: 'Salary month', field: 'sad_month', width: 120, valueFormatter: p => this.monthName(p.value) },
+    { headerName: 'Staff', field: 'sad_employee_name', minWidth: 160, flex: 1 },
+    { headerName: 'Type', field: 'sad_type', width: 105,
+      cellStyle: p => p.node.rowPinned ? null : ({ color: p.value === 'Bonus' ? '#6f42c1' : '#1e7e34', fontWeight: 'bold' }) },
+    { headerName: 'Amount', field: 'sad_amount', width: 120, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
+    { headerName: 'Remarks', field: 'sad_remarks', minWidth: 150, flex: 1 },
+    { headerName: 'Entered by', field: 'sad_cre_by_name', width: 110 },
+    ...this.actions(d => this.editAddition(d), d => this.deleteAddition(d)),
+  ];
+
   onSheetRowClicked(e: RowClickedEvent) {
     if (e.node.rowPinned || !e.data) return;
     this.openDetail(e.data as SalarySheetRow);
@@ -223,11 +248,12 @@ export class StaffSalaryComponent implements OnInit {
     this.release = this.blankRelease(r);
     this.detailAdvances = [];
     this.detailPurchases = [];
+    this.detailAdditions = [];
     $('#ssDetailModal').modal('show');
     const f = { employee: r.ss_employee, shop: 0, month: r.ss_month };
     try {
-      [this.detailAdvances, this.detailPurchases] = await Promise.all([
-        firstValueFrom(this.api.getSalaryAdvances(f)), firstValueFrom(this.api.getStaffPurchases(f))]);
+      [this.detailAdvances, this.detailPurchases, this.detailAdditions] = await Promise.all([
+        firstValueFrom(this.api.getSalaryAdvances(f)), firstValueFrom(this.api.getStaffPurchases(f)), firstValueFrom(this.api.getSalaryAdditions(f))]);
     } catch (e: any) { this.log('openDetail', e); }
   }
 
@@ -259,6 +285,36 @@ export class StaffSalaryComponent implements OnInit {
   deleteAdvance(d: SalaryAdvance) {
     this.confirmDelete('Delete this advance?', `${d.sa_employee_name} — ${this.money(d.sa_amount)} on ${this.date(d.sa_date)}`, () =>
       this.api.deleteSalaryAdvance(d.sa_id).subscribe(r => this.afterSave(r), e => this.saveError('deleteAdvance', e)));
+  }
+
+  // ───────────── incentives & bonus ─────────────
+  newAddition(employee = 0, type: 'Incentive' | 'Bonus' = 'Incentive') {
+    this.addition = new SalaryAddition();
+    this.addition.sad_type = type;
+    this.addition.sad_employee = employee || this.filter.employee || 0;
+    this.addition.sad_date = format(new Date(), 'yyyy-MM-dd');
+    this.addition.sad_month = this.filter.month || format(new Date(), 'yyyy-MM');
+    $('#ssAdditionModal').modal('show');
+  }
+
+  editAddition(d: SalaryAddition) {
+    this.addition = { ...d, sad_date: this.date(d.sad_date), sad_month: (d.sad_month || '').substring(0, 7) };
+    $('#ssAdditionModal').modal('show');
+  }
+
+  saveAddition() {
+    const a = this.addition;
+    if (!a.sad_employee) return this.snack.showError('Please select a staff member');
+    if (!a.sad_date) return this.snack.showError('Please enter the date');
+    if (!(+(a.sad_amount || 0) > 0)) return this.snack.showError('Amount must be more than zero');
+    a.sad_cre_by = this.currentUser.u_id;
+    const body = { ...a, sad_month: a.sad_month ? a.sad_month + '-01' : null };
+    this.api.createOrUpdateSalaryAddition(body).subscribe((r: DbResult) => this.afterSave(r, '#ssAdditionModal'), e => this.saveError('saveAddition', e));
+  }
+
+  deleteAddition(d: SalaryAddition) {
+    this.confirmDelete(`Delete this ${(d.sad_type || '').toLowerCase()}?`, `${d.sad_employee_name} — ${this.money(d.sad_amount)} for ${this.monthName(d.sad_month)}`, () =>
+      this.api.deleteSalaryAddition(d.sad_id).subscribe(r => this.afterSave(r), e => this.saveError('deleteAddition', e)));
   }
 
   // ───────────── staff purchases ─────────────
@@ -383,11 +439,11 @@ export class StaffSalaryComponent implements OnInit {
 
   async openSlip(id: number | null | undefined) {
     if (!id) return;
-    this.slip = null; this.slipAdvances = []; this.slipPurchases = []; this.slipLoading = true;
+    this.slip = null; this.slipAdvances = []; this.slipPurchases = []; this.slipAdditions = []; this.slipLoading = true;
     $('#ssSlipModal').modal('show');
     try {
       const r = await firstValueFrom(this.api.getSalarySlip(id));
-      this.slip = r?.slip || null; this.slipAdvances = r?.advances || []; this.slipPurchases = r?.purchases || [];
+      this.slip = r?.slip || null; this.slipAdvances = r?.advances || []; this.slipPurchases = r?.purchases || []; this.slipAdditions = r?.additions || [];
       if (!this.slip) this.snack.showError('Payslip not found');
     } catch (e: any) { this.log('getSalarySlip', e); this.snack.showError(e?.error?.message || 'Could not load the payslip'); }
     finally { this.slipLoading = false; }

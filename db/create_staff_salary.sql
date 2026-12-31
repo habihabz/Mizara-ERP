@@ -5,8 +5,9 @@
 --   * StaffPurchases  (stp_) goods staff bought in the shop on credit; stp_bill_no / stp_bill_id point at the
 --     Qbizo till bill (SalesHeader.VoucherNumber / TransactionID) so the bill can be opened. One bill is
 --     deducted once only.
---   * *_month = first day of the salary month the amount is deducted from (default: month of the date).
---   * getSalarySheet: gross (Fixed salary / days x rate / hours x rate) - advances - purchases = net.
+--   * SalaryAdditions (sad_) incentives and bonuses, added to that month's salary and paid with it.
+--   * *_month = first day of the salary month the amount is deducted from / added to (default: month of the date).
+--   * getSalarySheet: gross (Fixed salary / days x rate / hours x rate) + incentives + bonus - advances - purchases = net.
 -- Re-runnable.
 -- =============================================================
 SET QUOTED_IDENTIFIER ON;
@@ -61,6 +62,26 @@ BEGIN
     );
     CREATE INDEX IX_StaffPurchases_Employee_Month ON dbo.StaffPurchases (stp_employee, stp_month);
     CREATE UNIQUE INDEX UX_StaffPurchases_BillNo ON dbo.StaffPurchases (stp_bill_no) WHERE stp_bill_no IS NOT NULL;
+END
+GO
+
+-- Incentives (e.g. sales target reached) and bonuses (festival, yearly) added to the salary of sad_month and paid with it.
+IF OBJECT_ID('dbo.SalaryAdditions', 'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SalaryAdditions (
+        sad_id           INT IDENTITY(1,1) PRIMARY KEY,
+        sad_employee     INT NOT NULL CONSTRAINT FK_SalaryAdditions_Employee REFERENCES dbo.Employees(e_id),
+        sad_type         VARCHAR(10) NOT NULL CONSTRAINT CK_SalaryAdditions_Type CHECK (sad_type IN ('Incentive', 'Bonus')),
+        sad_date         DATE NOT NULL,
+        sad_month        DATE NOT NULL,
+        sad_amount       DECIMAL(18,2) NOT NULL CONSTRAINT CK_SalaryAdditions_Amount CHECK (sad_amount > 0),
+        sad_remarks      NVARCHAR(500) NULL,
+        sad_cre_by       INT NOT NULL,
+        sad_cre_date     DATETIME NOT NULL CONSTRAINT DF_SalaryAdditions_CreDate DEFAULT (dbo.GetGulfTime()),
+        sad_upd_by       INT NULL,
+        sad_upd_date     DATETIME NULL
+    );
+    CREATE INDEX IX_SalaryAdditions_Employee_Month ON dbo.SalaryAdditions (sad_employee, sad_month);
 END
 GO
 
@@ -239,6 +260,87 @@ BEGIN
 END
 GO
 
+-- ─── Incentives & bonus ──────────────────────────────────────
+-- @month: any date in the salary month (NULL = all); @employee / @shop 0 = all; @type '' = both
+CREATE OR ALTER PROCEDURE dbo.getSalaryAdditions
+    @employee INT  = 0,
+    @shop     INT  = 0,
+    @month    DATE = NULL,
+    @type     VARCHAR(10) = ''
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @m DATE = CASE WHEN @month IS NULL THEN NULL ELSE DATEFROMPARTS(YEAR(@month), MONTH(@month), 1) END;
+    SELECT x.sad_id, x.sad_employee, e.e_code AS sad_employee_code, e.e_name AS sad_employee_name, x.sad_type,
+           x.sad_date, x.sad_month, x.sad_amount, x.sad_remarks, x.sad_cre_by, u.u_name AS sad_cre_by_name, x.sad_cre_date
+    FROM dbo.SalaryAdditions x
+    INNER JOIN dbo.Employees e ON e.e_id = x.sad_employee
+    LEFT  JOIN dbo.Users u ON u.u_id = x.sad_cre_by
+    WHERE (@employee = 0 OR x.sad_employee = @employee)
+      AND (@shop = 0 OR e.e_shop = @shop)
+      AND (@m IS NULL OR x.sad_month = @m)
+      AND (ISNULL(@type, '') = '' OR x.sad_type = @type)
+    ORDER BY x.sad_date DESC, x.sad_id DESC;
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.createOrUpdateSalaryAddition
+    @sad_id       INT,
+    @sad_employee INT,
+    @sad_type     VARCHAR(10),
+    @sad_date     DATE,
+    @sad_month    DATE = NULL,
+    @sad_amount   DECIMAL(18,2),
+    @sad_remarks  NVARCHAR(500) = '',
+    @user         INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @sad_month = DATEFROMPARTS(YEAR(ISNULL(@sad_month, @sad_date)), MONTH(ISNULL(@sad_month, @sad_date)), 1);
+
+    IF NOT EXISTS (SELECT 1 FROM dbo.Employees WHERE e_id = @sad_employee)
+    BEGIN SELECT 0 AS id, 'Please select a staff member' AS message; RETURN; END
+    IF ISNULL(@sad_type, '') NOT IN ('Incentive', 'Bonus')
+    BEGIN SELECT 0 AS id, 'Choose Incentive or Bonus' AS message; RETURN; END
+    IF @sad_date IS NULL
+    BEGIN SELECT 0 AS id, 'Please enter the date' AS message; RETURN; END
+    IF ISNULL(@sad_amount, 0) <= 0
+    BEGIN SELECT 0 AS id, 'Amount must be more than zero' AS message; RETURN; END
+    IF dbo.fn_salaryReleased(@sad_employee, @sad_month) = 'Y'
+       OR EXISTS (SELECT 1 FROM dbo.SalaryAdditions WHERE sad_id = @sad_id AND dbo.fn_salaryReleased(sad_employee, sad_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
+
+    IF ISNULL(@sad_id, 0) = 0
+    BEGIN
+        INSERT INTO dbo.SalaryAdditions (sad_employee, sad_type, sad_date, sad_month, sad_amount, sad_remarks, sad_cre_by)
+        VALUES (@sad_employee, @sad_type, @sad_date, @sad_month, @sad_amount, NULLIF(@sad_remarks, ''), @user);
+        SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, @sad_type + ' saved — added to ' + FORMAT(@sad_month, 'MMMM yyyy') + ' salary' AS message;
+    END
+    ELSE
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.SalaryAdditions WHERE sad_id = @sad_id)
+        BEGIN SELECT 0 AS id, 'Entry not found' AS message; RETURN; END
+        UPDATE dbo.SalaryAdditions
+        SET sad_employee = @sad_employee, sad_type = @sad_type, sad_date = @sad_date, sad_month = @sad_month, sad_amount = @sad_amount,
+            sad_remarks = NULLIF(@sad_remarks, ''), sad_upd_by = @user, sad_upd_date = dbo.GetGulfTime()
+        WHERE sad_id = @sad_id;
+        SELECT @sad_id AS id, @sad_type + ' updated — added to ' + FORMAT(@sad_month, 'MMMM yyyy') + ' salary' AS message;
+    END
+END
+GO
+
+CREATE OR ALTER PROCEDURE dbo.deleteSalaryAddition @id INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM dbo.SalaryAdditions WHERE sad_id = @id AND dbo.fn_salaryReleased(sad_employee, sad_month) = 'Y')
+    BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
+    DELETE FROM dbo.SalaryAdditions WHERE sad_id = @id;
+    IF @@ROWCOUNT = 0 SELECT 0 AS id, 'Entry not found' AS message;
+    ELSE SELECT @id AS id, 'Entry deleted' AS message;
+END
+GO
+
 -- ─── Supervisor permission: Option "StaffSupervisor" under HR (Menu Allocation > Option) ───
 -- Admins and roles with this option enter everyone's attendance, advances, staff purchases and release salaries.
 -- Other users see only their own attendance and pay in the mobile app (create_staff_self_service.sql).
@@ -291,6 +393,12 @@ BEGIN
     );
 END
 GO
+-- incentives and bonus frozen on the payslip (older databases)
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_incentives') IS NULL
+    ALTER TABLE dbo.SalaryReleases ADD sr_incentives DECIMAL(18,2) NOT NULL CONSTRAINT DF_SalaryReleases_Incentives DEFAULT (0);
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_bonus') IS NULL
+    ALTER TABLE dbo.SalaryReleases ADD sr_bonus DECIMAL(18,2) NOT NULL CONSTRAINT DF_SalaryReleases_Bonus DEFAULT (0);
+GO
 
 -- 'Y' when the salary of @employee for the month of @date is released (its attendance / advances / purchases are locked).
 CREATE OR ALTER FUNCTION dbo.fn_salaryReleased (@employee INT, @date DATE)
@@ -306,8 +414,8 @@ GO
 
 -- ─── Salary of a month, live from attendance / advances / purchases (one row per staff member) ───
 --   gross: Fixed = monthly salary, Daily = days present x rate, Hourly = hours x rate
---   net   = gross - advances - staff purchases (negative = staff owes the shop)
--- Staff listed: active and joined by month end, or anyone with attendance / advances / purchases in the month.
+--   net   = gross + incentives + bonus - advances - staff purchases (negative = staff owes the shop)
+-- Staff listed: active and joined by month end, or anyone with attendance / advances / purchases / incentives in the month.
 CREATE OR ALTER FUNCTION dbo.fn_salarySheet (@start DATE, @shop INT, @employee INT)
 RETURNS TABLE
 AS
@@ -323,6 +431,10 @@ RETURN
     ), pur AS (
         SELECT stp_employee, SUM(stp_amount) AS amount, COUNT(*) AS cnt
         FROM dbo.StaffPurchases WHERE stp_month = @start GROUP BY stp_employee
+    ), ad AS (
+        SELECT sad_employee, SUM(CASE WHEN sad_type = 'Incentive' THEN sad_amount ELSE 0 END) AS incentives,
+               SUM(CASE WHEN sad_type = 'Bonus' THEN sad_amount ELSE 0 END) AS bonus, COUNT(*) AS cnt
+        FROM dbo.SalaryAdditions WHERE sad_month = @start GROUP BY sad_employee
     )
     SELECT e.e_id, e.e_code, e.e_name, e.e_shop, s.s_name, e.e_pay_type, CAST(ISNULL(e.e_salary, 0) AS DECIMAL(18,2)) AS rate,
            md.md_name AS designation,
@@ -333,17 +445,20 @@ RETURN
                     WHEN 'Hourly' THEN ISNULL(att.hours, 0) * ISNULL(e.e_salary, 0)
                     ELSE 0 END AS DECIMAL(18,2)) AS gross,
            CAST(ISNULL(adv.amount, 0) AS DECIMAL(18,2)) AS advances, ISNULL(adv.cnt, 0) AS advance_count,
-           CAST(ISNULL(pur.amount, 0) AS DECIMAL(18,2)) AS purchases, ISNULL(pur.cnt, 0) AS purchase_count
+           CAST(ISNULL(pur.amount, 0) AS DECIMAL(18,2)) AS purchases, ISNULL(pur.cnt, 0) AS purchase_count,
+           CAST(ISNULL(ad.incentives, 0) AS DECIMAL(18,2)) AS incentives, CAST(ISNULL(ad.bonus, 0) AS DECIMAL(18,2)) AS bonus,
+           ISNULL(ad.cnt, 0) AS addition_count
     FROM dbo.Employees e
     LEFT JOIN dbo.Shops s ON s.s_id = e.e_shop
     LEFT JOIN dbo.MasterData md ON md.md_id = e.e_designation
     LEFT JOIN att ON att.a_employee = e.e_id
     LEFT JOIN adv ON adv.sa_employee = e.e_id
     LEFT JOIN pur ON pur.stp_employee = e.e_id
+    LEFT JOIN ad ON ad.sad_employee = e.e_id
     WHERE (@shop = 0 OR e.e_shop = @shop)
       AND (@employee = 0 OR e.e_id = @employee)
       AND ((e.e_active_yn = 'Y' AND (e.e_join_date IS NULL OR e.e_join_date <= EOMONTH(@start)))
-           OR att.a_employee IS NOT NULL OR adv.sa_employee IS NOT NULL OR pur.stp_employee IS NOT NULL
+           OR att.a_employee IS NOT NULL OR adv.sa_employee IS NOT NULL OR pur.stp_employee IS NOT NULL OR ad.sad_employee IS NOT NULL
            OR EXISTS (SELECT 1 FROM dbo.SalaryReleases r WHERE r.sr_employee = e.e_id AND r.sr_month = @start))
 );
 GO
@@ -365,7 +480,8 @@ BEGIN
            ISNULL(r.sr_days, x.days) AS ss_days, ISNULL(r.sr_hours, x.hours) AS ss_hours, x.open_days AS ss_open_days,
            ISNULL(r.sr_gross, x.gross) AS ss_gross, ISNULL(r.sr_advances, x.advances) AS ss_advances, x.advance_count AS ss_advance_count,
            ISNULL(r.sr_purchases, x.purchases) AS ss_purchases, x.purchase_count AS ss_purchase_count,
-           ISNULL(r.sr_net, CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2))) AS ss_net,
+           ISNULL(r.sr_incentives, x.incentives) AS ss_incentives, ISNULL(r.sr_bonus, x.bonus) AS ss_bonus, x.addition_count AS ss_addition_count,
+           ISNULL(r.sr_net, CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2))) AS ss_net,
            r.sr_id AS ss_release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS ss_paid_date, r.sr_paid_mode AS ss_paid_mode
     FROM dbo.fn_salarySheet(@start, @shop, @employee) x
     LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = @start
@@ -402,9 +518,9 @@ BEGIN
     BEGIN SELECT 0 AS id, 'Some attendance days of this month have no end time — fix them first' AS message; RETURN; END
 
     INSERT INTO dbo.SalaryReleases (sr_employee, sr_month, sr_pay_type, sr_rate, sr_days, sr_hours, sr_gross, sr_advances,
-                                    sr_purchases, sr_net, sr_paid_mode, sr_account, sr_paid_date, sr_remarks, sr_released_by)
-    SELECT x.e_id, @start, x.e_pay_type, x.rate, x.days, x.hours, x.gross, x.advances, x.purchases,
-           CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2)), @paid_mode, @account, @paid_date, NULLIF(@remarks, ''), @user
+                                    sr_purchases, sr_incentives, sr_bonus, sr_net, sr_paid_mode, sr_account, sr_paid_date, sr_remarks, sr_released_by)
+    SELECT x.e_id, @start, x.e_pay_type, x.rate, x.days, x.hours, x.gross, x.advances, x.purchases, x.incentives, x.bonus,
+           CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2)), @paid_mode, @account, @paid_date, NULLIF(@remarks, ''), @user
     FROM dbo.fn_salarySheet(@start, 0, @employee) x;
 
     IF @@ROWCOUNT = 0 BEGIN SELECT 0 AS id, 'Staff member not found for this month' AS message; RETURN; END
@@ -423,7 +539,7 @@ BEGIN
 END
 GO
 
--- ─── Payslip: 1 header, 2 advances, 3 staff purchases. Supervisors see any; others only their own (@username). ───
+-- ─── Payslip: 1 header, 2 advances, 3 staff purchases, 4 incentives & bonus. Supervisors see any; others only their own (@username). ───
 CREATE OR ALTER PROCEDURE dbo.getSalarySlip
     @id       INT,
     @username NVARCHAR(100)
@@ -440,7 +556,7 @@ BEGIN
 
     SELECT r.sr_id, CONVERT(CHAR(7), r.sr_month, 120) AS sr_month, FORMAT(r.sr_month, 'MMMM yyyy') AS sr_month_name,
            e.e_code, e.e_name, md.md_name AS designation, s.s_name AS shop,
-           r.sr_pay_type, r.sr_rate, r.sr_days, r.sr_hours, r.sr_gross, r.sr_advances, r.sr_purchases, r.sr_net,
+           r.sr_pay_type, r.sr_rate, r.sr_days, r.sr_hours, r.sr_gross, r.sr_advances, r.sr_purchases, r.sr_incentives, r.sr_bonus, r.sr_net,
            r.sr_paid_mode, ba.ba_name AS sr_account_name, CONVERT(CHAR(10), r.sr_paid_date, 120) AS sr_paid_date,
            r.sr_remarks, u.u_name AS sr_released_by, CONVERT(CHAR(16), r.sr_released_date, 120) AS sr_released_date
     FROM dbo.SalaryReleases r
@@ -456,15 +572,19 @@ BEGIN
 
     SELECT CONVERT(CHAR(10), stp_date, 120) AS date, stp_bill_no AS bill_no, stp_bill_id AS bill_id, stp_amount AS amount, stp_remarks AS remarks
     FROM dbo.StaffPurchases WHERE stp_employee = @emp AND stp_month = @month ORDER BY stp_date;
+
+    SELECT CONVERT(CHAR(10), sad_date, 120) AS date, sad_type AS type, sad_amount AS amount, sad_remarks AS remarks
+    FROM dbo.SalaryAdditions WHERE sad_employee = @emp AND sad_month = @month ORDER BY sad_date;
 END
 GO
 
--- ─── Menus: HR > Salary Sheet, Salary Advances, Staff Purchases (granted to Admin role 1) ───
+-- ─── Menus: HR > Salary Sheet, Salary Advances, Staff Purchases, Incentives & Bonus (granted to Admin role 1) ───
 DECLARE @hr INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'HR' AND m_parrent = 0 AND m_type = 'Menu');
 DECLARE @menus TABLE (name NVARCHAR(100), link NVARCHAR(100), icon NVARCHAR(50));
 INSERT INTO @menus VALUES ('Salary Sheet', 'salary-sheet', 'fa-calculator'),
                           ('Salary Advances', 'salary-advances', 'fa-hand-o-right'),
-                          ('Staff Purchases', 'staff-purchases', 'fa-shopping-bag');
+                          ('Staff Purchases', 'staff-purchases', 'fa-shopping-bag'),
+                          ('Incentives & Bonus', 'salary-additions', 'fa-gift');
 IF @hr IS NOT NULL
 BEGIN
     INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
@@ -476,5 +596,5 @@ BEGIN
     FROM dbo.Menus x JOIN @menus m ON m.link = x.m_link
     WHERE NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = x.m_id);
 END
-SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('salary-sheet', 'salary-advances', 'staff-purchases');
+SELECT m_id, m_name, m_link FROM dbo.Menus WHERE m_link IN ('salary-sheet', 'salary-advances', 'staff-purchases', 'salary-additions');
 GO

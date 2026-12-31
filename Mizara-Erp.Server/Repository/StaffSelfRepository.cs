@@ -107,6 +107,7 @@ namespace Mizara_Erp.Server.Repository
                 ["payslips"] = at(6),
                 ["shops"] = at(7),
                 ["salaryMonths"] = at(8),
+                ["additions"] = at(9),
             };
         }
 
@@ -127,6 +128,7 @@ namespace Mizara_Erp.Server.Repository
                 ["slip"] = s.ElementAtOrDefault(0)?.FirstOrDefault(),
                 ["advances"] = s.ElementAtOrDefault(1) ?? new(),
                 ["purchases"] = s.ElementAtOrDefault(2) ?? new(),
+                ["additions"] = s.ElementAtOrDefault(3) ?? new(),
             };
         }
 

@@ -11,5 +11,8 @@ namespace Mizara_Erp.Server.Services
         List<StaffPurchase> getStaffPurchases(StaffSalaryFilter filter);
         DbResult createOrUpdateStaffPurchase(StaffPurchase purchase);
         DbResult deleteStaffPurchase(int id);
+        List<SalaryAddition> getSalaryAdditions(StaffSalaryFilter filter);
+        DbResult createOrUpdateSalaryAddition(SalaryAddition addition);
+        DbResult deleteSalaryAddition(int id);
     }
 }

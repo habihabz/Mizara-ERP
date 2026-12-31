@@ -164,6 +164,9 @@ class SalaryRow {
   final int advanceCount;
   final double purchases;
   final int purchaseCount;
+  final double incentives;
+  final double bonus;
+  final int additionCount;
   final double net;
   final int? releaseId; // set when the month is released (payslip; figures frozen)
   final String paidDate;
@@ -185,6 +188,9 @@ class SalaryRow {
     this.advanceCount = 0,
     this.purchases = 0,
     this.purchaseCount = 0,
+    this.incentives = 0,
+    this.bonus = 0,
+    this.additionCount = 0,
     this.net = 0,
     this.releaseId,
     this.paidDate = '',
@@ -207,6 +213,9 @@ class SalaryRow {
         advanceCount: Fmt.toInt(j['ss_advance_count']),
         purchases: Fmt.toDouble(j['ss_purchases']),
         purchaseCount: Fmt.toInt(j['ss_purchase_count']),
+        incentives: Fmt.toDouble(j['ss_incentives']),
+        bonus: Fmt.toDouble(j['ss_bonus']),
+        additionCount: Fmt.toInt(j['ss_addition_count']),
         net: Fmt.toDouble(j['ss_net']),
         releaseId: Fmt.toInt(j['ss_release_id']) > 0 ? Fmt.toInt(j['ss_release_id']) : null,
         paidDate: Fmt.str(j['ss_paid_date']),
@@ -216,6 +225,56 @@ class SalaryRow {
   bool get released => releaseId != null;
 
   double get deductions => advances + purchases;
+  double get additions => incentives + bonus;
+}
+
+/// Incentive or bonus (dbo.SalaryAdditions) — added to the salary of [month] and paid with it.
+class AdditionEntry {
+  int id;
+  int employee;
+  String employeeName;
+  String type; // Incentive / Bonus
+  DateTime date;
+  DateTime month;
+  double amount;
+  String remarks;
+  String createdBy;
+
+  AdditionEntry({
+    this.id = 0,
+    this.employee = 0,
+    this.employeeName = '',
+    this.type = 'Incentive',
+    DateTime? date,
+    DateTime? month,
+    this.amount = 0,
+    this.remarks = '',
+    this.createdBy = '',
+  })  : date = date ?? DateUtils.dateOnly(DateTime.now()),
+        month = StaffProvider.monthStart(month ?? date ?? DateTime.now());
+
+  factory AdditionEntry.fromJson(Map<String, dynamic> j) => AdditionEntry(
+        id: Fmt.toInt(j['sad_id']),
+        employee: Fmt.toInt(j['sad_employee']),
+        employeeName: Fmt.str(j['sad_employee_name']),
+        type: Fmt.str(j['sad_type']) == 'Bonus' ? 'Bonus' : 'Incentive',
+        date: Fmt.date(j['sad_date']),
+        month: Fmt.date(j['sad_month']),
+        amount: Fmt.toDouble(j['sad_amount']),
+        remarks: Fmt.str(j['sad_remarks']),
+        createdBy: Fmt.str(j['sad_cre_by_name']),
+      );
+
+  Map<String, dynamic> toJson(int userId) => {
+        'sad_id': id,
+        'sad_employee': employee,
+        'sad_type': type,
+        'sad_date': Fmt.apiDate(date),
+        'sad_month': Fmt.apiDate(month),
+        'sad_amount': amount,
+        'sad_remarks': remarks.trim(),
+        'sad_cre_by': userId,
+      };
 }
 
 /// Salary advance (dbo.SalaryAdvances) — deducted from the salary of [month].
@@ -408,6 +467,15 @@ class StaffProvider extends ChangeNotifier {
 
   Future<SaveResult> savePurchase(StaffPurchaseEntry p, int userId) => _write(ApiConstants.staffPurchaseSaveEndpoint, p.toJson(userId));
   Future<SaveResult> deletePurchase(int id) => _write(ApiConstants.staffPurchaseDeleteEndpoint, id);
+
+  Future<List<AdditionEntry>> additions(DateTime? month, {int employee = 0}) async =>
+      (await _list(ApiConstants.salaryAdditionsEndpoint,
+              {'employee': employee, 'shop': 0, 'month': month == null ? '' : monthKey(month)}))
+          .map(AdditionEntry.fromJson)
+          .toList();
+
+  Future<SaveResult> saveAddition(AdditionEntry a, int userId) => _write(ApiConstants.salaryAdditionSaveEndpoint, a.toJson(userId));
+  Future<SaveResult> deleteAddition(int id) => _write(ApiConstants.salaryAdditionDeleteEndpoint, id);
 
   // ───────── my attendance & pay (own data only) ─────────
   Future<MyStaffHome> myHome(DateTime month) async =>

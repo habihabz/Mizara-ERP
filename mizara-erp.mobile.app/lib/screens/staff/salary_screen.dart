@@ -47,10 +47,13 @@ class _SalaryScreenState extends State<SalaryScreen> {
     _load();
   }
 
-  Future<void> _add(bool advance) async {
-    final f = advance
-        ? AdvanceFormScreen.open(context, month: _month)
-        : StaffPurchaseFormScreen.open(context, month: _month);
+  /// what: advance / purchase / Incentive / Bonus
+  Future<void> _add(String what) async {
+    final f = switch (what) {
+      'advance' => AdvanceFormScreen.open(context, month: _month),
+      'purchase' => StaffPurchaseFormScreen.open(context, month: _month),
+      _ => AdditionFormScreen.open(context, month: _month, type: what),
+    };
     if (await f == true && mounted) _load();
   }
 
@@ -59,6 +62,7 @@ class _SalaryScreenState extends State<SalaryScreen> {
     final gross = _rows.fold<double>(0, (t, r) => t + r.gross);
     final adv = _rows.fold<double>(0, (t, r) => t + r.advances);
     final pur = _rows.fold<double>(0, (t, r) => t + r.purchases);
+    final extra = _rows.fold<double>(0, (t, r) => t + r.additions);
     final net = _rows.fold<double>(0, (t, r) => t + r.net);
     final isCurrent = _month.year == DateTime.now().year && _month.month == DateTime.now().month;
 
@@ -76,7 +80,7 @@ class _SalaryScreenState extends State<SalaryScreen> {
                 subtitle: const Text('Money given before pay day'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _add(true);
+                  _add('advance');
                 },
               ),
               ListTile(
@@ -85,7 +89,25 @@ class _SalaryScreenState extends State<SalaryScreen> {
                 subtitle: const Text('Goods bought in the shop (till bill)'),
                 onTap: () {
                   Navigator.pop(ctx);
-                  _add(false);
+                  _add('purchase');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.trending_up_rounded, color: AppTheme.success),
+                title: const Text('Incentive'),
+                subtitle: const Text('Added to the salary, e.g. sales target reached'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _add('Incentive');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.card_giftcard_rounded, color: AppTheme.success),
+                title: const Text('Bonus'),
+                subtitle: const Text('Added to the salary, e.g. festival bonus'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _add('Bonus');
                 },
               ),
               const SizedBox(height: 8),
@@ -122,7 +144,7 @@ class _SalaryScreenState extends State<SalaryScreen> {
                             child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.danger)),
                           )
                         else ...[
-                          _totals(gross, adv, pur, net),
+                          _totals(gross, adv, pur, net, extra),
                           const SizedBox(height: 6),
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),
@@ -144,7 +166,7 @@ class _SalaryScreenState extends State<SalaryScreen> {
     );
   }
 
-  Widget _totals(double gross, double adv, double pur, double net) => Container(
+  Widget _totals(double gross, double adv, double pur, double net, double extra) => Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           gradient: const LinearGradient(colors: [AppTheme.primaryDark, AppTheme.primary]),
@@ -161,6 +183,7 @@ class _SalaryScreenState extends State<SalaryScreen> {
           const SizedBox(height: 10),
           Wrap(spacing: 16, runSpacing: 6, children: [
             _mini('Gross', Fmt.money(gross, compact: true)),
+            if (extra > 0) _mini('Incentive & bonus', '+ ${Fmt.money(extra, compact: true)}'),
             _mini('Advances', '− ${Fmt.money(adv, compact: true)}'),
             _mini('Purchases', '− ${Fmt.money(pur, compact: true)}'),
           ]),
@@ -198,6 +221,13 @@ class _SalaryScreenState extends State<SalaryScreen> {
                   Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                   const SizedBox(height: 2),
                   Text('${r.payType} · $basis', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                  if (r.additions > 0)
+                    Text(
+                      '${r.incentives > 0 ? 'Incentive +${Fmt.money(r.incentives, compact: true)}' : ''}'
+                      '${r.incentives > 0 && r.bonus > 0 ? ' · ' : ''}'
+                      '${r.bonus > 0 ? 'Bonus +${Fmt.money(r.bonus, compact: true)}' : ''}',
+                      style: const TextStyle(fontSize: 12, color: AppTheme.success),
+                    ),
                   if (r.deductions > 0)
                     Text(
                       'Gross ${Fmt.money(r.gross, compact: true)}'

@@ -87,7 +87,7 @@ class _SalarySlipsScreenState extends State<SalarySlipsScreen> {
   }
 }
 
-/// One month: name, status, gross − advances − purchases = net; tap → its slip.
+/// One month: name, status, gross + incentives + bonus − advances − purchases = net; tap → its slip.
 class SalaryMonthCard extends StatelessWidget {
   const SalaryMonthCard({super.key, required this.month});
   final SalaryMonth month;
@@ -121,7 +121,8 @@ class SalaryMonthCard extends StatelessWidget {
                 Text(
                   m.paid
                       ? 'Paid ${Fmt.day(m.paidDate)}${m.paidMode.isNotEmpty ? ' · ${m.paidMode}' : ''}'
-                      : 'Earned ${Fmt.money(m.gross)}${deductions > 0 ? ' − ${Fmt.money(deductions)} taken' : ''}',
+                      : 'Earned ${Fmt.money(m.gross)}${m.incentives + m.bonus > 0 ? ' + ${Fmt.money(m.incentives + m.bonus)} incentive / bonus' : ''}'
+                          '${deductions > 0 ? ' − ${Fmt.money(deductions)} taken' : ''}',
                   style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                 ),
               ]),
@@ -210,6 +211,8 @@ class _SalaryDraftSlipScreenState extends State<SalaryDraftSlipScreen> {
         Text([h.code, h.designation, h.shop].where((x) => x.isNotEmpty).join(' · '), style: const TextStyle(color: AppTheme.textSecondary)),
         const SizedBox(height: 12),
         _row('$payType pay', basis, Fmt.money(p.gross)),
+        if (p.incentives > 0) _row('Incentives', '', '+ ${Fmt.money(p.incentives)}', color: AppTheme.success),
+        if (p.bonus > 0) _row('Bonus', '', '+ ${Fmt.money(p.bonus)}', color: AppTheme.success),
         _row('Salary advances', '${h.advances.length} entry(ies)', '− ${Fmt.money(p.advances)}', color: AppTheme.danger),
         _row('Staff purchases', '${h.purchases.length} bill(s)', '− ${Fmt.money(p.purchases)}', color: AppTheme.danger),
         const Divider(height: 20),
@@ -230,6 +233,11 @@ class _SalaryDraftSlipScreenState extends State<SalaryDraftSlipScreen> {
             child: Text('${p.openDays} day(s) have no end time, so those hours are not counted yet.',
                 style: const TextStyle(fontSize: 12, color: AppTheme.warning, fontWeight: FontWeight.w600)),
           ),
+        if (h.additions.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          const Text('Incentives & bonus', style: TextStyle(fontWeight: FontWeight.w800)),
+          ...h.additions.map((a) => _row(Fmt.day(a.date), a.note, Fmt.money(a.amount))),
+        ],
         if (h.advances.isNotEmpty) ...[
           const SizedBox(height: 14),
           const Text('Advances', style: TextStyle(fontWeight: FontWeight.w800)),
