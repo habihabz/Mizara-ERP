@@ -106,6 +106,7 @@ namespace Mizara_Erp.Server.Repository
                 ["purchases"] = at(5),
                 ["payslips"] = at(6),
                 ["shops"] = at(7),
+                ["salaryMonths"] = at(8),
             };
         }
 

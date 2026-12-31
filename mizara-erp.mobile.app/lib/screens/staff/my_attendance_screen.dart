@@ -7,6 +7,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/staff_provider.dart';
 import 'bill_screen.dart';
 import 'payslip_screen.dart';
+import 'salary_slips_screen.dart';
 
 /// Every staff member's own page: start / end my day (start only inside the shop — phone GPS near the shop pin
 /// or the shop Wi-Fi), this month's pay so far, last payout, advances, staff purchases, attendance of any month and
@@ -117,7 +118,17 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
     final h = _home;
     final canSeeBills = context.watch<AuthProvider>().can('staff_salary');
     return Scaffold(
-      appBar: AppBar(title: const Text('My Attendance & Pay')),
+      appBar: AppBar(
+        title: const Text('My Attendance & Pay'),
+        actions: [
+          if (h != null && h.linked)
+            IconButton(
+              tooltip: 'My salary slips',
+              icon: const Icon(Icons.receipt_long_rounded),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalarySlipsScreen())),
+            ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -142,6 +153,16 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
             if (!_loading && _error == null && h != null && h.linked) ...[
               _payCard(h),
               if (h.lastPayout != null && _isCurrent) _lastPayout(h.lastPayout!),
+              if (h.salaryMonths.isNotEmpty) ...[
+                _section('My salary slips', Icons.receipt_long_rounded, h.salaryMonths.length),
+                ...h.salaryMonths.take(6).map((m) => SalaryMonthCard(month: m)),
+                if (h.salaryMonths.length > 6)
+                  TextButton.icon(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalarySlipsScreen())),
+                    icon: const Icon(Icons.list_alt_rounded),
+                    label: Text('All ${h.salaryMonths.length} months'),
+                  ),
+              ],
               _section('Salary advances', Icons.payments_rounded, h.advances.length),
               if (h.advances.isEmpty) _none(),
               ...h.advances.map((a) => _line(Fmt.money(a.amount), '${Fmt.day(a.date)}${a.note.isNotEmpty ? ' · ${a.note}' : ''}')),
@@ -160,7 +181,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
               _section('Attendance', Icons.event_available_rounded, h.attendance.length),
               if (h.attendance.isEmpty) _none(),
               ...h.attendance.map(_dayLine),
-              if (h.payslips.isNotEmpty) ...[
+              if (h.payslips.isNotEmpty && h.salaryMonths.isEmpty) ...[
                 _section('My payslips', Icons.description_rounded, h.payslips.length),
                 ...h.payslips.map((s) => _line(
                       s.monthName.isNotEmpty ? s.monthName : s.month,

@@ -23,6 +23,7 @@ class MyStaffHome {
   final List<MyMoney> advances;
   final List<MyMoney> purchases;
   final List<Payslip> payslips;
+  final List<SalaryMonth> salaryMonths; // every month's salary, newest first (empty from an older server)
   final List<MyShop> shops; // shops I may start at (home first)
   final String todayShop;
 
@@ -48,6 +49,7 @@ class MyStaffHome {
     this.advances = const [],
     this.purchases = const [],
     this.payslips = const [],
+    this.salaryMonths = const [],
     this.shops = const [],
     this.todayShop = '',
   });
@@ -88,8 +90,56 @@ class MyStaffHome {
       advances: _rows(j['advances']).map(MyMoney.advance).toList(),
       purchases: _rows(j['purchases']).map(MyMoney.purchase).toList(),
       payslips: _rows(j['payslips']).map(Payslip.fromJson).toList(),
+      salaryMonths: _rows(j['salaryMonths']).map(SalaryMonth.fromJson).toList(),
       shops: _rows(j['shops']).map(MyShop.fromJson).toList(),
       todayShop: Fmt.str(p['today_shop_name']),
+    );
+  }
+}
+
+/// One month in "My salary slips": frozen payslip figures when released (status Paid), else the pay worked out so far
+/// (status In progress for this month, Not released for older months).
+class SalaryMonth {
+  final String month; // yyyy-MM
+  final String monthName;
+  final String payType;
+  final double rate;
+  final int days;
+  final double hours;
+  final int openDays;
+  final double gross;
+  final double advances;
+  final double purchases;
+  final double net;
+  final int? releaseId;
+  final String paidDate;
+  final String paidMode;
+  final String status; // Paid / In progress / Not released
+  const SalaryMonth({required this.month, this.monthName = '', this.payType = '', this.rate = 0, this.days = 0, this.hours = 0,
+      this.openDays = 0, this.gross = 0, this.advances = 0, this.purchases = 0, this.net = 0, this.releaseId, this.paidDate = '',
+      this.paidMode = '', this.status = ''});
+
+  bool get paid => releaseId != null;
+  DateTime get start => DateTime.tryParse('$month-01') ?? DateTime.now();
+
+  factory SalaryMonth.fromJson(Map<String, dynamic> j) {
+    final rid = Fmt.toInt(j['release_id']);
+    return SalaryMonth(
+      month: Fmt.str(j['month']),
+      monthName: Fmt.str(j['month_name']),
+      payType: Fmt.str(j['pay_type']),
+      rate: Fmt.toDouble(j['rate']),
+      days: Fmt.toInt(j['days']),
+      hours: Fmt.toDouble(j['hours']),
+      openDays: Fmt.toInt(j['open_days']),
+      gross: Fmt.toDouble(j['gross']),
+      advances: Fmt.toDouble(j['advances']),
+      purchases: Fmt.toDouble(j['purchases']),
+      net: Fmt.toDouble(j['net']),
+      releaseId: rid > 0 ? rid : null,
+      paidDate: Fmt.str(j['paid_date']),
+      paidMode: Fmt.str(j['paid_mode']),
+      status: Fmt.str(j['status']),
     );
   }
 }

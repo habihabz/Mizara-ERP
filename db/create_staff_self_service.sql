@@ -66,7 +66,8 @@ RETURN
 );
 GO
 
--- ─── My attendance & pay. Sets: 1 profile/today, 2 month pay, 3 last payout, 4 attendance, 5 advances, 6 purchases, 7 payslips ───
+-- ─── My attendance & pay. Sets: 1 profile/today, 2 month pay, 3 last payout, 4 attendance, 5 advances, 6 purchases, 7 payslips,
+--     8 shops, 9 salary of every month (Paid / In progress / Not released) ───
 CREATE OR ALTER PROCEDURE dbo.getMyStaffHome
     @username NVARCHAR(100),
     @month    VARCHAR(7) = ''
@@ -139,6 +140,31 @@ BEGIN
 
     -- 8 shops I may start at (home first)
     SELECT s_id, s_name, home_yn, location_yn FROM dbo.fn_employeeShops(ISNULL(@emp, -1)) ORDER BY home_yn DESC, s_name;
+
+    -- 9 salary of every month, newest first: from the first month with attendance / advances / purchases / a payslip (at most
+    -- 24 months back) to this month; released months show the frozen payslip figures (status Paid), the current month
+    -- 'In progress', older unreleased months 'Not released'.
+    DECLARE @cur DATE = DATEFROMPARTS(YEAR(@today), MONTH(@today), 1);
+    DECLARE @first DATE = (SELECT MIN(v.m) FROM (VALUES
+        ((SELECT MIN(DATEFROMPARTS(YEAR(a_date), MONTH(a_date), 1)) FROM dbo.Attendance WHERE a_employee = @emp)),
+        ((SELECT MIN(sa_month) FROM dbo.SalaryAdvances WHERE sa_employee = @emp)),
+        ((SELECT MIN(stp_month) FROM dbo.StaffPurchases WHERE stp_employee = @emp)),
+        ((SELECT MIN(sr_month) FROM dbo.SalaryReleases WHERE sr_employee = @emp))) v(m));
+    IF @first IS NULL OR @first > @cur SET @first = @cur;
+    IF @first < DATEADD(MONTH, -23, @cur) SET @first = DATEADD(MONTH, -23, @cur);
+    ;WITH mo AS (SELECT @cur AS m UNION ALL SELECT DATEADD(MONTH, -1, m) FROM mo WHERE m > @first)
+    SELECT FORMAT(mo.m, 'yyyy-MM') AS month, FORMAT(mo.m, 'MMMM yyyy') AS month_name,
+           ISNULL(r.sr_pay_type, x.e_pay_type) AS pay_type, ISNULL(r.sr_rate, x.rate) AS rate,
+           ISNULL(r.sr_days, x.days) AS days, ISNULL(r.sr_hours, x.hours) AS hours, x.open_days,
+           ISNULL(r.sr_gross, x.gross) AS gross, ISNULL(r.sr_advances, x.advances) AS advances, ISNULL(r.sr_purchases, x.purchases) AS purchases,
+           ISNULL(r.sr_net, CAST(x.gross - x.advances - x.purchases AS DECIMAL(18,2))) AS net,
+           r.sr_id AS release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS paid_date, r.sr_paid_mode AS paid_mode,
+           CASE WHEN r.sr_id IS NOT NULL THEN 'Paid' WHEN mo.m = @cur THEN 'In progress' ELSE 'Not released' END AS status
+    FROM mo
+    CROSS APPLY dbo.fn_salarySheet(mo.m, 0, ISNULL(@emp, -1)) x
+    LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = mo.m
+    ORDER BY mo.m DESC
+    OPTION (MAXRECURSION 30);
 END
 GO
 
