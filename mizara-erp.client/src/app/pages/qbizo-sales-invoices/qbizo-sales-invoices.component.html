@@ -28,9 +28,6 @@
       <label>Status
         <select class="form-control form-control-sm" [(ngModel)]="status" (change)="apply()">
           <option value="All">All bills</option><option *ngFor="let s of statuses">{{ s }}</option></select></label>
-      <label>Paid by
-        <select class="form-control form-control-sm" [(ngModel)]="payType" (change)="apply()">
-          <option value="All">Any</option><option *ngFor="let p of payTypes">{{ p }}</option></select></label>
       <label>Customer
         <select class="form-control form-control-sm" [(ngModel)]="custType" (change)="apply()">
           <option value="All">All</option><option value="Named">Named customers</option><option value="Walk-in">Walk-in</option></select></label>
@@ -40,6 +37,11 @@
     <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
 
     <div class="x_panel" *ngIf="!error">
+      <div class="si-pay" *ngIf="rows.length">
+        <small>Paid by</small>
+        <button type="button" *ngFor="let s of payStats" [class.on]="payType === s.k" [ngClass]="'p-' + s.k.replace(' + ', '-').toLowerCase()" (click)="setPay(s.k)">
+          <span>{{ s.k === 'All' ? 'All payments' : s.k }}</span><b>{{ money(s.total) }}</b><em>{{ s.n }} bills</em></button>
+      </div>
       <div class="sm-ph">
         <div class="sm-tabs">
           <button type="button" [class.on]="view === 'summary'" (click)="setView('summary')"><i class="fa fa-th-large"></i> Summary</button>

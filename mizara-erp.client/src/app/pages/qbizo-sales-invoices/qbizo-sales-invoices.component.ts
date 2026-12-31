@@ -43,6 +43,8 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
   search = '';
   statuses = ['Live', 'Edited', 'Deleted'];
   payTypes = ['Cash', 'Bank', 'Cash + Bank', 'Credit', 'Other'];
+  /** Paid-by buttons: bills and sales of each payment type (other filters applied, deleted bills not counted). */
+  payStats: { k: string, n: number, total: number }[] = [];
 
   rows: any[] = [];
   filtered: any[] = [];
@@ -118,15 +120,19 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
 
   apply() {
     const q = this.search.trim().toLowerCase();
-    this.filtered = this.rows.filter(r => (this.status === 'All' || r.status === this.status) && (this.payType === 'All' || r.pay_type === this.payType)
+    const base = this.rows.filter(r => (this.status === 'All' || r.status === this.status)
       && (this.custType === 'All' || (this.custType === 'Named' ? !r.walkIn : r.walkIn))
       && (!q || `${r.bill_no} ${r.customer || ''} ${r.mobile || ''} ${r.created_by || ''} ${r.paid_by || ''} ${r.remarks || ''}`.toLowerCase().includes(q)));
+    const stat = (k: string) => { const l = base.filter(r => r.status !== 'Deleted' && (k === 'All' || r.pay_type === k)); return { k, n: l.length, total: l.reduce((t, r) => t + r.total, 0) }; };
+    this.payStats = ['All', ...this.payTypes].map(stat).filter(s => s.k === 'All' || s.n > 0 || s.k === this.payType);
+    this.filtered = base.filter(r => this.payType === 'All' || r.pay_type === this.payType);
     this.live = this.filtered.filter(r => r.status !== 'Deleted');
     const k = this.kpi = this.calcKpi();
     this.total = this.live.length ? [{ bill_no: `Total (${k.bills} bills)`, qty: k.qty, discount: k.discount, total: k.sales, cost: k.cost, gp: k.gp,
       gp_pct: k.gp_pct, cash: k.cash, bank: k.bank, credit: k.credit, _total: true }] : [];
     setTimeout(() => this.draw(), 30);
   }
+  setPay(k: string) { this.payType = k; this.apply(); }
   setView(v: 'summary' | 'table' | 'graph') { this.view = v; setTimeout(() => this.draw(), 30); }
 
   // ───────── KPIs (deleted bills never counted) ─────────
@@ -146,7 +152,7 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
   payClass(s: string) { return s === 'Cash' ? 'badge-success' : s === 'Bank' ? 'badge-primary' : s === 'Credit' ? 'badge-danger' : s === 'Cash + Bank' ? 'badge-info' : 'badge-secondary'; }
 
   cols: ColDef[] = [
-    { headerName: 'Bill', field: 'bill_no', minWidth: 90, pinned: 'left', cellStyle: { fontWeight: '600' }, tooltipValueGetter: p => p.node?.rowPinned ? '' : 'Click to see the items' },
+    { headerName: 'Bill', field: 'bill_no', cellDataType: 'text', minWidth: 90, pinned: 'left', cellStyle: { fontWeight: '600' }, tooltipValueGetter: p => p.node?.rowPinned ? '' : 'Click to see the items' },
     { headerName: 'Date', field: 'date', minWidth: 95, valueFormatter: this.pin(p => this.day(p.value)) },
     { headerName: 'Time', field: 'time', minWidth: 70, sort: 'desc', comparator: (_a, _b, na, nb) => `${na.data?.date} ${na.data?.time}`.localeCompare(`${nb.data?.date} ${nb.data?.time}`) },
     { headerName: 'Status', field: 'status', minWidth: 90,
@@ -158,7 +164,7 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
     { headerName: 'Discount', field: 'discount', type: 'rightAligned', minWidth: 90, filter: 'agNumberColumnFilter', valueFormatter: p => p.value ? this.money(p.value, 2) : '',
       cellStyle: (p: any) => p.value > 0 && !p.node?.rowPinned ? { color: '#c27c0e', fontWeight: 'bold' } : null as any },
     { headerName: 'Total', field: 'total', type: 'rightAligned', minWidth: 95, filter: 'agNumberColumnFilter', valueFormatter: p => this.money(p.value, 2),
-      cellStyle: { fontWeight: 'bold', color: '#A9844A' } },
+      cellStyle: (p: any): any => p.node?.rowPinned ? { fontWeight: 'bold' } : { fontWeight: 'bold', color: '#A9844A' } },
     { headerName: 'GP', field: 'gp', type: 'rightAligned', minWidth: 85, filter: 'agNumberColumnFilter', valueFormatter: p => this.money(p.value, 2),
       cellStyle: (p: any) => p.node?.rowPinned ? null as any : { color: p.value < 0 ? RED : GREEN, fontWeight: 'bold' } },
     { headerName: 'GP %', field: 'gp_pct', type: 'rightAligned', minWidth: 70, filter: 'agNumberColumnFilter', valueFormatter: p => p.value == null ? '' : `${(+p.value).toFixed(1)}%` },
