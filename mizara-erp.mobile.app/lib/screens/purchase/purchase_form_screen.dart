@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import '../../core/constants/api_constants.dart';
+import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../models/purchase_model.dart';
@@ -60,7 +64,43 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       }
     }
     if (mounted) setState(() => _loading = false);
+    _loadPots();
   }
+
+  // Money book pots of every shop: where the cash comes from / goes back to. Older servers: choice hidden.
+  List<Map<String, dynamic>> _pots = [];
+
+  Future<void> _loadPots() async {
+    try {
+      final res = await ApiService.post(ApiConstants.moneyPotsEndpoint, body: {'shop': 0});
+      if (res.statusCode != 200 || !mounted) return;
+      final list = (jsonDecode(res.body) as List).map((e) => Map<String, dynamic>.from(e)).toList();
+      setState(() => _pots = list);
+    } catch (_) {}
+  }
+
+  /// Change, petty cash, savings box and owner's money of the shop (the cash box is the default).
+  List<Map<String, dynamic>> get _otherPots => _pots
+      .where((p) => Fmt.toInt(p['mp_shop']) == _p.shopId && p['mp_type'] != 'Cash' && p['mp_type'] != 'Bank')
+      .toList();
+  int? get _cashBoxPot =>
+      _pots.where((p) => Fmt.toInt(p['mp_shop']) == _p.shopId && p['mp_type'] == 'Cash').map((p) => Fmt.toInt(p['mp_id'])).firstOrNull;
+
+  String _potName(Map<String, dynamic> p, {bool back = false}) => p['mp_type'] == 'Owner'
+      ? (back ? 'Back to owner' : 'My own money (owner)')
+      : '${Fmt.str(p['mp_name'])}  (${Fmt.money(p['mp_balance'], compact: true)})';
+
+  Widget _potDropdown(String label, int value, List<DropdownMenuItem<int>> items, ValueChanged<int?> onChanged) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: DropdownButtonFormField<int>(
+          key: ValueKey('$label-${_p.shopId}-${_pots.length}-${_p.pot}'),
+          initialValue: items.any((i) => i.value == value) ? value : 0,
+          isExpanded: true,
+          items: items,
+          onChanged: _readOnly ? null : onChanged,
+          decoration: _dec(label),
+        ),
+      );
 
   // ─── validation (same messages as the web page) ───
   String? _problem() {
@@ -239,6 +279,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                           const SizedBox(width: 12),
                           Expanded(child: _amount('Bank taken', _p.bankTaken, (v) => setState(() => _p.bankTaken = v))),
                         ]),
+                        if (_otherPots.isNotEmpty && (_p.cashTaken > 0 || _p.pot != null))
+                          _potDropdown('Cash taken from', _p.pot ?? 0, [
+                            const DropdownMenuItem(value: 0, child: Text('Cash box')),
+                            ..._otherPots.map((p) => DropdownMenuItem(value: Fmt.toInt(p['mp_id']), child: Text(_potName(p), overflow: TextOverflow.ellipsis))),
+                          ], (v) => setState(() {
+                            _p.pot = (v ?? 0) == 0 ? null : v;
+                            if (_p.returnPot != null && _p.returnPot == _p.pot) _p.returnPot = null;
+                          })),
                         if (_p.bankTaken > 0) ...[
                           _dropdown<int>(
                             label: 'From bank account',
@@ -293,6 +341,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                                     (v) => setState(() => _p.bankReturned = v),
                                     key: ValueKey('br$_settleGen'))),
                           ]),
+                          if (_otherPots.isNotEmpty && (_p.cashReturned > 0 || _p.returnPot != null))
+                            _potDropdown('Cash returned to', _p.returnPot ?? 0, [
+                              DropdownMenuItem(value: 0, child: Text('Same as taken from (${_p.pot == null ? 'Cash box' : Fmt.str(_otherPots.where((p) => Fmt.toInt(p['mp_id']) == _p.pot).firstOrNull?['mp_name'])})', overflow: TextOverflow.ellipsis)),
+                              if (_p.pot != null && _cashBoxPot != null) DropdownMenuItem(value: _cashBoxPot!, child: const Text('Cash box')),
+                              ..._otherPots.where((p) => Fmt.toInt(p['mp_id']) != _p.pot).map((p) => DropdownMenuItem(value: Fmt.toInt(p['mp_id']), child: Text(_potName(p, back: true), overflow: TextOverflow.ellipsis))),
+                            ], (v) => setState(() => _p.returnPot = (v ?? 0) == 0 ? null : v)),
                           if (_p.bankReturned > 0)
                             _dropdown<int>(
                               label: 'Returned to account',

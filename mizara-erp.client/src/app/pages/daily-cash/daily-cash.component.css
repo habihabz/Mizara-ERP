@@ -316,3 +316,5 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
   .dc-kpis { flex-wrap: wrap; }
   .dc-kpi { flex: 1 1 30%; }
 }
+
+.k-book { display: block; font-size: 11px; color: #73879C; margin-top: 2px; }

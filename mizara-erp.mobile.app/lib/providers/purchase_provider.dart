@@ -148,6 +148,8 @@ class PurchaseProvider extends ChangeNotifier {
       'pa_cash_returned': settle ? p.cashReturned : 0,
       'pa_bank_returned': bankReturned,
       'pa_return_account': bankReturned > 0 ? p.returnAccount : null,
+      'pa_pot': p.pot ?? 0,
+      'pa_return_pot': settle ? (p.returnPot ?? 0) : 0,
       'pa_remarks': p.remarks.trim().isEmpty ? null : p.remarks.trim(),
       'pa_upd_by': userId,
       'bills': bills.map((b) => b.toJson(p.date)).toList(),

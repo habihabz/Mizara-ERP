@@ -163,6 +163,12 @@ BEGIN
 END;
 GO
 
+-- Money book: the pot the cash was taken from (NULL = cash box) and the pot the cash balance went back to
+-- (NULL = the same pot). Set by setPurchaseAdvancePots (create_money_book.sql).
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;
+GO
+
 IF OBJECT_ID('dbo.PurchaseAdvanceBills', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.PurchaseAdvanceBills
@@ -1356,6 +1362,18 @@ BEGIN
     DECLARE @purchase NVARCHAR(200) = ISNULL((SELECT TOP 1 NULLIF(cn_value, '') FROM dbo.Constants WHERE cn_key = 'LEDGER_PURCHASE_ACCOUNT'), N'Purchase Account');
     DECLARE @advance  NVARCHAR(200) = ISNULL((SELECT TOP 1 NULLIF(cn_value, '') FROM dbo.Constants WHERE cn_key = 'LEDGER_PURCHASE_ADVANCE'), N'Purchase Advance (Imprest)');
     DECLARE @cash     NVARCHAR(200) = ISNULL((SELECT TOP 1 NULLIF(cn_value, '') FROM dbo.Constants WHERE cn_key = 'LEDGER_CASH_ACCOUNT'), N'Cash in Hand');
+    -- Money book pots: cash taken from pa_pot, the balance returned to pa_return_pot (NULL = cash box / same pot).
+    DECLARE @cash_grp NVARCHAR(100) = N'Cash-in-Hand', @ret_l NVARCHAR(200), @ret_grp NVARCHAR(100) = N'Cash-in-Hand', @take_pot INT, @ret_pot INT;
+    SELECT @take_pot = pa_pot, @ret_pot = ISNULL(pa_return_pot, pa_pot) FROM dbo.PurchaseAdvances WHERE pa_id = @id;
+    SET @ret_l = @cash;
+    IF @ret_pot IS NOT NULL
+        SELECT @ret_l = ISNULL(dbo.fn_potLedger(@ret_pot), @cash),
+               @ret_grp = CASE WHEN mp_type = 'Owner' THEN N'Capital Account' ELSE N'Cash-in-Hand' END
+        FROM dbo.MoneyPots WHERE mp_id = @ret_pot;
+    IF @take_pot IS NOT NULL
+        SELECT @cash = ISNULL(dbo.fn_potLedger(@take_pot), @cash),
+               @cash_grp = CASE WHEN mp_type = 'Owner' THEN N'Capital Account' ELSE N'Cash-in-Hand' END
+        FROM dbo.MoneyPots WHERE mp_id = @take_pot;
 
     DECLARE @date DATE, @settle DATE, @cash_taken DECIMAL(14,2), @bank_taken DECIMAL(14,2), @cash_ret DECIMAL(14,2),
             @bank_ret DECIMAL(14,2), @bank_acc NVARCHAR(100), @ret_acc NVARCHAR(100), @title NVARCHAR(600);
@@ -1413,12 +1431,20 @@ BEGIN
     FROM @bills GROUP BY supplier HAVING SUM(amount - paid) <> 0;
 
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
-    SELECT N'Consolidated', 1, @settle, N'Journal', @cash, N'Cash-in-Hand',
+    SELECT N'Consolidated', 1, @settle, N'Journal', @cash, @cash_grp,
            CASE WHEN @cash_taken - @cash_ret < 0 THEN @cash_ret - @cash_taken ELSE 0 END,
            CASE WHEN @cash_taken - @cash_ret > 0 THEN @cash_taken - @cash_ret ELSE 0 END,
            CONCAT(N'Cash taken ', FORMAT(@cash_taken, 'N2'), N' on ', FORMAT(@date, 'dd-MM-yyyy'),
                   CASE WHEN @cash_ret > 0 THEN CONCAT(N', returned ', FORMAT(@cash_ret, 'N2')) ELSE N'' END)
-    WHERE @cash_taken <> @cash_ret;
+    WHERE @cash_taken <> @cash_ret AND @ret_l = @cash;
+    -- Balance returned to another pot than the one it was taken from: one line each.
+    INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
+    SELECT N'Consolidated', 1, @settle, N'Journal', @cash, @cash_grp, 0, @cash_taken,
+           CONCAT(N'Cash taken ', FORMAT(@cash_taken, 'N2'), N' on ', FORMAT(@date, 'dd-MM-yyyy'))
+    WHERE @ret_l <> @cash AND @cash_taken > 0
+    UNION ALL
+    SELECT N'Consolidated', 1, @settle, N'Journal', @ret_l, @ret_grp, @cash_ret, 0, CONCAT(N'Balance returned ', FORMAT(@cash_ret, 'N2'))
+    WHERE @ret_l <> @cash AND @cash_ret > 0;
 
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
     SELECT N'Consolidated', 1, @settle, N'Journal', acc, N'Bank Accounts',
@@ -1435,7 +1461,7 @@ BEGIN
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
     VALUES (N'Detailed', 1, @date, N'Payment', @advance, N'Loans & Advances (Asset)', @cash_taken + @bank_taken, 0, N'Money taken for purchase');
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
-    SELECT N'Detailed', 1, @date, N'Payment', @cash, N'Cash-in-Hand', 0, @cash_taken, N'From cash drawer' WHERE @cash_taken > 0
+    SELECT N'Detailed', 1, @date, N'Payment', @cash, @cash_grp, 0, @cash_taken, N'From cash drawer' WHERE @cash_taken > 0
     UNION ALL
     SELECT N'Detailed', 1, @date, N'Payment', @bank_acc, N'Bank Accounts', 0, @bank_taken, N'From bank' WHERE @bank_taken > 0;
 
@@ -1469,7 +1495,7 @@ BEGIN
     -- 4. Balance returned
     DECLARE @last INT = 2 + @bill_count + (SELECT COUNT(DISTINCT edate) FROM @exp);
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
-    SELECT N'Detailed', @last, @settle, N'Receipt', @cash, N'Cash-in-Hand', @cash_ret, 0, N'Balance returned to cash drawer' WHERE @cash_ret > 0
+    SELECT N'Detailed', @last, @settle, N'Receipt', @ret_l, @ret_grp, @cash_ret, 0, N'Balance returned to cash drawer' WHERE @cash_ret > 0
     UNION ALL
     SELECT N'Detailed', @last, @settle, N'Receipt', @ret_acc, N'Bank Accounts', @bank_ret, 0, N'Balance returned to bank' WHERE @bank_ret > 0
     UNION ALL

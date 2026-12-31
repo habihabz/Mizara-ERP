@@ -30,6 +30,7 @@ export class DailyCash {
   dc_bank_closing: number | null = null;
   dc_expected_cash: number | null = null;
   dc_cash_difference: number | null = null;
+  dc_opening_difference: number | null = null;   // counted at day open − money book cash box (money book)
   dc_expected_bank: number | null = null;
   dc_bank_difference: number | null = null;
   dc_remarks: string = '';

@@ -84,6 +84,9 @@ GO
 
 IF COL_LENGTH('dbo.MoneyPots', 'mp_ledger')  IS NULL ALTER TABLE dbo.MoneyPots ADD mp_ledger NVARCHAR(200) NULL;   -- ledger name in the offline ERP (blank = default)
 IF COL_LENGTH('dbo.MoneyPots', 'mp_opening_denoms') IS NULL ALTER TABLE dbo.MoneyPots ADD mp_opening_denoms NVARCHAR(MAX) NULL;   -- notes counted for the opening balance: JSON [{t:'N'|'C',d,c}] (cash pots only)
+IF COL_LENGTH('dbo.DailyCash', 'dc_opening_difference') IS NULL ALTER TABLE dbo.DailyCash ADD dc_opening_difference DECIMAL(14,2) NULL;   -- cash counted at day open − money book cash box balance (recalcCashOpening)
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;                     -- pot the cash was taken from (NULL = cash box)
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
 IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}]
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
@@ -317,6 +320,15 @@ RETURN
         FROM dbo.DailyCash d
         WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND d.dc_status = 'Closed' AND ISNULL(d.dc_cash_difference, 0) <> 0
 
+        -- Cash box: cash counted at day open vs the money book balance (recalcCashOpening)
+        UNION ALL
+        SELECT d.dc_date, 0, CASE WHEN d.dc_opening_difference > 0 THEN N'Opening excess' ELSE N'Opening shortage' END,
+               N'Cash counted at day open vs money book', CONCAT(N'Daily Cash #', d.dc_id),
+               CASE WHEN d.dc_opening_difference > 0 THEN d.dc_opening_difference ELSE 0 END,
+               CASE WHEN d.dc_opening_difference < 0 THEN -d.dc_opening_difference ELSE 0 END, 'DailyCash', d.dc_id
+        FROM dbo.DailyCash d
+        WHERE p.mp_type = 'Cash' AND d.dc_shop = p.mp_shop AND ISNULL(d.dc_opening_difference, 0) <> 0
+
         -- Savings box: savings put aside without a bank account
         UNION ALL
         SELECT d.dc_date, 3, N'Savings', CASE WHEN d.dc_savings_source = 'Bank' THEN N'Savings from collection account'
@@ -336,17 +348,25 @@ RETURN
         WHERE e.ex_payment_mode = 'Cash'
           AND ((p.mp_type = 'Cash' AND e.ex_shop = p.mp_shop AND e.ex_pot IS NULL) OR e.ex_pot = p.mp_id)
 
-        -- Cash box: purchase money
+        -- Purchase money: cash taken from pa_pot (NULL = cash box), the balance back to pa_return_pot (NULL = same pot).
+        -- Owner's money: the owner paid (shop owes more) / was paid back.
         UNION ALL
         SELECT a.pa_date, 6, N'Purchase money',
                CONCAT(N'Taken for purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N''), ISNULL(N' (' + NULLIF(a.pa_person, N'') + N')', N'')),
-               CONCAT(N'Purchase Money #', a.pa_id), 0, a.pa_cash_taken, 'Purchase', a.pa_id
-        FROM dbo.PurchaseAdvances a WHERE p.mp_type = 'Cash' AND a.pa_shop = p.mp_shop AND a.pa_cash_taken > 0
+               CONCAT(N'Purchase Money #', a.pa_id),
+               CASE WHEN p.mp_type = 'Owner' THEN a.pa_cash_taken ELSE 0 END,
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE a.pa_cash_taken END, 'Purchase', a.pa_id
+        FROM dbo.PurchaseAdvances a
+        WHERE a.pa_shop = p.mp_shop AND a.pa_cash_taken > 0 AND p.mp_type <> 'Bank'
+          AND (a.pa_pot = p.mp_id OR (a.pa_pot IS NULL AND p.mp_type = 'Cash'))
         UNION ALL
         SELECT a.pa_settle_date, 7, N'Purchase return', CONCAT(N'Balance returned from purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N'')),
-               CONCAT(N'Purchase Money #', a.pa_id), a.pa_cash_returned, 0, 'Purchase', a.pa_id
+               CONCAT(N'Purchase Money #', a.pa_id),
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE a.pa_cash_returned END,
+               CASE WHEN p.mp_type = 'Owner' THEN a.pa_cash_returned ELSE 0 END, 'Purchase', a.pa_id
         FROM dbo.PurchaseAdvances a
-        WHERE p.mp_type = 'Cash' AND a.pa_shop = p.mp_shop AND a.pa_status = 'Settled' AND a.pa_cash_returned > 0
+        WHERE a.pa_shop = p.mp_shop AND a.pa_status = 'Settled' AND a.pa_cash_returned > 0 AND p.mp_type <> 'Bank'
+          AND (ISNULL(a.pa_return_pot, a.pa_pot) = p.mp_id OR (ISNULL(a.pa_return_pot, a.pa_pot) IS NULL AND p.mp_type = 'Cash'))
 
         -- Cash box: supplier payments in cash
         UNION ALL
@@ -434,6 +454,77 @@ GO
 -- As in create_cash_management.sql, plus: cash expenses paid from another pot are left out,
 -- and dc_other_cash / dc_other_bank (salary, transfers, owner's money) are added to the expected figures.
 -- dc_purchase_cash / dc_purchase_bank also hold supplier payments (create_supplier_payments.sql) made that day.
+-- ─── Opening difference: cash counted at day open − the money book cash box balance before that day ───
+-- Posted to the cash box as Opening excess / shortage. Days are done in date order (each uses the ones before).
+CREATE OR ALTER FUNCTION dbo.fn_cashBookBefore (@shop INT, @date DATE)
+RETURNS DECIMAL(14,2)
+AS
+BEGIN
+    DECLARE @pot INT, @open DECIMAL(14,2), @odate DATE;
+    SELECT @pot = mp_id, @open = mp_opening_balance, @odate = mp_opening_date FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash';
+    IF @pot IS NULL OR @date IS NULL OR @date < @odate OR @date < dbo.fn_moneyBookStart() RETURN NULL;
+    RETURN @open + ISNULL((SELECT SUM(mv_in - mv_out) FROM dbo.fn_moneyMovements(@pot) WHERE mv_date < @date), 0);
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.recalcCashOpening
+    @shop INT,
+    @from DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @id INT, @d DATE, @oc DECIMAL(14,2), @book DECIMAL(14,2);
+    DECLARE c CURSOR LOCAL FAST_FORWARD FOR
+        SELECT dc_id, dc_date, dc_opening_cash FROM dbo.DailyCash
+        WHERE dc_shop = @shop AND dc_date >= ISNULL(@from, '19000101') ORDER BY dc_date;
+    OPEN c; FETCH NEXT FROM c INTO @id, @d, @oc;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SET @book = dbo.fn_cashBookBefore(@shop, @d);
+        UPDATE dbo.DailyCash SET dc_opening_difference = @oc - @book
+        WHERE dc_id = @id AND ISNULL(dc_opening_difference, -999999999.99) <> ISNULL(@oc - @book, -999999999.99);
+        FETCH NEXT FROM c INTO @id, @d, @oc;
+    END;
+    CLOSE c; DEALLOCATE c;
+END;
+GO
+
+-- ─── Purchase money: which pot the cash came from and which pot the balance went back to ───
+-- @pot 0 / cash box = the cash box (stored NULL); @return_pot 0 = the same pot. Banks keep pa_bank_account / pa_return_account.
+CREATE OR ALTER PROCEDURE dbo.setPurchaseAdvancePots
+    @pa_id      INT,
+    @pot        INT,
+    @return_pot INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @date DATE, @settle DATE, @posted CHAR(1), @old_pot INT, @old_ret INT;
+    SELECT @shop = pa_shop, @date = pa_date, @settle = pa_settle_date, @posted = pa_posted_yn,
+           @old_pot = pa_pot, @old_ret = pa_return_pot
+    FROM dbo.PurchaseAdvances WHERE pa_id = @pa_id;
+    IF @shop IS NULL
+    BEGIN SELECT 0 AS id, 'Purchase money not found' AS message; RETURN; END;
+    EXEC dbo.ensureMoneyPots;
+    DECLARE @cash INT = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash');
+    SET @pot = NULLIF(NULLIF(@pot, 0), @cash);
+    SET @return_pot = NULLIF(@return_pot, 0);
+    IF @return_pot = ISNULL(@pot, @cash) SET @return_pot = NULL;
+    IF EXISTS (SELECT 1 FROM (VALUES (@pot), (@return_pot)) v(x)
+               WHERE v.x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots
+                     WHERE mp_id = v.x AND mp_shop = @shop AND mp_type <> 'Bank' AND mp_active_yn = 'Y'))
+    BEGIN SELECT 0 AS id, 'Please choose a pot of this shop' AS message; RETURN; END;
+    IF ISNULL(@old_pot, 0) = ISNULL(@pot, 0) AND ISNULL(@old_ret, 0) = ISNULL(@return_pot, 0)
+    BEGIN SELECT @pa_id AS id, 'Saved' AS message; RETURN; END;
+    IF @posted = 'Y'
+    BEGIN SELECT 0 AS id, 'This purchase is posted: unmark it first' AS message; RETURN; END;
+
+    UPDATE dbo.PurchaseAdvances SET pa_pot = @pot, pa_return_pot = @return_pot WHERE pa_id = @pa_id;
+    EXEC dbo.recalcDailyCashFor @shop, @date;
+    IF @settle IS NOT NULL AND @settle <> @date EXEC dbo.recalcDailyCashFor @shop, @settle;
+    SELECT @pa_id AS id, 'Saved' AS message;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE dbo.recalcDailyCash
     @dc_id INT
 AS
@@ -450,9 +541,11 @@ BEGIN
         WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
 
     DECLARE @pur_cash DECIMAL(14,2) =
-        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
+        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date AND pa_pot IS NULL), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
-                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0)
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'
+                  AND (ISNULL(pa_return_pot, pa_pot) IS NULL
+                       OR ISNULL(pa_return_pot, pa_pot) = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash'))), 0)
       + ISNULL((SELECT SUM(spm_amount) FROM dbo.SupplierPayments
                 WHERE spm_shop = @shop AND spm_date = @date AND spm_payment_mode = 'Cash'), 0);
     DECLARE @pur_bank DECIMAL(14,2) =
@@ -496,6 +589,39 @@ BEGIN
     SET dc_cash_difference = dc_closing_cash - dc_expected_cash,
         dc_bank_difference = dc_bank_closing - dc_expected_bank
     WHERE dc_id = @dc_id;
+
+    EXEC dbo.recalcCashOpening @shop, @date;
+END;
+GO
+
+-- Money book version: a day without Daily Cash still moves the cash box, so later days' opening differences follow.
+CREATE OR ALTER PROCEDURE dbo.recalcDailyCashFor
+    @shop INT,
+    @date DATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @dc INT = (SELECT dc_id FROM dbo.DailyCash WHERE dc_shop = @shop AND dc_date = @date);
+    IF @dc IS NOT NULL EXEC dbo.recalcDailyCash @dc;
+    ELSE EXEC dbo.recalcCashOpening @shop, @date;
+END;
+GO
+
+-- A deleted Daily Cash day changes the cash box balance of the days after it.
+CREATE OR ALTER TRIGGER dbo.trg_DailyCash_Opening ON dbo.DailyCash
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @date DATE;
+    DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT dc_shop, MIN(dc_date) FROM deleted GROUP BY dc_shop;
+    OPEN c; FETCH NEXT FROM c INTO @shop, @date;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        EXEC dbo.recalcCashOpening @shop, @date;
+        FETCH NEXT FROM c INTO @shop, @date;
+    END;
+    CLOSE c; DEALLOCATE c;
 END;
 GO
 
@@ -555,9 +681,11 @@ BEGIN
         WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
 
     DECLARE @pur_cash DECIMAL(14,2) =
-        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date), 0)
+        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date AND pa_pot IS NULL), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
-                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'), 0)
+                WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'
+                  AND (ISNULL(pa_return_pot, pa_pot) IS NULL
+                       OR ISNULL(pa_return_pot, pa_pot) = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash'))), 0)
       + ISNULL((SELECT SUM(spm_amount) FROM dbo.SupplierPayments
                 WHERE spm_shop = @shop AND spm_date = @date AND spm_payment_mode = 'Cash'), 0);
     DECLARE @pur_bank DECIMAL(14,2) =
@@ -594,6 +722,7 @@ BEGIN
            CAST(NULL AS NVARCHAR(100)) AS dc_deposit_account_name,
            CAST(NULL AS NVARCHAR(100)) AS dc_savings_account_name,
            @target AS dc_savings_target,
+           ISNULL(@prev_cash, 0) - dbo.fn_cashBookBefore(@shop, @date) AS dc_opening_difference,
            CAST(NULL AS NVARCHAR(200)) AS dc_cre_by_name,
            CAST(NULL AS NVARCHAR(200)) AS dc_closed_by_name;
 END;
@@ -718,6 +847,8 @@ BEGIN
         mp_upd_by          = @user,
         mp_upd_date        = dbo.GetGulfTime()
     WHERE mp_id = @mp_id;
+    -- The cash box opening moves every day's opening difference.
+    IF @type = 'Cash' EXEC dbo.recalcCashOpening @shop, NULL;
     SELECT @mp_id AS id, 'Pot saved' AS message;
 END;
 GO
@@ -1045,6 +1176,16 @@ BEGIN
     WHERE d.dc_shop = @shop AND d.dc_date BETWEEN @from AND @to AND d.dc_status = 'Closed' AND ISNULL(d.dc_cash_difference, 0) <> 0;
     INSERT INTO @m
     SELECT 5, N'Cash short & excess', N'Journal', N'diff',
+           CASE WHEN d.dc_opening_difference > 0 THEN k.ledger ELSE @diff END,
+           CASE WHEN d.dc_opening_difference > 0 THEN k.grp ELSE N'Indirect Expenses' END,
+           CASE WHEN d.dc_opening_difference > 0 THEN @diff ELSE k.ledger END,
+           CASE WHEN d.dc_opening_difference > 0 THEN N'Indirect Expenses' ELSE k.grp END,
+           ABS(d.dc_opening_difference),
+           CONCAT(FORMAT(d.dc_date, 'dd-MM'), CASE WHEN d.dc_opening_difference > 0 THEN N' opening excess' ELSE N' opening short' END)
+    FROM dbo.DailyCash d JOIN @pl k ON k.pot = @cash
+    WHERE d.dc_shop = @shop AND d.dc_date BETWEEN @from AND @to AND ISNULL(d.dc_opening_difference, 0) <> 0;
+    INSERT INTO @m
+    SELECT 5, N'Cash short & excess', N'Journal', N'diff',
            CASE WHEN m.me_kind = 'Excess' THEN t.ledger ELSE @diff END,
            CASE WHEN m.me_kind = 'Excess' THEN t.grp ELSE N'Indirect Expenses' END,
            CASE WHEN m.me_kind = 'Excess' THEN @diff ELSE f.ledger END,
@@ -1122,4 +1263,12 @@ BEGIN
         INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
         SELECT 1, m.mm_id, m.mm_sort, 'N' FROM dbo.MobileMenus m WHERE m.mm_key = 'money_book';
 END
+GO
+
+-- Bring every Daily Cash day in line with the money book version (date order, so opening differences follow).
+DECLARE @id INT;
+DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT dc_id FROM dbo.DailyCash ORDER BY dc_date, dc_shop;
+OPEN c; FETCH NEXT FROM c INTO @id;
+WHILE @@FETCH_STATUS = 0 BEGIN EXEC dbo.recalcDailyCash @id; FETCH NEXT FROM c INTO @id; END;
+CLOSE c; DEALLOCATE c;
 GO

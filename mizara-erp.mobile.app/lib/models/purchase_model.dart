@@ -18,6 +18,8 @@ class PurchaseEntry {
   double cashReturned;
   double bankReturned;
   int? returnAccount;
+  int? pot;        // money book pot the cash was taken from (null = cash box)
+  int? returnPot;  // pot the cash balance went back to (null = the same pot)
   String remarks;
   String postedYn;
   // list-only totals (from getPurchaseAdvances)
@@ -43,6 +45,8 @@ class PurchaseEntry {
     this.cashReturned = 0,
     this.bankReturned = 0,
     this.returnAccount,
+    this.pot,
+    this.returnPot,
     this.remarks = '',
     this.postedYn = 'N',
     this.billCount = 0,
@@ -78,6 +82,8 @@ class PurchaseEntry {
       cashReturned: Fmt.toDouble(j['pa_cash_returned']),
       bankReturned: Fmt.toDouble(j['pa_bank_returned']),
       returnAccount: optInt(j['pa_return_account']),
+      pot: optInt(j['pa_pot']),
+      returnPot: optInt(j['pa_return_pot']),
       remarks: Fmt.str(j['pa_remarks']),
       postedYn: Fmt.str(j['pa_posted_yn']).isEmpty ? 'N' : Fmt.str(j['pa_posted_yn']),
       billCount: Fmt.toInt(j['pa_bill_count']),

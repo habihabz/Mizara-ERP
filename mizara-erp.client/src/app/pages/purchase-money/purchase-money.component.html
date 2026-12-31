@@ -162,12 +162,17 @@
 
                     <div class="pm-sources">
                         <div class="pm-source">
-                            <div class="pm-source-title"><i class="fa fa-money"></i> From Cash drawer</div>
+                            <div class="pm-source-title"><i class="fa fa-money"></i> From {{ potName(pa.pa_pot) }}</div>
                             <div class="pm-amount">
                                 <span>₹</span>
                                 <input type="number" id="pa_cash_taken" min="0" step="0.01" placeholder="0.00"
                                     [(ngModel)]="pa.pa_cash_taken" name="pa_cash_taken">
                             </div>
+                            <select *ngIf="otherCashPots.length && ((pa.pa_cash_taken || 0) > 0 || pa.pa_pot)" class="form-control form-control-sm mt-1"
+                                [(ngModel)]="pa.pa_pot" name="pa_pot" aria-label="Cash taken from">
+                                <option [ngValue]="null">Cash box{{ cashBoxPot ? ' (' + (cashBoxPot.mp_balance | number:'1.0-0') + ')' : '' }}</option>
+                                <option *ngFor="let p of otherCashPots" [ngValue]="p.mp_id">{{ p.mp_type === 'Owner' ? 'My own money (owner)' : p.mp_name + ' (' + (p.mp_balance | number:'1.0-0') + ')' }}</option>
+                            </select>
                         </div>
                         <div class="pm-source">
                             <div class="pm-source-title"><i class="fa fa-university"></i> From Bank account</div>
@@ -352,12 +357,18 @@
 
                         <div class="pm-sources" *ngIf="balance > 0 || returnedTotal > 0">
                             <div class="pm-source ret">
-                                <div class="pm-source-title"><i class="fa fa-money"></i> Returned to Cash drawer</div>
+                                <div class="pm-source-title"><i class="fa fa-money"></i> Returned to {{ potName(pa.pa_return_pot || pa.pa_pot) }}</div>
                                 <div class="pm-amount">
                                     <span>₹</span>
                                     <input type="number" min="0" step="0.01" placeholder="0.00" aria-label="Returned to cash"
                                         [(ngModel)]="pa.pa_cash_returned" name="pa_cash_returned">
                                 </div>
+                                <select *ngIf="otherCashPots.length && ((pa.pa_cash_returned || 0) > 0 || pa.pa_return_pot)" class="form-control form-control-sm mt-1"
+                                    [(ngModel)]="pa.pa_return_pot" name="pa_return_pot" aria-label="Cash returned to">
+                                    <option [ngValue]="null">Same as taken from ({{ potName(pa.pa_pot) }})</option>
+                                    <option *ngIf="cashBoxPot && pa.pa_pot" [ngValue]="cashBoxPot.mp_id">Cash box</option>
+                                    <option *ngFor="let p of otherCashPots" [ngValue]="p.mp_id" [hidden]="p.mp_id === pa.pa_pot">{{ p.mp_type === 'Owner' ? 'Back to owner' : p.mp_name }}</option>
+                                </select>
                             </div>
                             <div class="pm-source ret">
                                 <div class="pm-source-title"><i class="fa fa-university"></i> Returned to Bank account</div>

@@ -37,6 +37,7 @@ namespace Mizara_Erp.Server.Models
         public decimal? dc_bank_closing { get; set; }
         public decimal? dc_expected_cash { get; set; }
         public decimal? dc_cash_difference { get; set; }
+        public decimal? dc_opening_difference { get; set; }   // counted at day open − money book cash box balance (money book)
         public decimal? dc_expected_bank { get; set; }
         public decimal? dc_bank_difference { get; set; }
         public string? dc_remarks { get; set; }

@@ -23,6 +23,8 @@ import { ISupplierService } from '../../services/isupplier.service';
 import { IShopService } from '../../services/ishop.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { SnackBarService } from '../../services/isnackbar.service';
+import { IMoneyBookService } from '../../services/imoney-book.service';
+import { MoneyPot } from '../../models/money-book.model';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 declare var $: any;
 
@@ -100,7 +102,8 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     private ibankAccountService: IBankAccountService,
     private imasterDataService: IMasterDataService,
     private isupplierService: ISupplierService,
-    private ishopService: IShopService
+    private ishopService: IShopService,
+    private imoneyBook: IMoneyBookService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -199,7 +202,21 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
       (error: any) => this.log('getMasterDatasByType', error)
     );
     this.loadAccounts();
+    this.imoneyBook.getMoneyPots(0).subscribe(
+      (data: MoneyPot[]) => this.pots = data,
+      (error: any) => this.log('getMoneyPots', error)
+    );
   }
+
+  // ─── Money book pots: where the cash comes from / goes back to ──
+  pots: MoneyPot[] = [];
+  /** Cash pots of the shop other than the cash box (change, petty cash, savings box, owner's money). */
+  get otherCashPots(): MoneyPot[] {
+    return this.pots.filter(p => p.mp_shop === this.pa.pa_shop && p.mp_type !== 'Bank' && p.mp_type !== 'Cash'
+      && (p.mp_active_yn !== 'N' || p.mp_id === this.pa.pa_pot || p.mp_id === this.pa.pa_return_pot));
+  }
+  get cashBoxPot(): MoneyPot | undefined { return this.pots.find(p => p.mp_shop === this.pa.pa_shop && p.mp_type === 'Cash'); }
+  potName(id: number | null): string { return id ? (this.pots.find(p => p.mp_id === id)?.mp_name || 'Pot') : 'Cash box'; }
 
   ngAfterViewInit(): void {
     // Closing the form (Cancel, ×, Esc, click outside): stop autosave; changes stay on this device.
@@ -363,7 +380,8 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     const p = data.pa || {};
     return JSON.stringify({
       pa: [p.pa_date, p.pa_shop, p.pa_person, p.pa_purpose, p.pa_cash_taken, p.pa_bank_taken, p.pa_bank_account,
-           p.pa_bank_reference, p.pa_settle_date, p.pa_cash_returned, p.pa_bank_returned, p.pa_return_account, p.pa_remarks],
+           p.pa_bank_reference, p.pa_settle_date, p.pa_cash_returned, p.pa_bank_returned, p.pa_return_account, p.pa_remarks,
+           p.pa_pot, p.pa_return_pot],
       bills: (data.bills || []).map((b: any) => [b.pab_date, b.pab_supplier_name, b.pab_bill_no, b.pab_bill_amount,
                                                  b.pab_paid_amount, b.pab_details, b.pab_file_path]),
       trip: (data.trip || []).map((e: any) => [e.ex_date, e.ex_category, e.ex_description, e.ex_paid_to, e.ex_amount]),

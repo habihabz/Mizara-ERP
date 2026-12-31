@@ -194,6 +194,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
         const wasNew = !this.dc.dc_id;
         day.dc_date = this.toInputDate(day.dc_date);
         this.dc = day;
+        // Money book cash box balance before this day (null before the money book starts).
+        this.bookCash = day.dc_opening_difference != null ? (day.dc_opening_cash || 0) - day.dc_opening_difference : null;
         this.banks = banks;
         this.denoms = this.buildDenoms(day.dc_opening_denoms, day.dc_closing_denoms);
         $('#dc_shop').val(day.dc_shop || 0).trigger('change');
@@ -260,6 +262,10 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   // ─── Live calculations (mirrors createOrUpdateDailyCash) ─
+  bookCash: number | null = null;
+  /** Cash counted at day open − money book balance: posted to the cash box as Opening excess / shortage. */
+  get openingDiff(): number | null { return this.bookCash == null ? null : Math.round((this.openingCash - this.bookCash) * 100) / 100; }
+
   get openingCash(): number {
     return this.denoms.reduce((s, r) => s + (r.open || 0) * r.d, 0);
   }

@@ -150,6 +150,11 @@
                     <div class="dc-kpi">
                         <span class="k-label"><i class="fa fa-sun-o"></i> Opening Cash</span>
                         <span class="k-value">₹ {{ openingCash | number:'1.2-2' }}</span>
+                        <small class="k-book" *ngIf="bookCash != null" title="Cash box balance in the money book before today">
+                            Money book ₹{{ bookCash | number:'1.0-0' }}
+                            <span *ngIf="openingDiff" [class.text-success]="openingDiff > 0" [class.text-danger]="openingDiff < 0">
+                                · {{ openingDiff > 0 ? 'excess' : 'short' }} ₹{{ (openingDiff > 0 ? openingDiff : -openingDiff) | number:'1.0-0' }}</span>
+                        </small>
                     </div>
                     <div class="dc-kpi">
                         <span class="k-label"><i class="fa fa-calculator"></i> Expected Cash</span>

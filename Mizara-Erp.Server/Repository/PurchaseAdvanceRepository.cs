@@ -105,9 +105,20 @@ namespace Mizara_Erp.Server.Repository
                 param("user", SqlDbType.Int, p.pa_upd_by),
             };
             foreach (var d in parms.Where(x => x.SqlDbType == SqlDbType.Decimal)) { d.Precision = 14; d.Scale = 2; }
-            return db.Set<DbResult>().FromSqlRaw(
+            var result = db.Set<DbResult>().FromSqlRaw(
                 "EXEC dbo.createOrUpdatePurchaseAdvance @pa_id,@pa_date,@pa_shop,@pa_person,@pa_purpose,@pa_supplier,@pa_cash_taken,@pa_bank_taken,@pa_bank_account,@pa_bank_reference,@settle,@pa_settle_date,@pa_cash_returned,@pa_bank_returned,@pa_return_account,@pa_remarks,@bills,@expenses,@user",
                 parms).ToList().FirstOrDefault() ?? new DbResult();
+
+            // Money book: the pot the cash came from / went back to (0 = cash box / same pot). Older apps send nothing.
+            if (result.id > 0 && (p.pa_pot != null || p.pa_return_pot != null))
+            {
+                var pots = db.Set<DbResult>().FromSqlRaw("EXEC dbo.setPurchaseAdvancePots @pa_id, @pot, @return_pot",
+                    param("pa_id", SqlDbType.Int, result.id),
+                    param("pot", SqlDbType.Int, p.pa_pot ?? 0),
+                    param("return_pot", SqlDbType.Int, p.pa_return_pot ?? 0)).ToList().FirstOrDefault();
+                if (pots != null && pots.id <= 0) result.message += " — " + pots.message;
+            }
+            return result;
         }
 
         public DbResult deletePurchaseAdvance(int id)
