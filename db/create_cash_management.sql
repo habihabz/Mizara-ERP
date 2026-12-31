@@ -264,17 +264,28 @@ FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM dbo.Constants WHERE cn_key = v.k);
 GO
 
--- 'Food & Stay' was split into Food and Stay: rename it while no expense uses it.
-IF NOT EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = 'Food')
-    UPDATE m SET md_name = 'Food' FROM dbo.MasterData m
-    WHERE m.md_type = 'Expense Category' AND m.md_name = 'Food & Stay'
+-- Expense categories are single items (no 'A & B'). Older combined ones are renamed to their first / main part
+-- (expenses keep their category); the other part is added as its own category.
+IF EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = 'Transport & Courier')
+BEGIN
+    DELETE m FROM dbo.MasterData m
+    WHERE m.md_type = 'Expense Category' AND m.md_name = 'Transport'
       AND NOT EXISTS (SELECT 1 FROM dbo.Expenses e WHERE e.ex_category = m.md_id);
+    IF NOT EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = 'Transport')
+        UPDATE dbo.MasterData SET md_name = 'Transport' WHERE md_type = 'Expense Category' AND md_name = 'Transport & Courier';
+END;
+UPDATE m SET md_name = v.new_name
+FROM dbo.MasterData m
+JOIN (VALUES ('Tea & Snacks', 'Snacks'), ('Salary & Wages', 'Salary'), ('Repairs & Maintenance', 'Repairs'),
+             ('Telephone & Internet', 'Telephone'), ('Food & Stay', 'Food')) v(old_name, new_name) ON v.old_name = m.md_name
+WHERE m.md_type = 'Expense Category'
+  AND NOT EXISTS (SELECT 1 FROM dbo.MasterData x WHERE x.md_type = 'Expense Category' AND x.md_name = v.new_name);
 
 INSERT INTO dbo.MasterData (md_name, md_active_yn, md_type, md_cre_by, md_cre_date)
 SELECT v.n, 'Y', 'Expense Category', 1, dbo.GetGulfTime()
-FROM (VALUES ('Rent'), ('Electricity'), ('Salary & Wages'), ('Tea & Snacks'), ('Transport & Courier'),
-             ('Packing Material'), ('Repairs & Maintenance'), ('Shop Supplies'), ('Telephone & Internet'),
-             ('Bank Charges'), ('Marketing'), ('Miscellaneous'), ('Travel'), ('Food'), ('Stay'), ('Transport')) v(n)
+FROM (VALUES ('Rent'), ('Electricity'), ('Salary'), ('Wages'), ('Tea'), ('Snacks'), ('Food'), ('Stay'), ('Travel'),
+             ('Transport'), ('Courier'), ('Packing Material'), ('Repairs'), ('Maintenance'), ('Shop Supplies'),
+             ('Telephone'), ('Internet'), ('Bank Charges'), ('Marketing'), ('Miscellaneous')) v(n)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.MasterData WHERE md_type = 'Expense Category' AND md_name = v.n);
 GO
 
