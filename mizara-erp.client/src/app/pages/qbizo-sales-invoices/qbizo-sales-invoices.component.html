@@ -1,0 +1,128 @@
+<div class="right_col" role="main" style="min-height: 99vh;">
+  <nav aria-label="breadcrumb">
+    <ol class="breadcrumb sm-bc">
+      <li class="breadcrumb-item"><a>Home</a></li>
+      <li class="breadcrumb-item"><a>Offline ERP</a></li>
+      <li class="breadcrumb-item active">Sales Invoice Analysis</li>
+      <li class="sm-bc-tools" *ngIf="ready">
+        <a class="btn btn-light btn-sm" routerLink="/qbizo-reports" title="Sales dashboard"><i class="fa fa-line-chart"></i> Sales reports</a>
+        <button type="button" class="btn btn-light btn-sm" (click)="showInfo()" title="How these numbers are worked out"><i class="fa fa-info-circle"></i> Info</button>
+        <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
+          <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
+      </li>
+    </ol>
+  </nav>
+
+  <div class="alert alert-warning" *ngIf="qbizo.checked && !ready">
+    <i class="fa fa-plug"></i> Qbizo is not connected. Ask the admin to set up the server connection, or open this page in the desktop app on a shop PC.
+  </div>
+
+  <ng-container *ngIf="ready">
+    <div class="x_panel sm-filter">
+      <div class="sm-presets">
+        <small>Period</small>
+        <button type="button" *ngFor="let p of presets" [class.on]="preset === p.k" (click)="setPreset(p.k)">{{ p.label }}</button>
+      </div>
+      <label>From <input type="date" class="form-control form-control-sm" [(ngModel)]="from" (change)="customDates()"></label>
+      <label>Up to <input type="date" class="form-control form-control-sm" [(ngModel)]="to" (change)="customDates()"></label>
+      <label>Status
+        <select class="form-control form-control-sm" [(ngModel)]="status" (change)="apply()">
+          <option value="All">All bills</option><option *ngFor="let s of statuses">{{ s }}</option></select></label>
+      <label>Paid by
+        <select class="form-control form-control-sm" [(ngModel)]="payType" (change)="apply()">
+          <option value="All">Any</option><option *ngFor="let p of payTypes">{{ p }}</option></select></label>
+      <label>Customer
+        <select class="form-control form-control-sm" [(ngModel)]="custType" (change)="apply()">
+          <option value="All">All</option><option value="Named">Named customers</option><option value="Walk-in">Walk-in</option></select></label>
+      <label>Search <input type="search" class="form-control form-control-sm si-search" [(ngModel)]="search" (input)="apply()" placeholder="Bill no, customer, mobile, user"></label>
+    </div>
+
+    <div class="alert alert-danger" *ngIf="error"><i class="fa fa-exclamation-triangle"></i> {{ error }}</div>
+
+    <div class="x_panel" *ngIf="!error">
+      <div class="sm-ph">
+        <div class="sm-tabs">
+          <button type="button" [class.on]="view === 'summary'" (click)="setView('summary')"><i class="fa fa-th-large"></i> Summary</button>
+          <button type="button" [class.on]="view === 'table'" (click)="setView('table')"><i class="fa fa-table"></i> Table</button>
+          <button type="button" [class.on]="view === 'graph'" (click)="setView('graph')"><i class="fa fa-bar-chart"></i> Graph</button>
+        </div>
+        <div class="sm-tools">
+          <small class="text-muted">{{ periodLabel }} · {{ filtered.length }} bills<ng-container *ngIf="kpi.delCount"> · <span class="text-danger">{{ kpi.delCount }} deleted</span></ng-container></small>
+          <button type="button" class="btn btn-light btn-sm" *ngIf="view === 'table' && filtered.length" (click)="exportCsv(grid)"><i class="fa fa-download"></i> CSV</button>
+          <button type="button" class="btn btn-light btn-sm" *ngIf="view === 'graph' && live.length" (click)="downloadChart()" title="Download PNG"><i class="fa fa-download"></i></button>
+        </div>
+      </div>
+
+      <div class="text-muted sm-empty" *ngIf="!loading && !filtered.length">
+        {{ rows.length ? 'No bill matches the filter.' : 'No bills in ' + periodLabel + '.' }}</div>
+
+      <!-- Summary -->
+      <div class="sm-kpis" *ngIf="view === 'summary' && filtered.length">
+        <div class="kpi main"><small>Sales</small><b>{{ money(kpi.sales) }}</b><span class="sub">{{ kpi.bills }} bills · avg {{ money(kpi.avg) }}</span></div>
+        <div class="kpi"><small>Gross profit</small><b>{{ money(kpi.gp) }}</b><span class="sub">GP {{ pct(kpi.gp_pct) }} · cost {{ money(kpi.cost) }}</span></div>
+        <div class="kpi"><small>Discount given</small><b class="si-warn">{{ money(kpi.discount) }}</b><span class="sub">on {{ kpi.discounted }} bills</span></div>
+        <div class="kpi"><small>Cash</small><b>{{ money(kpi.cash) }}</b><span class="sub">{{ kpi.sales ? pct(kpi.cash * 100 / kpi.sales) : '' }} of sales</span></div>
+        <div class="kpi"><small>Bank / UPI</small><b>{{ money(kpi.bank) }}</b><span class="sub">{{ kpi.sales ? pct(kpi.bank * 100 / kpi.sales) : '' }} of sales</span></div>
+        <div class="kpi"><small>Credit</small><b>{{ money(kpi.credit) }}</b><span class="sub">left on customer accounts</span></div>
+        <div class="kpi"><small>Pieces sold</small><b>{{ num(kpi.qty) }}</b><span class="sub">{{ kpi.named }} bills with a named customer</span></div>
+        <div class="kpi si-del"><small>Deleted bills</small><b>{{ kpi.delCount }}</b><span class="sub">{{ money(kpi.delValue) }} · not counted</span></div>
+        <div class="kpi"><small>Edited bills</small><b>{{ kpi.edited }}</b><span class="sub">changed after they were made</span></div>
+      </div>
+
+      <!-- Table -->
+      <div [hidden]="view !== 'table' || !filtered.length">
+        <div class="si-legend"><span class="si-sw del"></span> Deleted (not counted) <span class="si-sw edit"></span> Edited · click a bill for its items</div>
+        <ag-grid-angular #grid class="ag-theme-quartz ag-theme-acmecorp" [style.height.px]="gridHeight" style="width:100%;"
+          [rowData]="filtered" [columnDefs]="cols" [defaultColDef]="defaultColDef" [pinnedBottomRowData]="total" [getRowStyle]="rowStyle"
+          [tooltipShowDelay]="300" [pagination]="true" [paginationPageSize]="15" [paginationPageSizeSelector]="[15, 30, 50, 100]"
+          (rowClicked)="onRow($event)" (gridReady)="fit($event)" (gridSizeChanged)="fit($event)"></ag-grid-angular>
+      </div>
+
+      <!-- Graph -->
+      <div class="row" *ngIf="view === 'graph' && live.length">
+        <div class="col-lg-8"><h2 class="si-h">{{ graphTitle }} <small *ngIf="graphTitle !== 'Sales by hour'">· click a bar for its bills</small></h2><div class="sm-chart"><canvas id="si-graph"></canvas></div></div>
+        <div class="col-lg-4"><h2 class="si-h">How customers paid</h2><div class="sm-chart"><canvas id="si-pay"></canvas></div></div>
+      </div>
+    </div>
+  </ng-container>
+
+  <!-- Bill -->
+  <div class="si-modal" *ngIf="sel" (click)="closeBill()">
+    <div class="si-dialog x_panel" (click)="$event.stopPropagation()">
+      <div class="d-flex align-items-start mb-2">
+        <div>
+          <h2 class="si-h mb-0">Bill {{ sel.bill_no }} <span class="badge {{ statusClass(sel.status) }}">{{ sel.status }}</span></h2>
+          <small class="text-muted">Bill date {{ day(sel.date) }} {{ sel.time }} · keyed in {{ stamp(sel.created) }}<ng-container *ngIf="sel.created_by"> by {{ sel.created_by }}</ng-container>
+            <ng-container *ngIf="sel.modified"> · changed {{ stamp(sel.modified) }}<ng-container *ngIf="sel.modified_by"> by {{ sel.modified_by }}</ng-container></ng-container></small>
+        </div>
+        <button type="button" class="close ml-auto" (click)="closeBill()" title="Close">&times;</button>
+      </div>
+      <div class="alert alert-danger py-1 px-2 mb-2" *ngIf="sel.status === 'Deleted'"><i class="fa fa-trash"></i> This bill was deleted in Qbizo and is not counted in sales.</div>
+      <div class="si-info">
+        <div><small>Customer</small><b>{{ sel.customer || 'Walk-in' }}</b><span *ngIf="sel.mobile">{{ sel.mobile }}</span><span *ngIf="sel.address">{{ sel.address }}</span></div>
+        <div><small>Paid by</small><b>{{ sel.pay_type }}</b><span>{{ sel.paid_by }}</span>
+          <span><ng-container *ngIf="sel.cash">Cash {{ money(sel.cash, 2) }} </ng-container><ng-container *ngIf="sel.bank">Bank {{ money(sel.bank, 2) }} </ng-container><ng-container *ngIf="sel.credit">Credit {{ money(sel.credit, 2) }}</ng-container></span></div>
+        <div><small>Total</small><b>{{ money(sel.total, 2) }}</b><span *ngIf="sel.discount">discount {{ money(sel.discount, 2) }}<ng-container *ngIf="sel.bill_discount"> (bill {{ money(sel.bill_discount, 2) }})</ng-container></span></div>
+        <div><small>GP</small><b [class.text-danger]="sel.gp < 0">{{ money(sel.gp, 2) }}</b><span>{{ sel.gp_pct != null ? sel.gp_pct + '%' : '' }} · cost {{ money(sel.cost, 2) }}</span></div>
+      </div>
+      <div class="text-muted p-2" *ngIf="linesLoading"><i class="fa fa-spinner fa-spin"></i> Loading items…</div>
+      <div class="alert alert-danger py-1" *ngIf="linesError">{{ linesError }}</div>
+      <div class="table-responsive" *ngIf="!linesLoading && lines.length">
+        <table class="table table-sm si-t">
+          <thead><tr><th>#</th><th>Item</th><th class="text-right">Qty</th><th class="text-right">Price</th><th class="text-right">Disc.</th><th class="text-right">Total</th><th class="text-right">Cost</th><th class="text-right">GP</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let l of lines">
+              <td>{{ l.sl }}</td><td>{{ l.item }} <small class="text-muted">{{ l.code }}</small></td>
+              <td class="text-right">{{ num(l.qty) }}</td><td class="text-right">{{ money(l.price, 2) }}</td>
+              <td class="text-right">{{ +l.discount ? money(l.discount, 2) : '' }}</td><td class="text-right font-weight-bold">{{ money(l.total, 2) }}</td>
+              <td class="text-right">{{ money(l.cost, 2) }}</td><td class="text-right" [class.text-danger]="+l.gp < 0">{{ money(l.gp, 2) }} <small class="text-muted">{{ l.gp_pct != null ? l.gp_pct + '%' : '' }}</small></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <small class="text-muted" *ngIf="sel.remarks">Remarks: {{ sel.remarks }}</small>
+    </div>
+  </div>
+
+  <div class="sm-loading" *ngIf="loading"><i class="fa fa-spinner fa-spin"></i> Reading bills…</div>
+</div>

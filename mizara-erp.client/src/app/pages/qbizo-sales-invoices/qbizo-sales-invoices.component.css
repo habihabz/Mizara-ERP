@@ -1,0 +1,20 @@
+.si-search { width: 210px !important; }
+.si-h { font-size: 15px; font-weight: 700; color: #07533D; margin: 4px 0 8px; }
+.si-h small { font-size: 11px; font-weight: 400; color: #999; }
+.si-warn { color: #c27c0e !important; }
+.kpi.si-del { border-color: #f1b0ad; background: #fff5f5; }
+.kpi.si-del b { color: #a94442; }
+.si-legend { font-size: 11px; color: #888; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.si-sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; border: 1px solid #ddd; }
+.si-sw.del { background: #fde2e1; border-color: #f1b0ad; }
+.si-sw.edit { background: #fff8e1; border-color: #f0dc9a; margin-left: 8px; }
+
+.si-modal { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 1050; display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; overflow-y: auto; }
+.si-dialog { width: 860px; max-width: 100%; margin: 0; border-radius: 10px; }
+.si-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.si-info > div { border: 1px solid #e6e1d6; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; min-width: 0; }
+.si-info small { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: .4px; }
+.si-info b { font-size: 15px; color: #07533D; }
+.si-info span { font-size: 12px; color: #666; overflow-wrap: anywhere; }
+.si-t th { font-size: 11px; color: #777; white-space: nowrap; }
+.si-t td { font-size: 12px; }

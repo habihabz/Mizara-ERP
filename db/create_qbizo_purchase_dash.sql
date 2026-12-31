@@ -111,6 +111,17 @@ SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
 WHERE m.m_link = 'qbizo-supplier-payment-history' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
 GO
 
+-- Offline ERP > Sales Invoice Analysis (route qbizo-sales-invoices, Qbizo reports salesInvoices / salesInvoiceLines): every bill
+-- with deleted ones highlighted; admin role; the staff app opens it from the Sales tab (mobile key shop_sales).
+DECLARE @menuId9 INT = (SELECT TOP 1 m_id FROM dbo.Menus WHERE m_name = 'Offline ERP' AND m_parrent = 0 AND m_type = 'Menu');
+IF NOT EXISTS (SELECT 1 FROM dbo.Menus WHERE m_link = 'qbizo-sales-invoices')
+    INSERT INTO dbo.Menus (m_name, m_link, m_fa_icon, m_parrent, m_type, m_cre_by, m_cre_date)
+    VALUES ('Sales Invoice Analysis', 'qbizo-sales-invoices', '', @menuId9, 'MenuItem', 1, dbo.GetGulfTime());
+INSERT INTO dbo.RoleMenu (rm_role, rm_menu, rm_cre_by, rm_cre_date)
+SELECT 1, m.m_id, 1, dbo.GetGulfTime() FROM dbo.Menus m
+WHERE m.m_link = 'qbizo-sales-invoices' AND NOT EXISTS (SELECT 1 FROM dbo.RoleMenu r WHERE r.rm_role = 1 AND r.rm_menu = m.m_id);
+GO
+
 -- Supplier bills paid from purchase money (PurchaseAdvanceBills) dated @from_date .. @to_date, newest first, for the Supplier
 -- Payments report (merged with the Qbizo supplier accounts by supplier name). posted_yn = 'Y': the purchase is already keyed
 -- into the books (Qbizo), so the report does not count that payment again.

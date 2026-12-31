@@ -1254,6 +1254,68 @@ const REPORTS = {
         AND h.VoucherType <> 4 AND ISNULL(j.DebitAmount, 0) > 0
       ORDER BY h.JournalDate DESC, h.JournalID DESC;`
   },
+  // Sales invoice analysis (same as salesInvoices in QbizoRepository.cs).
+  salesInvoices: {
+    params: p => range(p),
+    sql: `${RU}
+      -- Sales invoice analysis for [@from, @to] (bill date): every bill, deleted ones too (IsDeleted = 1; the inactive copies an edit
+      -- leaves behind are not listed). Status Deleted / Edited (an older inactive copy with the same number exists) / Live.
+      -- GP = bill total − cost (after the bill discount, as in "bill"); cash = PaymentDetails of a cash method (TypeID 1), bank = other
+      -- methods, credit = CreditAmount; customer = the bill's account unless it is the walk-in account (General Customer / Cash Account),
+      -- with phone and address from Persons (PartyName / PartyMobile first when typed on the bill). created = when it was keyed in;
+      -- created_by / modified_by = Qbizo user (ids repeat per branch: the bill's branch first).
+      DECLARE @end DATETIME = DATEADD(DAY, 1, CAST(@to AS DATE));
+      SELECT TOP 20000 s.TransactionID AS id, s.VoucherNumber AS bill_no, CONVERT(CHAR(10), s.TransactionDate, 120) AS date,
+             CONVERT(CHAR(5), s.TransactionDate, 108) AS time, CONVERT(CHAR(16), s.CreatedDate, 120) AS created,
+             CONVERT(CHAR(16), s.ModifiedDate, 120) AS modified, LTRIM(RTRIM(u.UserName)) AS created_by, LTRIM(RTRIM(mu.UserName)) AS modified_by,
+             CASE WHEN s.IsDeleted = 1 THEN 'Deleted' WHEN e.n > 0 THEN 'Edited' ELSE 'Live' END AS status,
+             t.qty, t.lines, CAST(t.line_sales AS DECIMAL(18,2)) AS line_sales, CAST(s.TotalDiscount AS DECIMAL(18,2)) AS discount,
+             CAST(s.BillDiscount AS DECIMAL(18,2)) AS bill_discount, CAST(s.GrandTotal AS DECIMAL(18,2)) AS total, CAST(t.cost AS DECIMAL(18,2)) AS cost,
+             CAST(s.GrandTotal - t.cost AS DECIMAL(18,2)) AS gp,
+             CAST(CASE WHEN s.GrandTotal <> 0 THEN (s.GrandTotal - t.cost) * 100.0 / s.GrandTotal END AS DECIMAL(9,1)) AS gp_pct,
+             CAST(ISNULL(p.cash, 0) AS DECIMAL(18,2)) AS cash, CAST(ISNULL(p.bank, 0) AS DECIMAL(18,2)) AS bank,
+             CAST(ISNULL(s.CreditAmount, 0) AS DECIMAL(18,2)) AS credit, p.methods AS paid_by,
+             CASE WHEN ISNULL(p.cash, 0) > 0 AND ISNULL(p.bank, 0) > 0 THEN 'Cash + Bank' WHEN ISNULL(s.CreditAmount, 0) > 0 THEN 'Credit'
+                  WHEN ISNULL(p.bank, 0) > 0 THEN 'Bank' WHEN ISNULL(p.cash, 0) > 0 THEN 'Cash'
+                  WHEN ISNULL(s.BankAmount, 0) > 0 THEN 'Bank' WHEN ISNULL(s.CashAmount, 0) > 0 THEN 'Cash' ELSE 'Other' END AS pay_type,
+             s.LedgerID AS customer_id,
+             COALESCE(NULLIF(LTRIM(RTRIM(s.PartyName)), N''), CASE WHEN a.AccountID IS NOT NULL AND g.GroupName <> N'Cash In Hand' AND a.Name <> N'General Customer' THEN LTRIM(RTRIM(a.Name)) END) AS customer,
+             COALESCE(NULLIF(LTRIM(RTRIM(s.PartyMobile)), N''), NULLIF(LTRIM(RTRIM(pr.Mobile)), N''), NULLIF(LTRIM(RTRIM(pr.Phone)), N'')) AS mobile,
+             COALESCE(NULLIF(LTRIM(RTRIM(s.PartyAddress)), N''), NULLIF(LTRIM(RTRIM(pr.Address)), N'')) AS address,
+             NULLIF(LTRIM(RTRIM(s.Remarks)), N'') AS remarks
+      FROM dbo.SalesHeader s
+      OUTER APPLY (SELECT SUM(x.Quantity) AS qty, COUNT(*) AS lines, ISNULL(SUM(x.NetTotal), 0) AS line_sales, ISNULL(SUM(x.NetTotal - x.Profit), 0) AS cost
+                   FROM dbo.SalesDetails x WHERE x.TransactionID = s.TransactionID) t
+      OUTER APPLY (SELECT SUM(CASE WHEN pm.TypeID = 1 THEN pd.Amount END) AS cash, SUM(CASE WHEN ISNULL(pm.TypeID, 0) <> 1 THEN pd.Amount END) AS bank,
+                          STUFF((SELECT DISTINCT ', ' + ISNULL(m2.Name, 'Other') FROM dbo.PaymentDetails d2 LEFT JOIN dbo.PaymentMethods m2 ON m2.PaymentMethodID = d2.PaymentMethodID
+                                 WHERE d2.InvoiceTransactionID = s.TransactionID FOR XML PATH('')), 1, 2, '') AS methods
+                   FROM dbo.PaymentDetails pd LEFT JOIN dbo.PaymentMethods pm ON pm.PaymentMethodID = pd.PaymentMethodID
+                   WHERE pd.InvoiceTransactionID = s.TransactionID) p
+      OUTER APPLY (SELECT COUNT(*) AS n FROM dbo.SalesHeader o
+                   WHERE o.VoucherNumber = s.VoucherNumber AND o.VoucherID = s.VoucherID AND o.IsActive = 0 AND ISNULL(o.IsDeleted, 0) = 0 AND o.TransactionID < s.TransactionID) e
+      LEFT JOIN dbo.Accounts a ON a.AccountID = s.LedgerID
+      LEFT JOIN dbo.AccountGroups g ON g.GroupID = a.GroupID
+      OUTER APPLY (SELECT TOP 1 x.Mobile, x.Phone, x.Address FROM dbo.Persons x WHERE x.LedgerID = s.LedgerID AND ISNULL(x.IsDeleted, 0) = 0) pr
+      OUTER APPLY (SELECT TOP 1 x.UserName FROM dbo.Users x WHERE x.UserId = s.CreatedBy ORDER BY CASE WHEN x.BranchID = s.BranchID THEN 0 ELSE 1 END, ISNULL(x.IsDeleted, 0)) u
+      OUTER APPLY (SELECT TOP 1 x.UserName FROM dbo.Users x WHERE x.UserId = s.ModifiedBy ORDER BY CASE WHEN x.BranchID = s.BranchID THEN 0 ELSE 1 END, ISNULL(x.IsDeleted, 0)) mu
+      WHERE s.TransactionDate >= @from AND s.TransactionDate < @end
+        AND ((s.IsActive = 1 AND ISNULL(s.IsDeleted, 0) = 0) OR s.IsDeleted = 1)
+      ORDER BY s.TransactionDate DESC, s.TransactionID DESC;`
+  },
+  // Lines of one bill, deleted bills too (same as salesInvoiceLines in QbizoRepository.cs).
+  salesInvoiceLines: {
+    params: p => ({ id: int(p.id, 1, Number.MAX_SAFE_INTEGER, 1) }),
+    sql: `${RU}
+      -- Lines of one sales bill by Qbizo id, deleted bills too: item, qty, price, discount, total, cost, GP (before the bill discount).
+      SELECT x.SlNo AS sl, x.ItemCode AS item_id, ISNULL(im.ItemName, x.ItemDescription) AS item, im.ItemCode AS code, x.Quantity AS qty,
+             CAST(x.UnitPrice AS DECIMAL(18,2)) AS price, CAST(x.Discount AS DECIMAL(18,2)) AS discount, CAST(x.NetTotal AS DECIMAL(18,2)) AS total,
+             CAST(x.NetTotal - x.Profit AS DECIMAL(18,2)) AS cost, CAST(x.Profit AS DECIMAL(18,2)) AS gp,
+             CAST(CASE WHEN x.NetTotal <> 0 THEN x.Profit * 100.0 / x.NetTotal END AS DECIMAL(9,1)) AS gp_pct
+      FROM dbo.SalesDetails x
+      JOIN dbo.SalesHeader h ON h.TransactionID = x.TransactionID AND ((h.IsActive = 1 AND ISNULL(h.IsDeleted, 0) = 0) OR h.IsDeleted = 1)
+      LEFT JOIN dbo.ItemMaster im ON im.ItemID = x.ItemCode
+      WHERE x.TransactionID = @id ORDER BY x.SlNo, x.TransactionDetailID;`
+  },
   // One supplier's statement (same as supplierStatement in QbizoRepository.cs).
   supplierStatement: {
     params: p => ({ ...range(p), id: int(p.id, 1, 2147483647, 1) }),

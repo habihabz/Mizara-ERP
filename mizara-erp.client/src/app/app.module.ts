@@ -90,6 +90,7 @@ import { QbizoNegativeStockComponent } from './pages/qbizo-negative-stock/qbizo-
 import { QbizoLedgerComponent } from './pages/qbizo-ledger/qbizo-ledger.component';
 import { QbizoSupplierPaymentsComponent } from './pages/qbizo-supplier-payments/qbizo-supplier-payments.component';
 import { QbizoSupplierPaymentHistoryComponent } from './pages/qbizo-supplier-payment-history/qbizo-supplier-payment-history.component';
+import { QbizoSalesInvoicesComponent } from './pages/qbizo-sales-invoices/qbizo-sales-invoices.component';
 import { ItemPhotosComponent } from './pages/item-photos/item-photos.component';
 import { QbizoCashBankComponent } from './pages/qbizo-cash-bank/qbizo-cash-bank.component';
 import { ShopOrdersComponent } from './pages/shop-orders/shop-orders.component';
@@ -184,6 +185,7 @@ const jwtConfig: JwtModuleOptions = {
     QbizoLedgerComponent,
     QbizoSupplierPaymentsComponent,
     QbizoSupplierPaymentHistoryComponent,
+    QbizoSalesInvoicesComponent,
     QbizoCashBankComponent,
     BankAccountsComponent,
     DailyCashComponent,

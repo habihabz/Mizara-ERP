@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'recent_bills.dart';
+import 'sales_invoices_screen.dart';
 import 'sales_mix_screen.dart';
 import 'supplier_sales_screen.dart';
 import '../items/item_detail_screen.dart';
@@ -185,6 +186,12 @@ class _SalesScreenState extends State<SalesScreen> {
                     : '${Fmt.day(s.range.start)} – ${Fmt.day(s.range.end)}')
               : s.period.label,
         ),
+      ),
+      const SizedBox(height: 12),
+      FilledButton.tonalIcon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SalesInvoicesScreen())),
+        icon: const Icon(Icons.receipt_long_rounded, size: 18),
+        label: const Text('Sales invoices · deleted bills, discount, GP, customers'),
       ),
       const SizedBox(height: 18),
       if (s.weeks.isNotEmpty) ...[_section('WEEKLY COMPARISON', _weekly(s)), const SizedBox(height: 18)],

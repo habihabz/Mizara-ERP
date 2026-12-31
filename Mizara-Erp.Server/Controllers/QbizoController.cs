@@ -33,6 +33,8 @@ namespace Mizara_Erp.Server.Controllers
             ["salesMix"] = new[] { "shop_sales", "purchase_dash" },
             ["supplierSales"] = new[] { "shop_sales" },
             ["recentBills"] = new[] { "shop_sales" },
+            ["salesInvoices"] = new[] { "shop_sales" },
+            ["salesInvoiceLines"] = new[] { "shop_sales" },
             ["customers"] = new[] { "qbizo_customers" },
             ["ageing"] = new[] { "stock_ageing", "weekly_offers" },
             ["purchaseDash"] = new[] { "purchase_dash" },
