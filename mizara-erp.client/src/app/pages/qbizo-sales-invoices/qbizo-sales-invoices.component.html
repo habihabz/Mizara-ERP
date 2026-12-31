@@ -7,6 +7,8 @@
       <li class="sm-bc-tools" *ngIf="ready">
         <a class="btn btn-light btn-sm" routerLink="/qbizo-reports" title="Sales dashboard"><i class="fa fa-line-chart"></i> Sales reports</a>
         <button type="button" class="btn btn-light btn-sm" (click)="showInfo()" title="How these numbers are worked out"><i class="fa fa-info-circle"></i> Info</button>
+<span class="auto-upd" *ngIf="autoOn && updatedAt" title="Today's figures are read again every minute while this page is open">
+          <i class="fa fa-clock-o"></i> Updated {{ updatedAt }} · auto every minute</span>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh</button>
       </li>

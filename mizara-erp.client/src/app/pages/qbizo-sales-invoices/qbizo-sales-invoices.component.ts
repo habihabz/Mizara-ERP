@@ -70,9 +70,21 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
     this.setPreset('today', false);
     this.fitGrid();
     this.qbizo.onChange(() => this.init());
+    this.autoTimer = setInterval(() => this.autoTick(), 60000);
     await this.init();
   }
-  ngOnDestroy(): void { Object.values(this.charts).forEach(c => c.destroy()); }
+  ngOnDestroy(): void { clearInterval(this.autoTimer); Object.values(this.charts).forEach(c => c.destroy()); }
+
+  // ───────── auto refresh ─────────
+  // While the period reaches today and the tab is visible, read Qbizo again every minute without the loading overlay.
+  updatedAt = '';
+  private autoTimer: any = null;
+  private busy = false;
+  get autoOn(): boolean { return true && !!this.to && this.to >= this.iso(new Date()); }
+  private autoTick() {
+    if (!this.autoOn || this.busy || document.visibilityState !== 'visible' || !this.qbizo.available || !this.qb.configured) return;
+    this.load(true);
+  }
 
   private async init() {
     this.qb = await this.qbizo.status();
@@ -105,12 +117,16 @@ export class QbizoSalesInvoicesComponent implements OnInit, OnDestroy {
   customDates() { this.preset = 'custom'; this.load(); }
   get periodLabel(): string { return this.from === this.to ? this.day(this.from) : `${this.day(this.from)} – ${this.day(this.to)}`; }
 
-  async load() {
-    if (!this.from || !this.to) return;
-    this.loading = true;
+  /** silent = the minute auto refresh: no loading overlay; an open bill stays open. */
+  async load(silent = false) {
+    if (!this.from || !this.to || this.busy) return;
+    this.busy = true;
+    this.loading = !silent;
     this.error = '';
     const r = await this.qbizo.report('salesInvoices', { from: this.from, to: this.to });
     this.loading = false;
+    this.busy = false;
+    this.updatedAt = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     if (!r.ok) { this.error = r.message || 'Could not load the invoices'; this.rows = []; }
     else this.rows = (r.sets?.[0] ?? []).map((b: any) => ({ ...b, qty: +b.qty || 0, line_sales: +b.line_sales || 0, discount: +b.discount || 0,
       bill_discount: +b.bill_discount || 0, total: +b.total || 0, cost: +b.cost || 0, gp: +b.gp || 0, cash: +b.cash || 0, bank: +b.bank || 0,

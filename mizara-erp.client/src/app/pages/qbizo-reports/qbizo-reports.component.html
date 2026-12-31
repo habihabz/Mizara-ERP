@@ -12,6 +12,8 @@
           <i class="fa" [class.fa-cloud]="qbizo.source === 'server'" [class.fa-desktop]="qbizo.source === 'desktop'"></i>
           <a href="javascript:;" *ngIf="qbizo.canEditSettings" (click)="qbizo.openSettings()" title="Connection settings"><i class="fa fa-cog"></i></a>
         </span>
+<span class="auto-upd" *ngIf="autoOn && updatedAt" title="Today's figures are read again every minute while this page is open">
+          <i class="fa fa-clock-o"></i> Updated {{ updatedAt }} · auto every minute</span>
         <button type="button" class="btn btn-success btn-sm" (click)="load()" [disabled]="loading" title="Read Qbizo again">
           <i class="fa" [class.fa-refresh]="!loading" [class.fa-spinner]="loading" [class.fa-spin]="loading"></i> Refresh
         </button>
@@ -948,7 +950,7 @@
       <div class="modal-body qb-info">
         <ul>
           <li>Data is read live from the shop billing software <b>Qbizo</b> ({{ qb.database }}), read-only. Only active, not-deleted bills count.
-            Results are kept for 2 minutes; <b>Refresh</b> (top right) reads Qbizo again.</li>
+            Results are kept on the server for 15 seconds when the period reaches today (2 minutes for past periods); today's figures refresh by themselves every minute, and <b>Refresh</b> (top right) reads Qbizo again.</li>
           <li>The filters above the <b>Summary / Table / Graph</b> switch apply to all three views. Click a bar in a graph to list those items in the table.</li>
         </ul>
 

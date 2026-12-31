@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../core/services/qbizo_api.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -66,7 +68,9 @@ class SalesInvoicesScreen extends StatefulWidget {
   State<SalesInvoicesScreen> createState() => _SalesInvoicesScreenState();
 }
 
-class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
+class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> with WidgetsBindingObserver {
+  Timer? _auto;
+  DateTime? _loadedAt;
   _Preset _preset = _Preset.today;
   late DateTime _from, _to;
   bool _loading = true;
@@ -84,6 +88,34 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
     super.initState();
     _setPreset(_Preset.today, load: false);
     _load();
+    WidgetsBinding.instance.addObserver(this);
+    // A period that reaches today is read again every minute while this screen is open.
+    _auto = Timer.periodic(const Duration(minutes: 1), (_) => _autoTick());
+  }
+
+  @override
+  void dispose() {
+    _auto?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _autoTick();
+  }
+
+  bool get _reachesToday {
+    final now = DateTime.now();
+    return !_to.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  void _autoTick() {
+    if (!mounted || _loading || !_reachesToday) return;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return; // a bill is open on top
+    _load(silent: true);
   }
 
   void _setPreset(_Preset p, {bool load = true}) {
@@ -134,23 +166,33 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
     await _load();
   }
 
-  Future<void> _load() async {
+  /// silent = the minute auto refresh: the list stays until the new one arrives, and a failure keeps it as it was.
+  Future<void> _load({bool silent = false}) async {
     setState(() {
       _loading = true;
-      _error = null;
+      if (!silent) _error = null;
     });
+    String? error;
     try {
       final rows = await QbizoApi.rows('salesInvoices', {'from': Fmt.apiDate(_from), 'to': Fmt.apiDate(_to)});
       if (!mounted) return;
-      setState(() => _rows = rows.map(SalesInvoice.new).toList());
+      setState(() {
+        _rows = rows.map(SalesInvoice.new).toList();
+        _error = null;
+        _loadedAt = DateTime.now();
+      });
     } on QbizoFailed catch (e) {
-      _error = e.message;
+      error = e.message;
     } on QbizoNoAccess {
-      _error = 'You do not have access to the sales reports.';
+      error = 'You do not have access to the sales reports.';
     } catch (_) {
-      _error = 'Could not reach the server. Pull down to try again.';
+      error = 'Could not reach the server. Pull down to try again.';
     }
-    if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    setState(() {
+      if (error != null && !silent) _error = error;
+      _loading = false;
+    });
   }
 
   String get _periodLabel => _from == _to ? Fmt.day(_from) : '${Fmt.day(_from)} – ${Fmt.day(_to)}';
@@ -188,7 +230,13 @@ class _SalesInvoicesScreenState extends State<SalesInvoicesScreen> {
         ]),
       ),
       const SizedBox(height: 4),
-      Text('$_periodLabel · ${rows.length} bills', style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+      Text(
+        [
+          '$_periodLabel · ${rows.length} bills',
+          if (_loadedAt != null) 'updated ${DateFormat('hh:mm:ss a').format(_loadedAt!)}${_reachesToday ? ' · auto every minute' : ''}',
+        ].join(' · '),
+        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+      ),
       const SizedBox(height: 10),
       if (_loading && _rows.isEmpty)
         const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()))

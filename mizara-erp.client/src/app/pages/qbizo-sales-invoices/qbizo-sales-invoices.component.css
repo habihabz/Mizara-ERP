@@ -33,3 +33,5 @@
 .si-pay button.p-other { border-left-color: #9aa5a5; }
 .si-pay button.on { background: #07533D; border-color: #07533D; }
 .si-pay button.on span, .si-pay button.on b, .si-pay button.on em { color: #fff; }
+.auto-upd { font-size: 11px; color: #888; margin-right: 6px; white-space: nowrap; }
+.auto-upd .fa { color: #07533D; }

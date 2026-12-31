@@ -960,10 +960,22 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
       this.applyPreset('today', false);
     }   // open on today's sales; other ranges are one click away
     this.qbizo.onChange(() => this.init());
+    this.autoTimer = setInterval(() => this.autoTick(), 60000);
     await this.init();
   }
 
-  ngOnDestroy(): void { Object.values(this.charts).forEach(c => c.destroy()); }
+  ngOnDestroy(): void { clearInterval(this.autoTimer); Object.values(this.charts).forEach(c => c.destroy()); }
+
+  // ───────── auto refresh ─────────
+  // While the period reaches today and the tab is visible, read Qbizo again every minute without the loading overlay.
+  updatedAt = '';
+  private autoTimer: any = null;
+  private busy = false;
+  get autoOn(): boolean { return !this.single && !!this.to && this.to >= this.iso(new Date()); }
+  private autoTick() {
+    if (!this.autoOn || this.busy || document.visibilityState !== 'visible' || !this.qbizo.available || !this.qb.configured) return;
+    this.load(true);
+  }
 
   private async init() {
     this.qb = await this.qbizo.status();
@@ -1007,9 +1019,16 @@ export class QbizoReportsComponent implements OnInit, OnDestroy {
   // ───────── loading ─────────
   private fail(r: any) { this.error = r.message || 'Could not load the report'; this.errorCode = r.code || ''; }
 
-  async load() {
-    if (!this.from || !this.to) return;
-    this.loading = true;
+  /** silent = the minute auto refresh: no loading overlay. */
+  async load(silent = false) {
+    if (!this.from || !this.to || this.busy) return;
+    this.busy = true;
+    try { await this.read(silent); }
+    finally { this.busy = false; this.updatedAt = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  }
+
+  private async read(silent: boolean) {
+    this.loading = !silent;
     this.error = '';
     const range = { from: this.from, to: this.to };
     if (this.single) {   // stand-alone report page: only its own data

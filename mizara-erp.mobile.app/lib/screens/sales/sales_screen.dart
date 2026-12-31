@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'recent_bills.dart';
@@ -20,16 +21,48 @@ class SalesScreen extends StatefulWidget {
   State<SalesScreen> createState() => _SalesScreenState();
 }
 
-class _SalesScreenState extends State<SalesScreen> {
+class _SalesScreenState extends State<SalesScreen> with WidgetsBindingObserver {
   static final DateFormat _rangeDay = DateFormat('dd MMM yyyy');
+  Timer? _auto;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final s = context.read<SalesProvider>();
       if (!s.hasData && !s.isLoading) s.load();
     });
+    // Today's sales are read again every minute while the app is open on this screen.
+    _auto = Timer.periodic(const Duration(minutes: 1), (_) => _autoTick());
+  }
+
+  @override
+  void dispose() {
+    _auto?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Back in the app after a while: read today's figures again at once.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _autoTick();
+  }
+
+  bool _reachesToday(SalesProvider s) {
+    final now = DateTime.now();
+    return !s.range.end.isBefore(DateTime(now.year, now.month, now.day));
+  }
+
+  void _autoTick() {
+    if (!mounted) return;
+    final s = context.read<SalesProvider>();
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return;
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    if (s.isLoading || s.noAccess || !s.hasData || !_reachesToday(s)) return;
+    s.load();
   }
 
   Future<void> _pick(SalesPeriod p) async {
@@ -248,7 +281,7 @@ class _SalesScreenState extends State<SalesScreen> {
       Text(
         [
           if (Fmt.str(d['last_bill']).isNotEmpty) 'Last bill ${_lastBill(d['last_bill'])}',
-          if (s.loadedAt != null) 'updated ${DateFormat('hh:mm a').format(s.loadedAt!)}',
+          if (s.loadedAt != null) 'updated ${DateFormat('hh:mm:ss a').format(s.loadedAt!)}${_reachesToday(s) ? ' · auto every minute' : ''}',
         ].join(' · '),
         style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
       ),
