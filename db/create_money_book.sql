@@ -83,6 +83,8 @@ END;
 GO
 
 IF COL_LENGTH('dbo.MoneyPots', 'mp_ledger')  IS NULL ALTER TABLE dbo.MoneyPots ADD mp_ledger NVARCHAR(200) NULL;   -- ledger name in the offline ERP (blank = default)
+IF COL_LENGTH('dbo.MoneyPots', 'mp_opening_denoms') IS NULL ALTER TABLE dbo.MoneyPots ADD mp_opening_denoms NVARCHAR(MAX) NULL;   -- notes counted for the opening balance: JSON [{t:'N'|'C',d,c}] (cash pots only)
+IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}]
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_bank') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_bank DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherBank DEFAULT (0);
@@ -676,7 +678,8 @@ CREATE OR ALTER PROCEDURE dbo.saveMoneyPot
     @mp_opening_date    DATE,
     @mp_active_yn       CHAR(1),
     @mp_ledger          NVARCHAR(200),
-    @user               INT
+    @user               INT,
+    @mp_opening_denoms  NVARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -690,12 +693,25 @@ BEGIN
     IF @type = 'Cash' AND ISNULL(@mp_active_yn, 'Y') <> 'Y'
     BEGIN SELECT 0 AS id, 'The cash box cannot be switched off' AS message; RETURN; END;
 
+    -- Notes counted (cash pots only): the opening balance is their total.
+    IF @type IN ('Bank', 'Owner') OR ISJSON(@mp_opening_denoms) <> 1 SET @mp_opening_denoms = NULL;
+    IF @mp_opening_denoms IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM OPENJSON(@mp_opening_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j WHERE j.c < 0 OR j.d <= 0)
+        BEGIN SELECT 0 AS id, 'Note counts cannot be negative' AS message; RETURN; END;
+        IF NOT EXISTS (SELECT 1 FROM OPENJSON(@mp_opening_denoms) WITH (c INT '$.c') j WHERE j.c > 0)
+            SET @mp_opening_denoms = NULL;
+        ELSE
+            SET @mp_opening_balance = (SELECT SUM(j.d * j.c) FROM OPENJSON(@mp_opening_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+    END;
+
     DECLARE @old_date DATE, @shop INT;
     SELECT @old_date = mp_opening_date, @shop = mp_shop FROM dbo.MoneyPots WHERE mp_id = @mp_id;
 
     UPDATE dbo.MoneyPots
     SET mp_name            = CASE WHEN @type = 'Bank' THEN mp_name ELSE LTRIM(RTRIM(@mp_name)) END,
         mp_opening_balance = ISNULL(@mp_opening_balance, 0),
+        mp_opening_denoms  = @mp_opening_denoms,
         mp_opening_date    = @mp_opening_date,
         mp_active_yn       = CASE WHEN ISNULL(@mp_active_yn, 'Y') = 'N' THEN 'N' ELSE 'Y' END,
         mp_ledger          = NULLIF(LTRIM(RTRIM(@mp_ledger)), N''),
@@ -789,7 +805,8 @@ CREATE OR ALTER PROCEDURE dbo.createOrUpdateMoneyEntry
     @me_to_pot   INT,
     @me_amount   DECIMAL(14,2),
     @me_remarks  NVARCHAR(500),
-    @user        INT
+    @user        INT,
+    @me_denoms   NVARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -808,6 +825,17 @@ BEGIN
     BEGIN SELECT 0 AS id, 'The money book starts on ' + FORMAT(@start, 'dd MMM yyyy') AS message; RETURN; END;
     IF @me_date > CAST(dbo.GetGulfTime() AS DATE)
     BEGIN SELECT 0 AS id, 'The date cannot be in the future' AS message; RETURN; END;
+    -- Notes counted: the amount is their total.
+    IF ISJSON(@me_denoms) <> 1 SET @me_denoms = NULL;
+    IF @me_denoms IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM OPENJSON(@me_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j WHERE j.c < 0 OR j.d <= 0)
+        BEGIN SELECT 0 AS id, 'Note counts cannot be negative' AS message; RETURN; END;
+        IF NOT EXISTS (SELECT 1 FROM OPENJSON(@me_denoms) WITH (c INT '$.c') j WHERE j.c > 0)
+            SET @me_denoms = NULL;
+        ELSE
+            SET @me_amount = (SELECT SUM(j.d * j.c) FROM OPENJSON(@me_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+    END;
     IF ISNULL(@me_amount, 0) <= 0
     BEGIN SELECT 0 AS id, 'Please enter an amount greater than zero' AS message; RETURN; END;
 
@@ -845,14 +873,14 @@ BEGIN
         BEGIN SELECT 0 AS id, 'Entry not found' AS message; RETURN; END;
         UPDATE dbo.MoneyEntries
         SET me_shop = @me_shop, me_date = @me_date, me_kind = @me_kind, me_from_pot = @me_from_pot, me_to_pot = @me_to_pot,
-            me_amount = @me_amount, me_remarks = NULLIF(LTRIM(RTRIM(@me_remarks)), N''),
+            me_amount = @me_amount, me_denoms = @me_denoms, me_remarks = NULLIF(LTRIM(RTRIM(@me_remarks)), N''),
             me_upd_by = @user, me_upd_date = dbo.GetGulfTime()
         WHERE me_id = @me_id;
     END
     ELSE
     BEGIN
-        INSERT INTO dbo.MoneyEntries (me_shop, me_date, me_kind, me_from_pot, me_to_pot, me_amount, me_remarks, me_cre_by)
-        VALUES (@me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, NULLIF(LTRIM(RTRIM(@me_remarks)), N''), @user);
+        INSERT INTO dbo.MoneyEntries (me_shop, me_date, me_kind, me_from_pot, me_to_pot, me_amount, me_denoms, me_remarks, me_cre_by)
+        VALUES (@me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_denoms, NULLIF(LTRIM(RTRIM(@me_remarks)), N''), @user);
         SET @me_id = CAST(SCOPE_IDENTITY() AS INT);
     END;
 

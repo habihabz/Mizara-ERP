@@ -30,7 +30,8 @@ export class IMoneyBookService {
   saveMoneyPot(p: MoneyPot): Observable<DbResult> {
     return this.http.post<DbResult>(this.apiUrl + '/saveMoneyPot', {
       mp_id: p.mp_id, mp_name: p.mp_name, mp_opening_balance: p.mp_opening_balance || 0,
-      mp_opening_date: p.mp_opening_date, mp_active_yn: p.mp_active_yn || 'Y', mp_ledger: p.mp_ledger || ''
+      mp_opening_date: p.mp_opening_date, mp_active_yn: p.mp_active_yn || 'Y', mp_ledger: p.mp_ledger || '',
+      mp_opening_denoms: p.mp_opening_denoms || null
     });
   }
 

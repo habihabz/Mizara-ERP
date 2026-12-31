@@ -17,6 +17,7 @@ export interface MoneyPot {
   mp_out?: number;
   mp_balance: number;       // Owner: amount the shop owes the owner
   mp_last_date?: string | null;
+  mp_opening_denoms?: string | null;   // JSON [{t,d,c}] notes counted for the opening balance (cash pots)
 }
 
 export interface MoneyMovement {
@@ -44,7 +45,14 @@ export interface MoneyEntry {
   me_to_pot: number | null;
   me_amount: number | null;
   me_remarks: string;
+  me_denoms?: string | null;   // JSON [{t,d,c}] notes counted; the amount is their total
 }
+
+/** A row of the note counter: note / coin, face value, count. */
+export interface NoteCount { t: 'N' | 'C'; d: number; c: number | null; }
+
+/** Pots that hold cash, so their money can be counted by notes. */
+export const CASH_POT_TYPES = ['Cash', 'Change', 'Petty', 'Savings'];
 
 export interface JournalLine {
   je_voucher: number;

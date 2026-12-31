@@ -19,6 +19,7 @@ namespace Mizara_Erp.Server.Models
         public DateTime? mp_opening_date { get; set; }
         public string? mp_active_yn { get; set; }
         public string? mp_ledger { get; set; }
+        public string? mp_opening_denoms { get; set; }   // JSON [{t,d,c}] notes counted (cash pots)
     }
 
     public class MoneyEntryInput
@@ -31,6 +32,7 @@ namespace Mizara_Erp.Server.Models
         public int? me_to_pot { get; set; }
         public decimal me_amount { get; set; }
         public string? me_remarks { get; set; }
+        public string? me_denoms { get; set; }   // JSON [{t,d,c}] notes counted; amount = their total
     }
 
     /// <summary>Two result sets as rows of column → value.</summary>

@@ -94,17 +94,18 @@ namespace Mizara_Erp.Server.Repository
             exec("dbo.getMoneyEntry", param("id", SqlDbType.Int, id)).FirstOrDefault()?.FirstOrDefault();
 
         public DbResult saveMoneyPot(MoneyPotInput p, string username) =>
-            one("EXEC dbo.saveMoneyPot @mp_id, @mp_name, @mp_opening_balance, @mp_opening_date, @mp_active_yn, @mp_ledger, @user",
+            one("EXEC dbo.saveMoneyPot @mp_id, @mp_name, @mp_opening_balance, @mp_opening_date, @mp_active_yn, @mp_ledger, @user, @mp_opening_denoms",
                 param("mp_id", SqlDbType.Int, p.mp_id),
                 param("mp_name", SqlDbType.NVarChar, p.mp_name ?? ""),
                 new SqlParameter("mp_opening_balance", SqlDbType.Decimal) { Precision = 14, Scale = 2, Value = p.mp_opening_balance },
                 param("mp_opening_date", SqlDbType.Date, p.mp_opening_date),
                 param("mp_active_yn", SqlDbType.Char, p.mp_active_yn ?? "Y"),
                 param("mp_ledger", SqlDbType.NVarChar, p.mp_ledger ?? ""),
-                param("user", SqlDbType.Int, userId(username)));
+                param("user", SqlDbType.Int, userId(username)),
+                param("mp_opening_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(p.mp_opening_denoms) ? null : p.mp_opening_denoms));
 
         public DbResult createOrUpdateMoneyEntry(MoneyEntryInput e, string username) =>
-            one("EXEC dbo.createOrUpdateMoneyEntry @me_id, @me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_remarks, @user",
+            one("EXEC dbo.createOrUpdateMoneyEntry @me_id, @me_shop, @me_date, @me_kind, @me_from_pot, @me_to_pot, @me_amount, @me_remarks, @user, @me_denoms",
                 param("me_id", SqlDbType.Int, e.me_id),
                 param("me_shop", SqlDbType.Int, e.me_shop),
                 param("me_date", SqlDbType.Date, e.me_date),
@@ -113,7 +114,8 @@ namespace Mizara_Erp.Server.Repository
                 param("me_to_pot", SqlDbType.Int, e.me_to_pot ?? 0),
                 new SqlParameter("me_amount", SqlDbType.Decimal) { Precision = 14, Scale = 2, Value = e.me_amount },
                 param("me_remarks", SqlDbType.NVarChar, e.me_remarks ?? ""),
-                param("user", SqlDbType.Int, userId(username)));
+                param("user", SqlDbType.Int, userId(username)),
+                param("me_denoms", SqlDbType.NVarChar, string.IsNullOrWhiteSpace(e.me_denoms) ? null : e.me_denoms));
 
         public DbResult deleteMoneyEntry(int id) =>
             one("EXEC dbo.deleteMoneyEntry @id", param("id", SqlDbType.Int, id));

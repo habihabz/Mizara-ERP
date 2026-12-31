@@ -8,7 +8,8 @@ import Swal from 'sweetalert2';
 import { User } from '../../models/user.model';
 import { DbResult } from '../../models/dbresult.model';
 import { DateRange } from '../../directives/date-range.directive';
-import { JournalLine, MONEY_ENTRY_KINDS, MoneyEntry, MoneyMovement, MoneyPot, POT_ICONS } from '../../models/money-book.model';
+import { CASH_POT_TYPES, JournalLine, MONEY_ENTRY_KINDS, MoneyEntry, MoneyMovement, MoneyPot, NoteCount, POT_ICONS } from '../../models/money-book.model';
+import { DENOMINATIONS } from '../../models/daily-cash.model';
 import { IuserService } from '../../services/iuser.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { IMoneyBookService } from '../../services/imoney-book.service';
@@ -163,6 +164,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
       (m: MoneyEntry) => {
         if (!m) return;
         this.entry = { ...m, me_date: m.me_date ? String(m.me_date).substring(0, 10) : null, me_remarks: m.me_remarks || '' };
+        this.countFor = null;
         $('#moneyEntryModal').modal('show');
       },
       err => this.log('getMoneyEntry', err)
@@ -188,6 +190,7 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
     this.entry = this.blankEntry();
     this.entry.me_shop = this.shop;
     this.setKind(kind);
+    this.countFor = null;
     $('#moneyEntryModal').modal('show');
     setTimeout(() => $('#me_amount').focus(), 400);
   }
@@ -238,11 +241,55 @@ export class MoneyBookComponent implements OnInit, OnDestroy {
       });
   }
 
+  // ─── Count by notes (opening balance of a cash pot, money entries) ──
+  // countFor: 'entry' or the pot being counted; noteRows = the counter.
+  countFor: 'entry' | MoneyPot | null = null;
+  noteRows: NoteCount[] = [];
+
+  isCashPot(p: MoneyPot | undefined | null): boolean { return !!p && CASH_POT_TYPES.includes(p.mp_type); }
+
+  /** Notes counted, as a short line: "500 × 3 · 100 × 4". */
+  notesLine(json: string | null | undefined): string {
+    return this.parseNotes(json).filter(r => (r.c || 0) > 0).map(r => `${r.d}${r.t === 'C' ? ' coin' : ''} × ${r.c}`).join(' · ');
+  }
+
+  private parseNotes(json: string | null | undefined): NoteCount[] {
+    let saved: NoteCount[] = [];
+    try { saved = json ? JSON.parse(json) : []; } catch { saved = []; }
+    return DENOMINATIONS.map(x => ({ t: x.t, d: x.d, c: saved.find(s => s.t === x.t && s.d === x.d)?.c ?? null }));
+  }
+
+  startCount(target: 'entry' | MoneyPot): void {
+    if (this.countFor === target) { this.countFor = null; return; }
+    this.countFor = target;
+    this.noteRows = this.parseNotes(target === 'entry' ? this.entry.me_denoms : target.mp_opening_denoms);
+  }
+
+  get notesTotal(): number { return this.noteRows.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
+  get countLabel(): string { return this.countFor === 'entry' ? 'the amount' : (this.countFor ? this.countFor.mp_name + ' opening balance' : ''); }
+
+  applyCount(): void {
+    if (this.noteRows.some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) {
+      this.snackBar.showError('Counts must be whole numbers, not negative'); return;
+    }
+    const used = this.noteRows.filter(r => (r.c || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.c }));
+    const json = used.length ? JSON.stringify(used) : null;
+    if (this.countFor === 'entry') {
+      this.entry.me_denoms = json;
+      if (json) this.entry.me_amount = this.notesTotal;
+    } else if (this.countFor) {
+      this.countFor.mp_opening_denoms = json;
+      this.countFor.mp_opening_balance = this.notesTotal;
+    }
+    this.countFor = null;
+  }
+
   // ─── Pots setup (names, ledgers, opening balances) ──────────
   openSetup(): void {
     this.imoneyBook.getMoneyPots(this.shop, true).subscribe(
       (data: MoneyPot[]) => {
         this.setupPots = data.map(p => ({ ...p, mp_opening_date: String(p.mp_opening_date || '').substring(0, 10) }));
+        this.countFor = null;
         $('#moneyPotsModal').modal('show');
       },
       err => this.log('getMoneyPots', err)

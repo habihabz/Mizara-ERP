@@ -7,6 +7,12 @@ import '../../core/services/api_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 
+/// Indian notes and coins for counting money (same list as Daily Cash on the web).
+const List<(String, int)> _denoms = [
+  ('N', 500), ('N', 200), ('N', 100), ('N', 50), ('N', 20), ('N', 10),
+  ('C', 20), ('C', 10), ('C', 5), ('C', 2), ('C', 1),
+];
+
 /// Entry kinds of the money book. The owner's pot is filled in by the server.
 class _Kind {
   final String kind, label, hint;
@@ -404,6 +410,32 @@ class _EntrySheetState extends State<_EntrySheet> {
   final _amount = TextEditingController();
   final _remarks = TextEditingController();
   bool _saving = false;
+  // Count by notes: key 'N500' / 'C5' → count. Empty = amount typed by hand.
+  final Map<String, int> _notes = {};
+  bool _counting = false;
+
+  double get _notesTotal => _denoms.fold(0.0, (s, d) => s + (_notes['${d.$1}${d.$2}'] ?? 0) * d.$2);
+
+  String? get _notesJson {
+    final used = _denoms.where((d) => (_notes['${d.$1}${d.$2}'] ?? 0) > 0)
+        .map((d) => {'t': d.$1, 'd': d.$2, 'c': _notes['${d.$1}${d.$2}']}).toList();
+    return used.isEmpty ? null : jsonEncode(used);
+  }
+
+  String get _notesLine => _denoms.where((d) => (_notes['${d.$1}${d.$2}'] ?? 0) > 0)
+      .map((d) => '${d.$2}${d.$1 == 'C' ? ' coin' : ''} × ${_notes['${d.$1}${d.$2}']}').join(' · ');
+
+  void _setNote(String key, String v) {
+    final c = int.tryParse(v.trim()) ?? 0;
+    setState(() {
+      if (c > 0) {
+        _notes[key] = c;
+      } else {
+        _notes.remove(key);
+      }
+      if (_notes.isNotEmpty) _amount.text = _notesTotal.toStringAsFixed(2);
+    });
+  }
 
   int get _id => Fmt.toInt(widget.existing?['me_id']);
   _Kind get _def => _kinds.firstWhere((k) => k.kind == _kind, orElse: () => _kinds.first);
@@ -420,6 +452,13 @@ class _EntrySheetState extends State<_EntrySheet> {
     if (e != null) {
       _amount.text = Fmt.toDouble(e['me_amount']).toStringAsFixed(2);
       _remarks.text = Fmt.str(e['me_remarks']);
+      try {
+        final saved = e['me_denoms'] == null ? const [] : jsonDecode(Fmt.str(e['me_denoms'])) as List;
+        for (final n in saved) {
+          final c = Fmt.toInt(n['c']);
+          if (c > 0) _notes['${n['t']}${Fmt.toInt(n['d'])}'] = c;
+        }
+      } catch (_) {}
     }
     _setKind(_kind);
   }
@@ -463,6 +502,7 @@ class _EntrySheetState extends State<_EntrySheet> {
         'me_to_pot': _to,
         'me_amount': amount,
         'me_remarks': _remarks.text.trim(),
+        'me_denoms': _notesJson,
       });
       if (!mounted) return;
       if (Fmt.toInt(r['id']) > 0) {
@@ -519,6 +559,58 @@ class _EntrySheetState extends State<_EntrySheet> {
         ),
       );
 
+  Widget _noteCounter() => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppTheme.primary.withValues(alpha: 0.05),
+          border: Border.all(color: AppTheme.primary.withValues(alpha: 0.25)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          LayoutBuilder(builder: (context, c) {
+            final cols = c.maxWidth >= 420 ? 2 : 1;
+            final w = (c.maxWidth - (cols - 1) * 12) / cols;
+            return Wrap(spacing: 12, runSpacing: 6, children: _denoms.map((d) {
+              final key = '${d.$1}${d.$2}';
+              final count = _notes[key] ?? 0;
+              return SizedBox(
+                width: w,
+                child: Row(children: [
+                  SizedBox(
+                    width: 78,
+                    child: Text('₹${d.$2}${d.$1 == 'C' ? ' coin' : ''}',
+                        style: TextStyle(fontWeight: FontWeight.w600, color: d.$1 == 'C' ? Colors.orange.shade800 : AppTheme.success)),
+                  ),
+                  const Text('×  ', style: TextStyle(color: AppTheme.textSecondary)),
+                  SizedBox(
+                    width: 70,
+                    child: TextFormField(
+                      key: ValueKey('note-$key'),
+                      initialValue: count > 0 ? '$count' : '',
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      textAlign: TextAlign.right,
+                      decoration: const InputDecoration(isDense: true, border: OutlineInputBorder(), contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
+                      onChanged: (v) => _setNote(key, v),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(Fmt.money(count * d.$2, compact: true),
+                        textAlign: TextAlign.right, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppTheme.textSecondary)),
+                  ),
+                ]),
+              );
+            }).toList());
+          }),
+          const Divider(height: 16),
+          Row(children: [
+            Expanded(child: Text('Total ${Fmt.money(_notesTotal)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+            TextButton(onPressed: () => setState(() => _counting = false), child: const Text('Done')),
+          ]),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     return Padding(
@@ -564,10 +656,22 @@ class _EntrySheetState extends State<_EntrySheet> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
                 decoration: const InputDecoration(labelText: 'Amount', border: OutlineInputBorder(), isDense: true),
+                onChanged: (_) {
+                  if (_notes.isNotEmpty) setState(_notes.clear);
+                },
               ),
             ),
           ]),
-          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _counting = !_counting),
+              icon: Icon(_counting ? Icons.expand_less : Icons.payments_outlined),
+              label: Text(_counting ? 'Close note count' : (_notes.isEmpty ? 'Count by notes' : _notesLine), overflow: TextOverflow.ellipsis),
+            ),
+          ),
+          if (_counting) _noteCounter(),
+          const SizedBox(height: 8),
           if (_def.from) _potField('From', _from, (v) => setState(() => _from = v)),
           if (_def.to) _potField('To', _to, (v) => setState(() => _to = v), exclude: _from),
           TextField(
