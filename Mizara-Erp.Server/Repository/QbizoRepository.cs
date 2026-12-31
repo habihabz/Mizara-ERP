@@ -16,7 +16,8 @@ namespace Mizara_Erp.Server.Repository
     ///  * every query is a read-only SELECT at READ UNCOMMITTED so it can never block billing at the counter;
     ///  * connection string ConnectionStrings:QbizoConnectionStr (prod: env ConnectionStrings__QbizoConnectionStr),
     ///    a read-only login (db_datareader on MIZARA); a database ending in _TEST is refused;
-    ///  * results are cached for a short time so many users refreshing do not load the shop server.
+    ///  * results are cached for a short time so many users refreshing do not load the shop server: 15 seconds when the
+    ///    period reaches today (live sales), 2 minutes for past periods and stock reports.
     /// </summary>
     public class QbizoRepository : IQbizo
     {
@@ -24,6 +25,7 @@ namespace Mizara_Erp.Server.Repository
         private readonly IMemoryCache cache;
         private readonly string? connStr;
         private static readonly TimeSpan CacheFor = TimeSpan.FromMinutes(2);
+        private static readonly TimeSpan CacheLive = TimeSpan.FromSeconds(15);
 
         public QbizoRepository(DBContext _db, IConfiguration config, IMemoryCache _cache)
         {
@@ -1728,7 +1730,9 @@ namespace Mizara_Erp.Server.Repository
                 } while (await rd.NextResultAsync(ct));
 
                 var result = new QbizoResult { ok = true, sets = sets };
-                cache.Set(key, result, CacheFor);
+                // A period that reaches today changes with every bill: keep it only briefly so all screens show the same, near-live figures.
+                var live = (args.to != null && args.to.Value.Date >= IndiaTime.Today) || (args.days ?? 0) > 0;
+                cache.Set(key, result, live ? CacheLive : CacheFor);
                 return result;
             }
             catch (SqlException e) when (e.Number is -2 or 53 or 2 or 10060 or 10061 or 11001 or 258 or 121 or 64 or 10054)
