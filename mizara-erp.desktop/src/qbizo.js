@@ -1175,6 +1175,19 @@ const REPORTS = {
       WHERE a.root = N'income' AND j.d >= @from
       GROUP BY a.name, a.grp HAVING SUM(j.cr - j.dr) <> 0 ORDER BY amount DESC;`,
   },
+  // Supplier names (same as supplierNames in QbizoRepository.cs): purchase-money bill supplier pick list.
+  supplierNames: {
+    params: () => ({}),
+    sql: `${RU}
+      -- Supplier names: every account under the Accounts Payable group tree (id + name), for the purchase-money bill supplier pick list.
+      ;WITH t AS (SELECT GroupID FROM dbo.AccountGroups WHERE ISNULL(IsDeleted, 0) = 0 AND GroupName = N'Accounts Payable'
+                  UNION ALL
+                  SELECT c.GroupID FROM dbo.AccountGroups c JOIN t ON c.ParentID = t.GroupID WHERE ISNULL(c.IsDeleted, 0) = 0)
+      SELECT a.AccountID AS supplier_id, LTRIM(RTRIM(a.Name)) AS supplier
+      FROM dbo.Accounts a
+      WHERE ISNULL(a.IsDeleted, 0) = 0 AND a.GroupID IN (SELECT GroupID FROM t) AND LTRIM(RTRIM(ISNULL(a.Name, N''))) <> N''
+      ORDER BY supplier;`,
+  },
   // Supplier payments (same as supplierPayments in QbizoRepository.cs): bills, returns, payments and balance per supplier.
   supplierPayments: {
     params: p => range(p),

@@ -109,7 +109,10 @@
 </div>
 
 <datalist id="pmSupplierList">
-    <option *ngFor="let s of suppliers" [value]="s.s_name"></option>
+    <ng-container *ngIf="qbizoSuppliers; else erpSuppliers">
+        <option *ngFor="let s of qbizoSuppliers" [value]="s"></option>
+    </ng-container>
+    <ng-template #erpSuppliers><option *ngFor="let s of suppliers" [value]="s.s_name"></option></ng-template>
 </datalist>
 
 <!-- ═══════════════════════ Purchase money form ═══════════════════════ -->
@@ -225,7 +228,10 @@
                             <thead>
                                 <tr>
                                     <th style="width: 130px">Date</th>
-                                    <th style="min-width: 170px">Supplier <span class="req">*</span></th>
+                                    <th style="min-width: 170px">Supplier <span class="req">*</span>
+                                        <small *ngIf="qbizoSuppliers" class="text-success font-weight-normal" title="Pick the supplier from the Qbizo list"><i class="fa fa-check-circle"></i> Qbizo</small>
+                                        <small *ngIf="!qbizoSuppliers" class="text-warning font-weight-normal" title="Qbizo could not be reached: type the supplier name">
+                                            <i class="fa fa-exclamation-triangle"></i> Qbizo offline · <a href="javascript:void(0)" (click)="loadQbizoSuppliers()">{{ qbizoLoading ? 'checking…' : 'retry' }}</a></small></th>
                                     <th style="width: 110px">Bill No</th>
                                     <th style="width: 120px" class="text-right">Bill Amount <span class="req">*</span></th>
                                     <th style="width: 120px" class="text-right">Paid</th>
@@ -238,7 +244,9 @@
                                 <tr *ngFor="let b of bills; let i = index; trackBy: trackByIndex">
                                     <td><input type="date" class="form-control form-control-sm" [(ngModel)]="b.pab_date" [name]="'pab_date_' + i" aria-label="Bill date"></td>
                                     <td><input type="text" class="form-control form-control-sm" [id]="'pab_supplier_' + i" list="pmSupplierList" maxlength="200"
-                                            [(ngModel)]="b.pab_supplier_name" [name]="'pab_supplier_' + i" placeholder="Supplier name" aria-label="Supplier"></td>
+                                            [(ngModel)]="b.pab_supplier_name" [name]="'pab_supplier_' + i" (blur)="onSupplierBlur(b)" [class.is-invalid]="supplierNotInQbizo(b)"
+                                            [placeholder]="qbizoSuppliers ? 'Search Qbizo supplier' : 'Supplier name'" aria-label="Supplier">
+                                        <small class="text-danger" *ngIf="supplierNotInQbizo(b)">Not a Qbizo supplier — pick from the list</small></td>
                                     <td><input type="text" class="form-control form-control-sm" maxlength="100"
                                             [(ngModel)]="b.pab_bill_no" [name]="'pab_bill_no_' + i" aria-label="Bill number"></td>
                                     <td><input type="number" class="form-control form-control-sm text-right" min="0" step="0.01"

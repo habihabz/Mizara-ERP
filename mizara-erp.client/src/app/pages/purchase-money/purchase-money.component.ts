@@ -20,6 +20,7 @@ import { BillFileResult, IPurchaseAdvanceService } from '../../services/ipurchas
 import { IBankAccountService } from '../../services/ibank-account.service';
 import { IMasterDataService } from '../../services/imaster.data.service';
 import { ISupplierService } from '../../services/isupplier.service';
+import { QbizoService } from '../../services/qbizo.service';
 import { IShopService } from '../../services/ishop.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { SnackBarService } from '../../services/isnackbar.service';
@@ -103,7 +104,8 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     private imasterDataService: IMasterDataService,
     private isupplierService: ISupplierService,
     private ishopService: IShopService,
-    private imoneyBook: IMoneyBookService
+    private imoneyBook: IMoneyBookService,
+    private qbizo: QbizoService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -206,6 +208,39 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
       (data: MoneyPot[]) => this.pots = data,
       (error: any) => this.log('getMoneyPots', error)
     );
+    this.loadQbizoSuppliers();
+  }
+
+  // ─── Bill supplier = a Qbizo supplier (Accounts Payable account) when Qbizo can be reached ──
+  /** Qbizo supplier names; null = Qbizo not reachable (network issue / no access): the name is typed freely. */
+  qbizoSuppliers: string[] | null = null;
+  qbizoLoading = false;
+  /** Supplier names already on the entry when it was opened (kept even if not in Qbizo). */
+  private openedSuppliers = new Set<string>();
+  private supplierKey(s: string | null | undefined): string { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+  async loadQbizoSuppliers(): Promise<void> {
+    if (this.qbizoLoading) return;
+    this.qbizoLoading = true;
+    try {
+      const r = await this.qbizo.report('supplierNames', {});
+      const rows = r.ok ? (r.sets?.[0] || []) : [];
+      this.qbizoSuppliers = r.ok && rows.length ? rows.map((x: any) => String(x.supplier || '').trim()).filter((x: string) => x) : null;
+    } catch { this.qbizoSuppliers = null; }
+    this.qbizoLoading = false;
+  }
+  /** The Qbizo spelling of a typed name, or null when it is not a Qbizo supplier. */
+  qbizoSupplier(name: string | null | undefined): string | null {
+    const k = this.supplierKey(name);
+    return k ? (this.qbizoSuppliers || []).find(s => this.supplierKey(s) === k) ?? null : null;
+  }
+  /** True when the bill's supplier must be picked from Qbizo but is not on its list. */
+  supplierNotInQbizo(b: PurchaseAdvanceBill): boolean {
+    return !!this.qbizoSuppliers && !!b.pab_supplier_name?.trim() && !this.qbizoSupplier(b.pab_supplier_name)
+      && !this.openedSuppliers.has(this.supplierKey(b.pab_supplier_name));
+  }
+  onSupplierBlur(b: PurchaseAdvanceBill): void {
+    const q = this.qbizoSupplier(b.pab_supplier_name);
+    if (q) b.pab_supplier_name = q;
   }
 
   // ─── Money book pots: where the cash comes from / goes back to ──
@@ -214,6 +249,10 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
   get otherCashPots(): MoneyPot[] {
     return this.pots.filter(p => p.mp_shop === this.pa.pa_shop && p.mp_type !== 'Bank' && p.mp_type !== 'Cash'
       && (p.mp_active_yn !== 'N' || p.mp_id === this.pa.pa_pot || p.mp_id === this.pa.pa_return_pot));
+  }
+  /** Purchase cash is taken from the shop's Savings box by default. */
+  savingsPotOf(shop: number): number | null {
+    return this.pots.find(p => p.mp_shop === shop && p.mp_type === 'Savings' && p.mp_active_yn !== 'N')?.mp_id ?? null;
   }
   get cashBoxPot(): MoneyPot | undefined { return this.pots.find(p => p.mp_shop === this.pa.pa_shop && p.mp_type === 'Cash'); }
   potName(id: number | null): string { return id ? (this.pots.find(p => p.mp_id === id)?.mp_name || 'Pot') : 'Cash box'; }
@@ -327,6 +366,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     p.pa_date = format(new Date(), 'yyyy-MM-dd');
     p.pa_shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
     p.pa_person = this.currentUser.u_name || '';
+    p.pa_pot = this.savingsPotOf(p.pa_shop);
     this.openForm(p, [], [], false);
     setTimeout(() => $('#pa_cash_taken').focus(), 400);
   }
@@ -358,6 +398,8 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
   private openForm(p: PurchaseAdvance, bills: PurchaseAdvanceBill[], trip: Expense[], settle: boolean): void {
     this.pa = p;
     this.bills = bills;
+    this.openedSuppliers = new Set(bills.map(b => this.supplierKey(b.pab_supplier_name)).filter(k => k));
+    if (!this.qbizoSuppliers) this.loadQbizoSuppliers();   // try again: the network may be back
     this.trip = trip;
     this.settle = false;
     if (settle) this.setSettle(true);
@@ -567,6 +609,13 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
 
   onShopChange(value: any): void {
     this.pa.pa_shop = +value || 0;
+    const inShop = (id: number | null) => !!id && this.pots.some(p => p.mp_id === id && p.mp_shop === this.pa.pa_shop);
+    if (!this.pa.pa_id) {
+      if (!inShop(this.pa.pa_pot)) this.pa.pa_pot = this.savingsPotOf(this.pa.pa_shop);
+      if (!inShop(this.pa.pa_return_pot)) this.pa.pa_return_pot = null;
+      this.extras = this.extras.filter(x => !x.p || inShop(x.p));
+      this.applyCash();
+    }
     const ok = (id: number | null) => !id || this.shopAccounts.some(b => b.ba_id === id);
     if (!ok(this.pa.pa_bank_account)) this.pa.pa_bank_account = null;
     if (!ok(this.pa.pa_return_account)) this.pa.pa_return_account = null;
@@ -701,6 +750,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     if ((p.pa_bank_taken || 0) > 0 && !p.pa_bank_account) return 'Select the bank account the money was taken from';
     for (const [i, b] of this.bills.entries()) {
       if (!b.pab_supplier_name?.trim()) return `Bill ${i + 1}: enter the supplier name`;
+      if (this.supplierNotInQbizo(b)) return `Bill ${i + 1}: pick the supplier from the Qbizo list ("${b.pab_supplier_name.trim()}" is not a Qbizo supplier)`;
       if (!b.pab_bill_amount || b.pab_bill_amount <= 0) return `Bill ${i + 1}: bill amount must be greater than zero`;
       if ((b.pab_paid_amount || 0) < 0) return `Bill ${i + 1}: paid amount cannot be negative`;
     }

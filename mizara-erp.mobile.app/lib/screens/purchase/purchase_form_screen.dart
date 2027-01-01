@@ -63,8 +63,20 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         _settle = _p.isSettled;
       }
     }
+    _openedSuppliers = _bills.map((b) => PurchaseProvider.supplierKey(b.supplierName)).where((k) => k.isNotEmpty).toSet();
     if (mounted) setState(() => _loading = false);
     _loadPots();
+    if (prov.qbizoSuppliers == null) prov.loadQbizoSuppliers(); // try again each time: the network may be back
+  }
+
+  /// Supplier names already on the entry when it was opened (kept even if they are not Qbizo suppliers).
+  Set<String> _openedSuppliers = {};
+
+  /// The bill's supplier must be a Qbizo supplier when Qbizo can be reached.
+  bool _notInQbizo(PurchaseBill b) {
+    final prov = context.read<PurchaseProvider>();
+    return prov.qbizoSuppliers != null && b.supplierName.trim().isNotEmpty && prov.qbizoName(b.supplierName) == null
+        && !_openedSuppliers.contains(PurchaseProvider.supplierKey(b.supplierName));
   }
 
   // Money book pots of every shop: where the cash comes from / goes back to. Older servers: choice hidden.
@@ -75,9 +87,16 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       final res = await ApiService.post(ApiConstants.moneyPotsEndpoint, body: {'shop': 0});
       if (res.statusCode != 200 || !mounted) return;
       final list = (jsonDecode(res.body) as List).map((e) => Map<String, dynamic>.from(e)).toList();
-      setState(() => _pots = list);
+      setState(() {
+        _pots = list;
+        if (_isNew && _p.pot == null) _p.pot = _savingsPot;
+      });
     } catch (_) {}
   }
+
+  /// Purchase cash is taken from the shop's Savings box by default.
+  int? get _savingsPot =>
+      _pots.where((p) => Fmt.toInt(p['mp_shop']) == _p.shopId && p['mp_type'] == 'Savings' && p['mp_active_yn'] != 'N').map((p) => Fmt.toInt(p['mp_id'])).firstOrNull;
 
   /// Change, petty cash, savings box and owner's money of the shop (the cash box is the default).
   List<Map<String, dynamic>> get _otherPots => _pots
@@ -168,6 +187,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     for (var i = 0; i < _bills.length; i++) {
       final b = _bills[i];
       if (b.supplierName.trim().isEmpty) return 'Bill ${i + 1}: enter the supplier name';
+      if (_notInQbizo(b)) return 'Bill ${i + 1}: pick the supplier from the Qbizo list ("${b.supplierName.trim()}" is not a Qbizo supplier)';
       if (b.billAmount <= 0) return 'Bill ${i + 1}: bill amount must be greater than zero';
       if (b.paidAmount < 0) return 'Bill ${i + 1}: paid amount cannot be negative';
     }
@@ -324,6 +344,9 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                           items: prov.shops.map((s) => DropdownMenuItem(value: s.id, child: Text(s.name))).toList(),
                           onChanged: (v) => setState(() {
                             _p.shopId = v ?? 0;
+                            if (!_pots.any((p) => Fmt.toInt(p['mp_id']) == _p.pot && Fmt.toInt(p['mp_shop']) == _p.shopId)) _p.pot = _savingsPot;
+                            if (_p.returnPot != null && !_pots.any((p) => Fmt.toInt(p['mp_id']) == _p.returnPot && Fmt.toInt(p['mp_shop']) == _p.shopId)) _p.returnPot = null;
+                            _p.extras.clear();
                             if (_p.bankAccount != null && !prov.accountsFor(_p.shopId).any((a) => a.id == _p.bankAccount)) {
                               _p.bankAccount = null;
                             }
@@ -505,6 +528,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       builder: (ctx) => _BillSheet(
         bill: b,
         suppliers: prov.suppliers,
+        opened: _openedSuppliers,
         canDelete: index != null,
         onUpload: _uploadInto,
       ),
@@ -760,10 +784,11 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
 /// Bottom sheet: one supplier bill, with an optional photo of the bill.
 class _BillSheet extends StatefulWidget {
   final PurchaseBill bill;
-  final List<String> suppliers;
+  final List<String> suppliers;   // ERP suppliers: used only when Qbizo cannot be reached
+  final Set<String> opened;       // names already on the entry (allowed even if not in Qbizo)
   final bool canDelete;
   final Future<bool> Function(PurchaseBill bill, ImageSource source) onUpload;
-  const _BillSheet({required this.bill, required this.suppliers, required this.canDelete, required this.onUpload});
+  const _BillSheet({required this.bill, required this.suppliers, required this.opened, required this.canDelete, required this.onUpload});
 
   @override
   State<_BillSheet> createState() => _BillSheetState();
@@ -778,9 +803,25 @@ class _BillSheetState extends State<_BillSheet> {
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
       );
 
+  String? _supplierError;
+
+  /// Qbizo reachable: the name must be a Qbizo supplier (spelling taken from Qbizo). Offline: any typed name.
+  bool _checkSupplier(PurchaseProvider prov) {
+    final b = widget.bill;
+    final q = prov.qbizoName(b.supplierName);
+    if (q != null) b.supplierName = q;
+    final bad = prov.qbizoSuppliers != null && b.supplierName.trim().isNotEmpty && q == null
+        && !widget.opened.contains(PurchaseProvider.supplierKey(b.supplierName));
+    setState(() => _supplierError = bad ? 'Not a Qbizo supplier — pick from the list' : null);
+    return !bad;
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.bill;
+    final prov = context.watch<PurchaseProvider>();
+    final qList = prov.qbizoSuppliers;
+    final names = qList ?? widget.suppliers;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
       child: SingleChildScrollView(
@@ -794,16 +835,36 @@ class _BillSheetState extends State<_BillSheet> {
             Autocomplete<String>(
               initialValue: TextEditingValue(text: b.supplierName),
               optionsBuilder: (v) => v.text.trim().isEmpty
-                  ? const Iterable<String>.empty()
-                  : widget.suppliers.where((s) => s.toLowerCase().contains(v.text.trim().toLowerCase())).take(8),
-              onSelected: (s) => b.supplierName = s,
+                  ? (qList != null ? names.take(30) : const Iterable<String>.empty())
+                  : names.where((s) => s.toLowerCase().contains(v.text.trim().toLowerCase())).take(30),
+              onSelected: (s) {
+                b.supplierName = s;
+                setState(() => _supplierError = null);
+              },
               fieldViewBuilder: (ctx, ctrl, focus, _) => TextField(
                 controller: ctrl,
                 focusNode: focus,
                 textCapitalization: TextCapitalization.words,
-                decoration: _dec('Supplier name *'),
+                decoration: _dec(qList != null ? 'Supplier (search Qbizo) *' : 'Supplier name *').copyWith(errorText: _supplierError),
                 onChanged: (v) => b.supplierName = v,
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(children: [
+                Icon(qList != null ? Icons.check_circle : Icons.wifi_off, size: 14, color: qList != null ? AppTheme.success : AppTheme.warning),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(qList != null ? 'Suppliers from Qbizo' : 'Qbizo offline — type the supplier name',
+                      style: TextStyle(fontSize: 11.5, color: qList != null ? AppTheme.success : AppTheme.warning)),
+                ),
+                if (qList == null)
+                  TextButton(
+                    onPressed: prov.qbizoLoading ? null : prov.loadQbizoSuppliers,
+                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: EdgeInsets.zero),
+                    child: Text(prov.qbizoLoading ? 'Checking…' : 'Retry', style: const TextStyle(fontSize: 12)),
+                  ),
+              ]),
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -873,7 +934,9 @@ class _BillSheetState extends State<_BillSheet> {
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
               const SizedBox(width: 8),
               FilledButton(
-                onPressed: _busy ? null : () => Navigator.pop(context, 'save'),
+                onPressed: _busy ? null : () {
+                  if (_checkSupplier(prov)) Navigator.pop(context, 'save');
+                },
                 style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
                 child: const Text('Done'),
               ),

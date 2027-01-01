@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import '../core/constants/api_constants.dart';
 import '../core/services/api_service.dart';
+import '../core/services/qbizo_api.dart';
 import '../core/utils/format.dart';
 import '../models/purchase_model.dart';
 
@@ -26,6 +27,37 @@ class PurchaseProvider extends ChangeNotifier {
   List<Lookup> categories = [];
   List<String> suppliers = [];
   bool _lookupsLoaded = false;
+
+  /// Qbizo supplier names (Accounts Payable accounts); null = Qbizo not reachable / no access: names are typed freely.
+  List<String>? qbizoSuppliers;
+  bool qbizoLoading = false;
+
+  Future<void> loadQbizoSuppliers() async {
+    if (qbizoLoading) return;
+    qbizoLoading = true;
+    notifyListeners();
+    try {
+      final rows = await QbizoApi.rows('supplierNames', {});
+      final list = rows.map((r) => Fmt.str(r['supplier']).trim()).where((s) => s.isNotEmpty).toList();
+      qbizoSuppliers = list.isEmpty ? null : list;
+    } catch (_) {
+      qbizoSuppliers = null;
+    }
+    qbizoLoading = false;
+    notifyListeners();
+  }
+
+  static String supplierKey(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// The Qbizo spelling of a typed supplier name, or null when it is not a Qbizo supplier.
+  String? qbizoName(String name) {
+    final k = supplierKey(name);
+    if (k.isEmpty) return null;
+    for (final s in qbizoSuppliers ?? const <String>[]) {
+      if (supplierKey(s) == k) return s;
+    }
+    return null;
+  }
 
   List<PurchaseEntry> get items => _items;
   bool get isLoading => _loading;

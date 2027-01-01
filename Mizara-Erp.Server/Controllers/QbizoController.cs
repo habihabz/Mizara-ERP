@@ -47,6 +47,7 @@ namespace Mizara_Erp.Server.Controllers
             ["supplierPayments"] = new[] { "purchase_dash", "cash_bank" },
             ["supplierStatement"] = new[] { "purchase_dash", "cash_bank" },
             ["supplierPaymentHistory"] = new[] { "purchase_dash", "cash_bank" },
+            ["supplierNames"] = new[] { "purchases", "new_purchase" },
         };
 
         public QbizoController(ILogger<QbizoController> _logger, IQbizo _iqbizo, IMobileMenu _imm)
