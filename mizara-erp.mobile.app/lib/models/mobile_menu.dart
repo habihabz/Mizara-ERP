@@ -23,6 +23,7 @@ class MobileScreen {
   static const List<String> allKeys = [
     'my_attendance',
     'cash_bank',
+    'daily_cash',
     'money_book',
     'reorder',
     'purchase_dash',

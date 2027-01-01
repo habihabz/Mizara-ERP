@@ -1,4 +1,25 @@
+import 'dart:convert';
+
 import '../core/utils/format.dart';
+
+/// Extra cash taken from another money book pot (part of the cash taken).
+class PotExtra {
+  int? pot;
+  double amount;
+  PotExtra({this.pot, this.amount = 0});
+
+  static List<PotExtra> parse(dynamic json) {
+    if (json == null || Fmt.str(json).isEmpty) return [];
+    try {
+      return (jsonDecode(Fmt.str(json)) as List).map((e) => PotExtra(pot: Fmt.toInt(e['p']), amount: Fmt.toDouble(e['a']))).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static String encode(List<PotExtra> list) =>
+      jsonEncode(list.where((x) => x.pot != null && x.amount > 0).map((x) => {'p': x.pot, 'a': x.amount}).toList());
+}
 
 /// Purchase money (PurchaseAdvances): cash / bank taken to buy stock, the supplier bills paid from it,
 /// trip expenses, and — on settling — the balance returned. Same rules as the web "Purchase Money" page.
@@ -20,6 +41,7 @@ class PurchaseEntry {
   int? returnAccount;
   int? pot;        // money book pot the cash was taken from (null = cash box)
   int? returnPot;  // pot the cash balance went back to (null = the same pot)
+  List<PotExtra> extras; // extra cash from other pots — part of cashTaken
   String remarks;
   String postedYn;
   // list-only totals (from getPurchaseAdvances)
@@ -47,6 +69,7 @@ class PurchaseEntry {
     this.returnAccount,
     this.pot,
     this.returnPot,
+    List<PotExtra>? extras,
     this.remarks = '',
     this.postedYn = 'N',
     this.billCount = 0,
@@ -54,9 +77,13 @@ class PurchaseEntry {
     this.spent = 0,
     this.balance = 0,
     this.billSuppliers = '',
-  }) : date = date ?? DateTime.now();
+  })  : date = date ?? DateTime.now(),
+        extras = extras ?? [];
 
   double get totalTaken => cashTaken + bankTaken;
+  double get extraTotal => extras.fold(0.0, (s, x) => s + x.amount);
+  /// Cash from the main pot (cash taken − extras).
+  double get mainCash => ((cashTaken - extraTotal) * 100).round() / 100;
   bool get isPosted => postedYn == 'Y';
   bool get isSettled => status == 'Settled';
 
@@ -84,6 +111,7 @@ class PurchaseEntry {
       returnAccount: optInt(j['pa_return_account']),
       pot: optInt(j['pa_pot']),
       returnPot: optInt(j['pa_return_pot']),
+      extras: PotExtra.parse(j['pa_extra_pots']),
       remarks: Fmt.str(j['pa_remarks']),
       postedYn: Fmt.str(j['pa_posted_yn']).isEmpty ? 'N' : Fmt.str(j['pa_posted_yn']),
       billCount: Fmt.toInt(j['pa_bill_count']),

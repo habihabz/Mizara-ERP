@@ -110,12 +110,14 @@ namespace Mizara_Erp.Server.Repository
                 parms).ToList().FirstOrDefault() ?? new DbResult();
 
             // Money book: the pot the cash came from / went back to (0 = cash box / same pot). Older apps send nothing.
-            if (result.id > 0 && (p.pa_pot != null || p.pa_return_pot != null))
+            // pa_extra_pots: extra cash from other pots (JSON [{p, a}], part of the cash taken); null = keep as it is.
+            if (result.id > 0 && (p.pa_pot != null || p.pa_return_pot != null || p.pa_extra_pots != null))
             {
-                var pots = db.Set<DbResult>().FromSqlRaw("EXEC dbo.setPurchaseAdvancePots @pa_id, @pot, @return_pot",
+                var pots = db.Set<DbResult>().FromSqlRaw("EXEC dbo.setPurchaseAdvancePots @pa_id, @pot, @return_pot, @extra",
                     param("pa_id", SqlDbType.Int, result.id),
                     param("pot", SqlDbType.Int, p.pa_pot ?? 0),
-                    param("return_pot", SqlDbType.Int, p.pa_return_pot ?? 0)).ToList().FirstOrDefault();
+                    param("return_pot", SqlDbType.Int, p.pa_return_pot ?? 0),
+                    param("extra", SqlDbType.NVarChar, p.pa_extra_pots)).ToList().FirstOrDefault();
                 if (pots != null && pots.id <= 0) result.message += " — " + pots.message;
             }
             return result;

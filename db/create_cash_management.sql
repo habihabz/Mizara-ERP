@@ -167,6 +167,7 @@ GO
 -- (NULL = the same pot). Set by setPurchaseAdvancePots (create_money_book.sql).
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_extra_pots') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_extra_pots NVARCHAR(MAX) NULL;
 GO
 
 IF OBJECT_ID('dbo.PurchaseAdvanceBills', 'U') IS NULL
@@ -1404,6 +1405,16 @@ BEGIN
     LEFT JOIN dbo.BankAccounts ba ON ba.ba_id = p.pa_bank_account
     LEFT JOIN dbo.BankAccounts ra ON ra.ba_id = p.pa_return_account
     WHERE p.pa_id = @id;
+    -- Extra cash taken from other pots (pa_extra_pots JSON [{p,a}], part of pa_cash_taken): a credit line each.
+    DECLARE @extra TABLE (ledger NVARCHAR(200), grp NVARCHAR(100), amount DECIMAL(14,2), pot_name NVARCHAR(100));
+    INSERT INTO @extra
+    SELECT ISNULL(dbo.fn_potLedger(m.mp_id), m.mp_name), CASE WHEN m.mp_type = 'Owner' THEN N'Capital Account' ELSE N'Cash-in-Hand' END, j.a, m.mp_name
+    FROM dbo.PurchaseAdvances p
+    CROSS APPLY OPENJSON(CASE WHEN ISJSON(p.pa_extra_pots) = 1 THEN p.pa_extra_pots END) WITH (pt INT '$.p', a DECIMAL(14,2) '$.a') j
+    JOIN dbo.MoneyPots m ON m.mp_id = j.pt
+    WHERE p.pa_id = @id AND j.a > 0;
+    DECLARE @cash_all DECIMAL(14,2) = @cash_taken;
+    SET @cash_taken = @cash_taken - ISNULL((SELECT SUM(amount) FROM @extra), 0);
     IF @date IS NULL
     BEGIN
         SELECT CAST(0 AS BIGINT) AS je_row, N'' AS je_view, 0 AS je_voucher, CAST(NULL AS DATE) AS je_date, N'' AS je_voucher_type,
@@ -1462,6 +1473,9 @@ BEGIN
     UNION ALL
     SELECT N'Consolidated', 1, @settle, N'Journal', @ret_l, @ret_grp, @cash_ret, 0, CONCAT(N'Balance returned ', FORMAT(@cash_ret, 'N2'))
     WHERE @ret_l <> @cash AND @cash_ret > 0;
+    INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
+    SELECT N'Consolidated', 1, @settle, N'Journal', ledger, grp, 0, SUM(amount), CONCAT(N'Extra cash taken from ', MAX(pot_name))
+    FROM @extra GROUP BY ledger, grp;
 
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
     SELECT N'Consolidated', 1, @settle, N'Journal', acc, N'Bank Accounts',
@@ -1476,11 +1490,14 @@ BEGIN
     -- ── Detailed (through the Purchase Advance ledger) ──
     -- 1. Money taken
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
-    VALUES (N'Detailed', 1, @date, N'Payment', @advance, N'Loans & Advances (Asset)', @cash_taken + @bank_taken, 0, N'Money taken for purchase');
+    VALUES (N'Detailed', 1, @date, N'Payment', @advance, N'Loans & Advances (Asset)', @cash_all + @bank_taken, 0, N'Money taken for purchase');
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
     SELECT N'Detailed', 1, @date, N'Payment', @cash, @cash_grp, 0, @cash_taken, N'From cash drawer' WHERE @cash_taken > 0
     UNION ALL
     SELECT N'Detailed', 1, @date, N'Payment', @bank_acc, N'Bank Accounts', 0, @bank_taken, N'From bank' WHERE @bank_taken > 0;
+    INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)
+    SELECT N'Detailed', 1, @date, N'Payment', ledger, grp, 0, SUM(amount), CONCAT(N'Extra from ', MAX(pot_name))
+    FROM @extra GROUP BY ledger, grp;
 
     -- 2. Each bill: Dr Purchase (bill amount); Cr Purchase Advance (paid); Cr / Dr supplier (difference)
     INSERT INTO @l (vw, voucher, vdate, vtype, account, grp, dr, cr, narration)

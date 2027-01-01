@@ -30,6 +30,7 @@ namespace Mizara_Erp.Server.Models
         public string? pa_return_account_name { get; set; }
         public int? pa_pot { get; set; }          // money book pot the cash was taken from (NULL = cash box)
         public int? pa_return_pot { get; set; }   // pot the cash balance went back to (NULL = the same pot)
+        public string? pa_extra_pots { get; set; }   // extra cash from other pots: JSON [{p: pot, a: amount}], part of pa_cash_taken
         public decimal pa_total_taken { get; set; }
         public decimal pa_total_returned { get; set; }
         public decimal pa_outstanding { get; set; }

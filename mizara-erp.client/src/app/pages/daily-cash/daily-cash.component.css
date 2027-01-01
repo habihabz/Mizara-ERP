@@ -318,3 +318,6 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 }
 
 .k-book { display: block; font-size: 11px; color: #73879C; margin-top: 2px; }
+
+/* Open Day window: only the opening count and bank opening balances */
+.dc-mode-open .col-close { display: none; }

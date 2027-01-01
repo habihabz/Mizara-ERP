@@ -20,6 +20,7 @@ import '../purchase/purchase_list_screen.dart';
 import '../expenses/expense_list_screen.dart';
 import '../money/cash_bank_screen.dart';
 import '../money/money_book_screen.dart';
+import '../money/daily_cash_screen.dart';
 import '../customers/qbizo_customers_screen.dart';
 import '../../core/services/update_service.dart';
 import '../reorder/supplier_reorder_screen.dart';
@@ -443,6 +444,13 @@ class _DashboardScreenState extends State<DashboardScreen> with WidgetsBindingOb
       Icons.account_balance_wallet_rounded,
       const Color(0xFF07533D),
       () => _push(const CashBankScreen()),
+    ),
+    'daily_cash': _AppScreen(
+      'Daily Cash',
+      'Open & close day',
+      Icons.point_of_sale_rounded,
+      const Color(0xFFB45309),
+      () => _push(const DailyCashScreen()),
     ),
     'money_book': _AppScreen(
       'Money Book',

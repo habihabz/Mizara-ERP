@@ -22,6 +22,7 @@ export class PurchaseAdvance {
   pa_return_account: number | null = null;
   pa_pot: number | null = null;          // money book pot the cash was taken from (null = cash box)
   pa_return_pot: number | null = null;   // pot the cash balance went back to (null = the same pot)
+  pa_extra_pots: string | null = null;   // extra cash from other pots: JSON [{p: pot, a: amount}], part of pa_cash_taken
   pa_return_account_name: string = '';
   pa_total_taken: number = 0;
   pa_total_returned: number = 0;

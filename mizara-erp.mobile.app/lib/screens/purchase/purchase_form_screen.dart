@@ -90,6 +90,62 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       ? (back ? 'Back to owner' : 'My own money (owner)')
       : '${Fmt.str(p['mp_name'])}  (${Fmt.money(p['mp_balance'], compact: true)})';
 
+  /// Pots extra money can come from: every cash pot of the shop (owner's money too) except the main one.
+  List<Map<String, dynamic>> get _extraPots {
+    final main = _p.pot ?? _cashBoxPot;
+    return _pots
+        .where((p) => Fmt.toInt(p['mp_shop']) == _p.shopId && p['mp_type'] != 'Bank' && Fmt.toInt(p['mp_id']) != main)
+        .toList();
+  }
+
+  Widget _extraRow(PotExtra x) => Padding(
+        key: ObjectKey(x),
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            flex: 3,
+            child: DropdownButtonFormField<int?>(
+              initialValue: _extraPots.any((p) => Fmt.toInt(p['mp_id']) == x.pot) ? x.pot : null,
+              isExpanded: true,
+              decoration: _dec('Extra from'),
+              items: [
+                const DropdownMenuItem<int?>(value: null, child: Text('Choose pot…')),
+                ..._extraPots.map((p) => DropdownMenuItem<int?>(
+                    value: Fmt.toInt(p['mp_id']),
+                    child: Text(p['mp_type'] == 'Cash' ? 'Cash box  (${Fmt.money(p['mp_balance'], compact: true)})' : _potName(p), overflow: TextOverflow.ellipsis))),
+              ],
+              onChanged: _readOnly ? null : (v) => setState(() => x.pot = v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: TextFormField(
+              initialValue: x.amount == 0 ? '' : x.amount.toStringAsFixed(x.amount == x.amount.roundToDouble() ? 0 : 2),
+              readOnly: _readOnly,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}'))],
+              decoration: _dec('Amount').copyWith(prefixText: '₹ '),
+              onChanged: (v) => setState(() {
+                final main = _p.mainCash;
+                x.amount = double.tryParse(v) ?? 0;
+                _p.cashTaken = ((main + _p.extraTotal) * 100).round() / 100;
+              }),
+            ),
+          ),
+          if (!_readOnly)
+            IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(Icons.close, color: AppTheme.danger),
+              onPressed: () => setState(() {
+                final main = _p.mainCash;
+                _p.extras.remove(x);
+                _p.cashTaken = ((main + _p.extraTotal) * 100).round() / 100;
+              }),
+            ),
+        ]),
+      );
+
   Widget _potDropdown(String label, int value, List<DropdownMenuItem<int>> items, ValueChanged<int?> onChanged) => Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: DropdownButtonFormField<int>(
@@ -107,6 +163,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     if (_uploading) return 'Waiting for the bill copy to finish uploading';
     if (_p.shopId == 0) return 'Please select a shop';
     if (_p.totalTaken <= 0) return 'Enter the money taken from cash and / or bank';
+    if (_p.extras.any((x) => x.amount > 0 && x.pot == null)) return 'Choose the pot the extra money came from';
     if (_p.bankTaken > 0 && _p.bankAccount == null) return 'Select the bank account the money was taken from';
     for (var i = 0; i < _bills.length; i++) {
       final b = _bills[i];
@@ -275,7 +332,9 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                         _text('Taken by (person)', _p.person, (v) => _p.person = v),
                         _text('Purpose', _p.purpose, (v) => _p.purpose = v, hint: 'e.g. Mumbai trip – cosmetics'),
                         Row(children: [
-                          Expanded(child: _amount('Cash taken', _p.cashTaken, (v) => setState(() => _p.cashTaken = v))),
+                          Expanded(
+                              child: _amount(_p.extras.isEmpty ? 'Cash taken' : 'Cash from main pot', _p.mainCash,
+                                  (v) => setState(() => _p.cashTaken = ((v + _p.extraTotal) * 100).round() / 100))),
                           const SizedBox(width: 12),
                           Expanded(child: _amount('Bank taken', _p.bankTaken, (v) => setState(() => _p.bankTaken = v))),
                         ]),
@@ -287,6 +346,22 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                             _p.pot = (v ?? 0) == 0 ? null : v;
                             if (_p.returnPot != null && _p.returnPot == _p.pot) _p.returnPot = null;
                           })),
+                        // Extra cash taken from other pots / my own money (part of the cash taken)
+                        ..._p.extras.map(_extraRow),
+                        if (!_readOnly && _extraPots.isNotEmpty)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(() => _p.extras.add(PotExtra())),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('Extra money from another pot'),
+                            ),
+                          ),
+                        if (_p.extraTotal > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Text('Cash taken in all: ${Fmt.money(_p.cashTaken)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          ),
                         if (_p.bankTaken > 0) ...[
                           _dropdown<int>(
                             label: 'From bank account',

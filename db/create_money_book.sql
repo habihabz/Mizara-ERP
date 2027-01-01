@@ -87,6 +87,7 @@ IF COL_LENGTH('dbo.MoneyPots', 'mp_opening_denoms') IS NULL ALTER TABLE dbo.Mone
 IF COL_LENGTH('dbo.DailyCash', 'dc_opening_difference') IS NULL ALTER TABLE dbo.DailyCash ADD dc_opening_difference DECIMAL(14,2) NULL;   -- cash counted at day open − money book cash box balance (recalcCashOpening)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;                     -- pot the cash was taken from (NULL = cash box)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_extra_pots') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_extra_pots NVARCHAR(MAX) NULL;  -- extra cash taken from other pots: JSON [{p: pot, a: amount}], part of pa_cash_taken
 IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}] (out of the from pot; into the to pot when me_to_denoms is NULL)
 IF COL_LENGTH('dbo.DailyCash', 'dc_savings_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_savings_denoms NVARCHAR(MAX) NULL;   -- notes moved to savings at day close (JSON [{t,d,c}])
 IF COL_LENGTH('dbo.DailyCash', 'dc_deposit_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_deposit_denoms NVARCHAR(MAX) NULL;   -- notes deposited to the bank at day close
@@ -281,6 +282,29 @@ RETURN
 );
 GO
 
+-- ─── Purchase money: cash taken per pot ─────────────────────────────
+-- The main pot (pa_pot, NULL = cash box) gives pa_cash_taken − the extras; each pa_extra_pots row {p, a} gives its own amount.
+CREATE OR ALTER FUNCTION dbo.fn_purchaseTakes ()
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT a.pa_id, a.pa_shop, a.pa_date, ISNULL(a.pa_pot, c.mp_id) AS pot,
+           a.pa_cash_taken - ISNULL(x.extra, 0) AS amount, CAST(0 AS BIT) AS is_extra
+    FROM dbo.PurchaseAdvances a
+    LEFT JOIN dbo.MoneyPots c ON c.mp_shop = a.pa_shop AND c.mp_type = 'Cash'
+    OUTER APPLY (SELECT SUM(j.a) AS extra
+                 FROM OPENJSON(CASE WHEN ISJSON(a.pa_extra_pots) = 1 THEN a.pa_extra_pots END) WITH (p INT '$.p', a DECIMAL(14,2) '$.a') j
+                 WHERE j.a > 0) x
+    WHERE a.pa_cash_taken > 0
+    UNION ALL
+    SELECT a.pa_id, a.pa_shop, a.pa_date, j.p, j.a, CAST(1 AS BIT)
+    FROM dbo.PurchaseAdvances a
+    CROSS APPLY OPENJSON(CASE WHEN ISJSON(a.pa_extra_pots) = 1 THEN a.pa_extra_pots END) WITH (p INT '$.p', a DECIMAL(14,2) '$.a') j
+    WHERE j.a > 0
+);
+GO
+
 -- ─── Movements of one pot (from its opening date) ──────────────────
 -- mv_in / mv_out are from the pot's point of view. For the Owner pot "in" = the shop owes the owner more.
 -- mv_entry = MoneyEntries.me_id (editable rows); mv_source_type + mv_source identify other rows.
@@ -359,13 +383,13 @@ RETURN
         -- Owner's money: the owner paid (shop owes more) / was paid back.
         UNION ALL
         SELECT a.pa_date, 6, N'Purchase money',
-               CONCAT(N'Taken for purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N''), ISNULL(N' (' + NULLIF(a.pa_person, N'') + N')', N'')),
+               CONCAT(CASE WHEN t.is_extra = 1 THEN N'Extra taken for purchase' ELSE N'Taken for purchase' END,
+                      ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N''), ISNULL(N' (' + NULLIF(a.pa_person, N'') + N')', N'')),
                CONCAT(N'Purchase Money #', a.pa_id),
-               CASE WHEN p.mp_type = 'Owner' THEN a.pa_cash_taken ELSE 0 END,
-               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE a.pa_cash_taken END, 'Purchase', a.pa_id
-        FROM dbo.PurchaseAdvances a
-        WHERE a.pa_shop = p.mp_shop AND a.pa_cash_taken > 0 AND p.mp_type <> 'Bank'
-          AND (a.pa_pot = p.mp_id OR (a.pa_pot IS NULL AND p.mp_type = 'Cash'))
+               CASE WHEN p.mp_type = 'Owner' THEN t.amount ELSE 0 END,
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE t.amount END, 'Purchase', a.pa_id
+        FROM dbo.fn_purchaseTakes() t JOIN dbo.PurchaseAdvances a ON a.pa_id = t.pa_id
+        WHERE t.pot = p.mp_id AND t.amount > 0 AND p.mp_type <> 'Bank'
         UNION ALL
         SELECT a.pa_settle_date, 7, N'Purchase return', CONCAT(N'Balance returned from purchase', ISNULL(N' - ' + NULLIF(a.pa_purpose, N''), N'')),
                CONCAT(N'Purchase Money #', a.pa_id),
@@ -501,13 +525,14 @@ GO
 CREATE OR ALTER PROCEDURE dbo.setPurchaseAdvancePots
     @pa_id      INT,
     @pot        INT,
-    @return_pot INT
+    @return_pot INT,
+    @extra      NVARCHAR(MAX) = NULL   -- extra cash from other pots JSON [{p, a}] (part of the cash taken); NULL = keep, '[]' = none
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @shop INT, @date DATE, @settle DATE, @posted CHAR(1), @old_pot INT, @old_ret INT;
+    DECLARE @shop INT, @date DATE, @settle DATE, @posted CHAR(1), @old_pot INT, @old_ret INT, @old_extra NVARCHAR(MAX), @taken DECIMAL(14,2);
     SELECT @shop = pa_shop, @date = pa_date, @settle = pa_settle_date, @posted = pa_posted_yn,
-           @old_pot = pa_pot, @old_ret = pa_return_pot
+           @old_pot = pa_pot, @old_ret = pa_return_pot, @old_extra = pa_extra_pots, @taken = pa_cash_taken
     FROM dbo.PurchaseAdvances WHERE pa_id = @pa_id;
     IF @shop IS NULL
     BEGIN SELECT 0 AS id, 'Purchase money not found' AS message; RETURN; END;
@@ -520,12 +545,24 @@ BEGIN
                WHERE v.x IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.MoneyPots
                      WHERE mp_id = v.x AND mp_shop = @shop AND mp_type <> 'Bank' AND mp_active_yn = 'Y'))
     BEGIN SELECT 0 AS id, 'Please choose a pot of this shop' AS message; RETURN; END;
-    IF ISNULL(@old_pot, 0) = ISNULL(@pot, 0) AND ISNULL(@old_ret, 0) = ISNULL(@return_pot, 0)
+
+    IF @extra IS NULL SET @extra = @old_extra;
+    ELSE IF ISJSON(@extra) <> 1 OR NOT EXISTS (SELECT 1 FROM OPENJSON(@extra) WITH (a DECIMAL(14,2) '$.a') j WHERE j.a > 0) SET @extra = NULL;
+    ELSE SET @extra = (SELECT j.p, SUM(j.a) AS a FROM OPENJSON(@extra) WITH (p INT '$.p', a DECIMAL(14,2) '$.a') j
+                       WHERE j.a > 0 GROUP BY j.p FOR JSON PATH);
+    IF EXISTS (SELECT 1 FROM OPENJSON(ISNULL(@extra, '[]')) WITH (p INT '$.p') j
+               WHERE j.p = ISNULL(@pot, @cash) OR NOT EXISTS (SELECT 1 FROM dbo.MoneyPots
+                     WHERE mp_id = j.p AND mp_shop = @shop AND mp_type <> 'Bank' AND mp_active_yn = 'Y'))
+    BEGIN SELECT 0 AS id, 'Extra money: choose another pot of this shop than the main one' AS message; RETURN; END;
+    IF ISNULL((SELECT SUM(j.a) FROM OPENJSON(ISNULL(@extra, '[]')) WITH (a DECIMAL(14,2) '$.a') j), 0) > ISNULL(@taken, 0)
+    BEGIN SELECT 0 AS id, 'The extra money cannot be more than the cash taken' AS message; RETURN; END;
+
+    IF ISNULL(@old_pot, 0) = ISNULL(@pot, 0) AND ISNULL(@old_ret, 0) = ISNULL(@return_pot, 0) AND ISNULL(@old_extra, N'') = ISNULL(@extra, N'')
     BEGIN SELECT @pa_id AS id, 'Saved' AS message; RETURN; END;
     IF @posted = 'Y'
     BEGIN SELECT 0 AS id, 'This purchase is posted: unmark it first' AS message; RETURN; END;
 
-    UPDATE dbo.PurchaseAdvances SET pa_pot = @pot, pa_return_pot = @return_pot WHERE pa_id = @pa_id;
+    UPDATE dbo.PurchaseAdvances SET pa_pot = @pot, pa_return_pot = @return_pot, pa_extra_pots = @extra WHERE pa_id = @pa_id;
     EXEC dbo.recalcDailyCashFor @shop, @date;
     IF @settle IS NOT NULL AND @settle <> @date EXEC dbo.recalcDailyCashFor @shop, @settle;
     SELECT @pa_id AS id, 'Saved' AS message;
@@ -548,7 +585,7 @@ BEGIN
         WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
 
     DECLARE @pur_cash DECIMAL(14,2) =
-        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date AND pa_pot IS NULL), 0)
+        ISNULL((SELECT SUM(t.amount) FROM dbo.fn_purchaseTakes() t JOIN dbo.MoneyPots c ON c.mp_id = t.pot AND c.mp_type = 'Cash' WHERE t.pa_shop = @shop AND t.pa_date = @date), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
                 WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'
                   AND (ISNULL(pa_return_pot, pa_pot) IS NULL
@@ -688,7 +725,7 @@ BEGIN
         WHERE e.ex_shop = @shop AND e.ex_date = @date AND e.ex_payment_mode = 'Bank'), 0);
 
     DECLARE @pur_cash DECIMAL(14,2) =
-        ISNULL((SELECT SUM(pa_cash_taken) FROM dbo.PurchaseAdvances WHERE pa_shop = @shop AND pa_date = @date AND pa_pot IS NULL), 0)
+        ISNULL((SELECT SUM(t.amount) FROM dbo.fn_purchaseTakes() t JOIN dbo.MoneyPots c ON c.mp_id = t.pot AND c.mp_type = 'Cash' WHERE t.pa_shop = @shop AND t.pa_date = @date), 0)
       - ISNULL((SELECT SUM(pa_cash_returned) FROM dbo.PurchaseAdvances
                 WHERE pa_shop = @shop AND pa_settle_date = @date AND pa_status = 'Settled'
                   AND (ISNULL(pa_return_pot, pa_pot) IS NULL
@@ -1388,7 +1425,14 @@ BEGIN
         VALUES ('money_book', 'Money Book', 'Cash box, change, petty cash, savings, banks and owner''s money', 'fa-briefcase', 45);
     IF NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu rm JOIN dbo.MobileMenus m ON m.mm_id = rm.mrm_menu WHERE m.mm_key = 'money_book')
         INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
-        SELECT 1, m.mm_id, m.mm_sort, 'N' FROM dbo.MobileMenus m WHERE m.mm_key = 'money_book';
+        SELECT 1, m.mm_id, m.mm_sort, 'Y' FROM dbo.MobileMenus m WHERE m.mm_key = 'money_book';
+    -- Daily Cash in the staff app: open the day (opening count), close it (closing count, notes to savings / bank), edit.
+    IF NOT EXISTS (SELECT 1 FROM dbo.MobileMenus WHERE mm_key = 'daily_cash')
+        INSERT INTO dbo.MobileMenus (mm_key, mm_name, mm_description, mm_icon, mm_sort)
+        VALUES ('daily_cash', 'Daily Cash', 'Open and close the day: cash count, banks, savings', 'fa-money', 12);
+    IF NOT EXISTS (SELECT 1 FROM dbo.MobileRoleMenu rm JOIN dbo.MobileMenus m ON m.mm_id = rm.mrm_menu WHERE m.mm_key = 'daily_cash')
+        INSERT INTO dbo.MobileRoleMenu (mrm_role, mrm_menu, mrm_sort, mrm_home_yn)
+        SELECT 1, m.mm_id, m.mm_sort, 'Y' FROM dbo.MobileMenus m WHERE m.mm_key = 'daily_cash';
 END
 GO
 

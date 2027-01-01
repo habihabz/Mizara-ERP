@@ -218,6 +218,29 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
   get cashBoxPot(): MoneyPot | undefined { return this.pots.find(p => p.mp_shop === this.pa.pa_shop && p.mp_type === 'Cash'); }
   potName(id: number | null): string { return id ? (this.pots.find(p => p.mp_id === id)?.mp_name || 'Pot') : 'Cash box'; }
 
+  // ─── Extra cash taken from other pots (part of pa_cash_taken) ──
+  extras: { p: number | null; a: number | null }[] = [];
+  mainCash: number | null = null;   // cash from the main pot; pa_cash_taken = main + extras
+  get extraTotal(): number { return this.round(this.extras.reduce((s, x) => s + (x.a || 0), 0)); }
+  /** Pots extra money can come from: every cash pot of the shop (owner's money too) except the main one. */
+  get extraPots(): MoneyPot[] {
+    const main = this.pa.pa_pot || this.cashBoxPot?.mp_id;
+    return this.pots.filter(p => p.mp_shop === this.pa.pa_shop && p.mp_type !== 'Bank' && p.mp_id !== main
+      && (p.mp_active_yn !== 'N' || this.extras.some(x => x.p === p.mp_id)));
+  }
+  private loadExtras(): void {
+    let list: { p: number; a: number }[] = [];
+    try { list = this.pa.pa_extra_pots ? JSON.parse(this.pa.pa_extra_pots) : []; } catch { list = []; }
+    this.extras = list.map(x => ({ p: +x.p, a: +x.a }));
+    this.mainCash = this.pa.pa_cash_taken != null ? this.round((this.pa.pa_cash_taken || 0) - this.extraTotal) : null;
+  }
+  applyCash(): void {
+    this.pa.pa_cash_taken = this.round((this.mainCash || 0) + this.extraTotal);
+    this.pa.pa_extra_pots = JSON.stringify(this.extras.filter(x => x.p && (x.a || 0) > 0).map(x => ({ p: x.p, a: x.a })));
+  }
+  addExtra(): void { this.extras.push({ p: null, a: null }); }
+  removeExtra(i: number): void { this.extras.splice(i, 1); this.applyCash(); }
+
   ngAfterViewInit(): void {
     // Closing the form (Cancel, ×, Esc, click outside): stop autosave; changes stay on this device.
     $('#purchaseMoneyModal').on('hidden.bs.modal', () => {
@@ -339,6 +362,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     this.settle = false;
     if (settle) this.setSettle(true);
     this.serverSettled = p.pa_status === 'Settled';
+    this.loadExtras();
     this.serverSnap = this.compareSnap();       // what the server has now
 
     // Unsaved changes kept on this device from an earlier session?
@@ -381,7 +405,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     return JSON.stringify({
       pa: [p.pa_date, p.pa_shop, p.pa_person, p.pa_purpose, p.pa_cash_taken, p.pa_bank_taken, p.pa_bank_account,
            p.pa_bank_reference, p.pa_settle_date, p.pa_cash_returned, p.pa_bank_returned, p.pa_return_account, p.pa_remarks,
-           p.pa_pot, p.pa_return_pot],
+           p.pa_pot, p.pa_return_pot, p.pa_extra_pots || '[]'],
       bills: (data.bills || []).map((b: any) => [b.pab_date, b.pab_supplier_name, b.pab_bill_no, b.pab_bill_amount,
                                                  b.pab_paid_amount, b.pab_details, b.pab_file_path]),
       trip: (data.trip || []).map((e: any) => [e.ex_date, e.ex_category, e.ex_description, e.ex_paid_to, e.ex_amount]),
@@ -406,6 +430,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     this.bills = (d.bills || []).map((b: any) => Object.assign(new PurchaseAdvanceBill(), b));
     this.trip = (d.trip || []).map((e: any) => Object.assign(new Expense(), e));
     this.settle = !!d.settle;
+    this.loadExtras();
   }
 
   /** Throw away the restored device copy and reload what the server has. */
@@ -667,6 +692,8 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
   /** First problem that stops saving, or null. `withSettle` adds the settlement checks. */
   private validationError(withSettle: boolean): string | null {
     const p = this.pa;
+    if (this.extras.some(x => (x.a || 0) > 0 && !x.p)) return 'Choose the pot the extra money came from';
+    if (this.extras.some(x => (x.a || 0) < 0) || (this.mainCash || 0) < 0) return 'Amounts cannot be negative';
     if (this.uploading) return 'Waiting for the bill copy to finish uploading';
     if (!p.pa_date) return 'Please enter the date the money was taken';
     if (!p.pa_shop) return 'Please select a shop';

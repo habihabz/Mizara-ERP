@@ -34,7 +34,7 @@ namespace Mizara_Erp.Server.Controllers
         }
 
         [HttpPost("getMoneyPots")]
-        [MobileMenu("money_book", "expenses", "add_expense", "cash_bank", "purchases", "new_purchase")]
+        [MobileMenu("money_book", "expenses", "add_expense", "cash_bank", "purchases", "new_purchase", "daily_cash")]
         public IActionResult getMoneyPots([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyPots(filter), "load the pots");
 
         [HttpPost("getMoneyBook")]

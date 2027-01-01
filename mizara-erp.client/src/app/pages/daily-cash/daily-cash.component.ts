@@ -90,9 +90,15 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     { headerName: "Remarks", field: "dc_remarks" },
     { headerName: "Closed By", field: "dc_closed_by_name" },
     {
-      headerName: 'Edit', cellRenderer: 'actionRenderer', cellRendererParams: {
-        name: 'Open', action: 'onEdit', cssClass: 'btn btn-info', icon: 'fa fa-edit',
+      headerName: 'Opening', cellRenderer: 'actionRenderer', cellRendererParams: {
+        name: 'Opening', action: 'onEdit', cssClass: 'btn btn-info', icon: 'fa fa-sun-o',
         onEdit: (data: any) => this.onEdit(data)
+      }
+    },
+    {
+      headerName: 'Close', cellRenderer: 'actionRenderer', cellRendererParams: {
+        name: 'Close', action: 'onClose', cssClass: 'btn btn-success', icon: 'fa fa-moon-o',
+        onClose: (data: any) => this.onCloseRow(data)
       }
     },
     {
@@ -174,14 +180,47 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     this.loadList();
   }
 
-  // ─── Open / edit a day ───────────────────────────────────
+  // ─── Open / close / edit a day ───────────────────────────
+  /** open = opening count window; close = closing window (separate, only for a day already opened). */
+  mode: 'open' | 'close' = 'open';
+
+  /** Today's record for the chosen shop (Close Day is disabled until the day is opened). */
+  get todayRow(): DailyCash | undefined {
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
+    const rows = this.rows.filter(r => this.toInputDate(r.dc_date) === today && (!shop || r.dc_shop === shop));
+    return rows.length === 1 ? rows[0] : rows.find(r => r.dc_status !== 'Closed') || rows[0];
+  }
+
   openDay(): void {
+    this.mode = 'open';
+    const t = this.todayRow;
+    if (t) { this.loadDay(t.dc_id, t.dc_shop, this.toInputDate(t.dc_date), true); return; }
     const shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
     this.loadDay(0, shop, format(new Date(), 'yyyy-MM-dd'), true);
   }
 
+  closeToday(): void {
+    const t = this.todayRow;
+    if (!t) { this.snackBarService.showError('Open the day first'); return; }
+    this.onCloseRow(t);
+  }
+
   onEdit(row: DailyCash): void {
+    this.mode = 'open';
     this.loadDay(row.dc_id, row.dc_shop, this.toInputDate(row.dc_date), true);
+  }
+
+  onCloseRow(row: DailyCash): void {
+    this.mode = 'close';
+    this.loadDay(row.dc_id, row.dc_shop, this.toInputDate(row.dc_date), true);
+  }
+
+  reopen(): void {
+    Swal.fire({
+      title: 'Reopen this day?', text: 'The day goes back to open; close it again after your changes.',
+      icon: 'question', showCancelButton: true, confirmButtonText: 'Reopen'
+    }).then(r => { if (r.isConfirmed) this.save(false); });
   }
 
   private loadDay(id: number, shop: number, date: string | null, showModal: boolean): void {
@@ -397,7 +436,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     d.dc_savings_denoms = JSON.stringify(this.denoms.filter(r => (r.sav || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.sav })));
     d.dc_deposit_denoms = JSON.stringify(this.denoms.filter(r => (r.dep || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.dep })));
 
-    const confirm = closeDay && ((this.cashDifference || 0) !== 0 || (this.bankDifference || 0) !== 0)
+    const wasClosed = this.stage === 'closed';
+    const confirm = closeDay && !wasClosed && ((this.cashDifference || 0) !== 0 || (this.bankDifference || 0) !== 0)
       ? Swal.fire({
         title: 'Close the day with a difference?',
         html: `Cash difference: <b>${this.money(this.cashDifference)}</b><br>Bank difference: <b>${this.money(this.bankDifference)}</b>`,
@@ -413,7 +453,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
             this.snackBarService.showError(result.message);
             this.idailyCashService.refresh();
           } else if (result.message === 'Success') {
-            this.snackBarService.showSuccess(closeDay ? 'Day closed' : 'Saved');
+            this.snackBarService.showSuccess(wasClosed ? (closeDay ? 'Saved' : 'Day reopened')
+              : closeDay ? 'Day closed' : this.mode === 'open' && !d.dc_id ? 'Day opened' : 'Saved');
             this.idailyCashService.refresh();
             $('#dailyCashModal').modal('hide');
           } else {
