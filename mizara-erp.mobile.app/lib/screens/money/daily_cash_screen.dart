@@ -80,6 +80,8 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
   List<StaffPurchaseEntry> _purchases = [];
   String _staffNote = '';
   int? _collection; // the shop's daily collection account
+  List<Map<String, dynamic>> _bankAcc = [];   // bank accounts of the shop (details, book balance)
+  List<Map<String, dynamic>> _dayBanks = [];  // today's opening / closing per account
 
   String get _today => Fmt.apiDate(DateTime.now());
   Map<String, dynamic>? get _todayRow {
@@ -135,6 +137,13 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
       _expenses = (e as List).map((x) => Map<String, dynamic>.from(x)).where((x) => Fmt.str(x['ex_payment_mode']) != 'Purchase').toList();
     } catch (_) {}
     try {
+      final b = await _post(ApiConstants.bankAccountsEndpoint, _shop);
+      _bankAcc = (b as List).map((x) => Map<String, dynamic>.from(x))
+          .where((x) => Fmt.str(x['ba_active_yn']) != 'N' && (x['ba_shop'] == null || Fmt.toInt(x['ba_shop']) == _shop)).toList();
+      final d = await _post(ApiConstants.dailyCashBanksEndpoint, {'id': 0, 'shop': _shop, 'date': t});
+      _dayBanks = (d as List).map((x) => Map<String, dynamic>.from(x)).toList();
+    } catch (_) {}
+    try {
       final c = await _post(ApiConstants.collectionAccountEndpoint, {'shop': _shop, 'account': 0});
       final id = Fmt.toInt(c['id']);
       _collection = id > 0 ? id : null;
@@ -187,6 +196,60 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
           ]),
         ),
       );
+
+  Widget _bankCard() {
+    Map<String, dynamic>? day(int id) => _dayBanks.where((b) => Fmt.toInt(b['dcb_account']) == id).firstOrNull;
+    final opening = _dayBanks.fold(0.0, (s, b) => s + Fmt.toDouble(b['dcb_opening_balance']));
+    final erpBank = Fmt.toDouble(_todayRow?['dc_erp_bank']);
+    Widget fig(String l, String v, {Color? c}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(l, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+          Text(v, style: TextStyle(fontWeight: FontWeight.bold, color: c)),
+        ]);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Icon(Icons.account_balance_rounded, color: AppTheme.primary, size: 20),
+            const SizedBox(width: 6),
+            const Expanded(child: Text('Bank accounts', style: TextStyle(fontWeight: FontWeight.bold))),
+            Flexible(child: Text('Opening ${Fmt.money(opening, compact: true)}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
+          ]),
+          ..._bankAcc.map((b) {
+            final id = Fmt.toInt(b['ba_id']);
+            final d = day(id);
+            final isCol = id == _collection;
+            final sub = [Fmt.str(b['ba_bank_name']), if (Fmt.str(b['ba_account_no']).isNotEmpty) 'A/c ${b['ba_account_no']}', if (Fmt.str(b['ba_ifsc']).isNotEmpty) 'IFSC ${b['ba_ifsc']}']
+                .where((s) => s.isNotEmpty).join(' · ');
+            return Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: isCol ? AppTheme.success.withValues(alpha: 0.06) : null,
+                border: Border.all(color: isCol ? AppTheme.success.withValues(alpha: 0.5) : Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  Expanded(child: Text(Fmt.str(b['ba_name']), style: const TextStyle(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
+                  Text(Fmt.str(b['ba_type']), style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
+                  if (isCol) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.verified_rounded, size: 16, color: AppTheme.success)),
+                ]),
+                if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                const SizedBox(height: 6),
+                Wrap(spacing: 18, runSpacing: 6, children: [
+                  fig('Opening today', d == null ? '—' : Fmt.money(d['dcb_opening_balance'], compact: true)),
+                  if (isCol && erpBank > 0) fig('Card / UPI today', '+${Fmt.money(erpBank, compact: true)}', c: AppTheme.success),
+                  if (d != null && d['dcb_closing_balance'] != null) fig('Closing today', Fmt.money(d['dcb_closing_balance'], compact: true)),
+                  fig('Book balance', Fmt.money(b['ba_ledger_balance'], compact: true)),
+                ]),
+              ]),
+            );
+          }),
+        ]),
+      ),
+    );
+  }
 
   Widget _entryRow(String title, String sub, double amount, VoidCallback onTap) => InkWell(
         onTap: onTap,
@@ -279,7 +342,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                       if (t != null) ...[
                         const SizedBox(height: 8),
                         Wrap(spacing: 16, runSpacing: 4, children: [
-                          Text('Opening ${Fmt.money(t['dc_opening_cash'], compact: true)}'),
+                          Text('Cash opening ${Fmt.money(t['dc_opening_cash'], compact: true)}'),
                           if (t['dc_closing_cash'] != null) Text('Closing ${Fmt.money(t['dc_closing_cash'], compact: true)}'),
                           if (t['dc_cash_difference'] != null) _DiffText('Cash', Fmt.toDouble(t['dc_cash_difference'])),
                         ]),
@@ -332,6 +395,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                     ),
                   );
                 }),
+                if (_bankAcc.isNotEmpty) _bankCard(),
                 const SizedBox(height: 6),
                 _entryCard(
                   'Expenses today', Icons.receipt_long_rounded, AppTheme.danger, 'Add',

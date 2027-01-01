@@ -48,6 +48,7 @@
                     </div>
                     <div class="dc-today-figs" *ngIf="today">
                         <div><span>Opening cash</span><b>{{ todayRow ? (today.dc_opening_cash | number:'1.2-2') : '—' }}</b></div>
+                        <div *ngIf="todayBanks.length"><span>Bank opening</span><b>{{ todayBankOpening | number:'1.2-2' }}</b></div>
                         <div><span>Cash expenses</span><b>{{ today.dc_expenses | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_purchase_cash"><span>Purchase money</span><b>{{ today.dc_purchase_cash | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_other_cash"><span>Salary &amp; other</span><b>{{ today.dc_other_cash | number:'1.2-2' }}</b></div>
@@ -69,6 +70,34 @@
                                 <option [ngValue]="null">Not set</option>
                                 <option *ngFor="let b of shopBanks" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
                             </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bank accounts of the shop: details and balances today -->
+                <div class="dc-card" *ngIf="shopBanks.length">
+                    <div class="dc-card-head">
+                        <span><i class="fa fa-university"></i> Bank accounts</span>
+                        <small class="text-muted">Book balance now ₹ {{ todayBankTotal | number:'1.2-2' }}</small>
+                    </div>
+                    <div class="dc-banks-today">
+                        <div class="dc-bank-tile" *ngFor="let b of shopBanks" [class.is-collection]="b.ba_id === collectionAccount">
+                            <div class="bt-head">
+                                <b>{{ b.ba_name }}</b>
+                                <span class="acc-type" [class.sav]="b.ba_type === 'Savings'">{{ b.ba_type }}</span>
+                                <span class="badge badge-success ml-1" *ngIf="b.ba_id === collectionAccount" title="Card / UPI sales are received here">Collection</span>
+                            </div>
+                            <div class="bt-sub">
+                                {{ b.ba_bank_name }}<span *ngIf="b.ba_account_no"> · A/c {{ b.ba_account_no }}</span>
+                                <span *ngIf="b.ba_ifsc"> · IFSC {{ b.ba_ifsc }}</span><span *ngIf="b.ba_branch"> · {{ b.ba_branch }}</span>
+                            </div>
+                            <div class="bt-figs">
+                                <div><span>Opening today</span><b>{{ todayBankOf(b.ba_id) ? (todayBankOf(b.ba_id)!.dcb_opening_balance | number:'1.2-2') : '—' }}</b></div>
+                                <div *ngIf="b.ba_id === collectionAccount && today?.dc_erp_bank"><span>Card / UPI today</span><b class="text-success">+{{ today!.dc_erp_bank | number:'1.2-2' }}</b></div>
+                                <div *ngIf="todayBankOf(b.ba_id)?.dcb_closing_balance != null"><span>Closing today</span><b>{{ todayBankOf(b.ba_id)!.dcb_closing_balance | number:'1.2-2' }}</b></div>
+                                <div><span>Book balance</span><b>{{ b.ba_ledger_balance | number:'1.2-2' }}</b></div>
+                                <div *ngIf="b.ba_balance_date"><span>Last counted {{ b.ba_balance_date | date:'dd MMM' }}</span><b>{{ b.ba_current_balance | number:'1.2-2' }}</b></div>
+                            </div>
                         </div>
                     </div>
                 </div>

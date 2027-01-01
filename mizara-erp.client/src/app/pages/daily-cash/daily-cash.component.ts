@@ -246,6 +246,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     const shop = this.todayShop, date = this.todayDate;
     if (!shop) return;
     this.idailyCashService.getDailyCash(0, shop, date).subscribe((d: DailyCash) => this.today = d, (e: any) => this.log('getDailyCash', e));
+    this.ibankService.getBankAccounts(0).subscribe((d: BankAccount[]) => this.bankAccounts = d, (e: any) => this.log('getBankAccounts', e));
+    this.idailyCashService.getDailyCashBanks(0, shop, date).subscribe((d: DailyCashBank[]) => this.todayBanks = d, (e: any) => this.log('getDailyCashBanks', e));
     this.idailyCashService.getCollectionAccount(shop).subscribe((r: DbResult) => this.collectionAccount = r.id || null, (e: any) => this.log('getCollectionAccount', e));
     this.iexpenseService.getExpenses(Object.assign(new ExpenseFilter(), { shop, from_date: date, to_date: date }))
       .subscribe((d: Expense[]) => this.todayExpenses = d.filter(e => e.ex_payment_mode !== 'Purchase'), (e: any) => this.log('getExpenses', e));
@@ -260,6 +262,12 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     this.istaffService.getSalaryAdvances(f).subscribe((d: SalaryAdvance[]) => this.todayAdvances = d.filter(a => this.toInputDate(a.sa_date) === date), onStaffError);
     this.istaffService.getStaffPurchases(f).subscribe((d: StaffPurchase[]) => this.todayPurchases = d.filter(p => this.toInputDate(p.stp_date) === date), onStaffError);
   }
+
+  /** Today's opening / closing per bank account (from the day's register). */
+  todayBanks: DailyCashBank[] = [];
+  todayBankOf(id: number): DailyCashBank | undefined { return this.todayBanks.find(b => b.dcb_account === id); }
+  get todayBankOpening(): number { return this.todayBanks.reduce((s, b) => s + (b.dcb_opening_balance || 0), 0); }
+  get todayBankTotal(): number { return this.shopBanks.reduce((s, b) => s + (b.ba_ledger_balance || 0), 0); }
 
   // Daily collection account of the shop (card / UPI received here; Daily Cash default)
   collectionAccount: number | null = null;
