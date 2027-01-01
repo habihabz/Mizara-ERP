@@ -87,6 +87,7 @@ IF COL_LENGTH('dbo.MoneyPots', 'mp_opening_denoms') IS NULL ALTER TABLE dbo.Mone
 IF COL_LENGTH('dbo.DailyCash', 'dc_opening_difference') IS NULL ALTER TABLE dbo.DailyCash ADD dc_opening_difference DECIMAL(14,2) NULL;   -- cash counted at day open − money book cash box balance (recalcCashOpening)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;                     -- pot the cash was taken from (NULL = cash box)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
+IF COL_LENGTH('dbo.Shops', 's_collection_account') IS NULL ALTER TABLE dbo.Shops ADD s_collection_account INT NULL;   -- daily collection account: card / UPI sales are received here (Daily Cash default)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_extra_pots') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_extra_pots NVARCHAR(MAX) NULL;  -- extra cash taken from other pots: JSON [{p: pot, a: amount}], part of pa_cash_taken
 IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}] (out of the from pot; into the to pot when me_to_denoms is NULL)
 IF COL_LENGTH('dbo.DailyCash', 'dc_savings_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_savings_denoms NVARCHAR(MAX) NULL;   -- notes moved to savings at day close (JSON [{t,d,c}])
@@ -713,10 +714,12 @@ BEGIN
     WHERE dc_shop = @shop AND dc_date < @date
     ORDER BY dc_date DESC;
 
+    -- The shop's daily collection account (Shops.s_collection_account), else the first current account.
     DECLARE @collection INT =
         (SELECT TOP 1 ba_id FROM dbo.BankAccounts
          WHERE ba_active_yn = 'Y' AND (ba_shop IS NULL OR ba_shop = @shop)
-         ORDER BY CASE WHEN ba_type = 'Current' THEN 0 ELSE 1 END, CASE WHEN ba_shop = @shop THEN 0 ELSE 1 END, ba_id);
+         ORDER BY CASE WHEN ba_id = (SELECT s_collection_account FROM dbo.Shops WHERE s_id = @shop) THEN 0 ELSE 1 END,
+                  CASE WHEN ba_type = 'Current' THEN 0 ELSE 1 END, CASE WHEN ba_shop = @shop THEN 0 ELSE 1 END, ba_id);
 
     DECLARE @cash_exp DECIMAL(14,2) = ISNULL((SELECT SUM(ex_amount) FROM dbo.Expenses
         WHERE ex_shop = @shop AND ex_date = @date AND ex_payment_mode = 'Cash' AND ex_pot IS NULL), 0);
@@ -1463,4 +1466,38 @@ DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT dc_id FROM dbo.DailyCash ORDER BY
 OPEN c; FETCH NEXT FROM c INTO @id;
 WHILE @@FETCH_STATUS = 0 BEGIN EXEC dbo.recalcDailyCash @id; FETCH NEXT FROM c INTO @id; END;
 CLOSE c; DEALLOCATE c;
+GO
+
+-- ─── Daily collection account of a shop (card / UPI sales are received here) ───
+-- get: id = account (0 = none), message = its name. set: @account 0 = none.
+CREATE OR ALTER PROCEDURE dbo.getShopCollectionAccount
+    @shop INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SELECT ISNULL(b.ba_id, 0) AS id, ISNULL(b.ba_name, N'') AS message
+    FROM (SELECT 1 AS x) o
+    LEFT JOIN dbo.Shops s ON s.s_id = @shop
+    LEFT JOIN dbo.BankAccounts b ON b.ba_id = s.s_collection_account AND b.ba_active_yn = 'Y';
+END;
+GO
+
+CREATE OR ALTER PROCEDURE dbo.setShopCollectionAccount
+    @shop    INT,
+    @account INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.Shops WHERE s_id = @shop)
+    BEGIN SELECT 0 AS id, 'Shop not found' AS message; RETURN; END;
+    SET @account = NULLIF(@account, 0);
+    IF @account IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.BankAccounts
+        WHERE ba_id = @account AND ba_active_yn = 'Y' AND (ba_shop IS NULL OR ba_shop = @shop))
+    BEGIN SELECT 0 AS id, 'Choose an active bank account of this shop' AS message; RETURN; END;
+    UPDATE dbo.Shops SET s_collection_account = @account WHERE s_id = @shop;
+    -- Today's open day follows the new account when it has none yet.
+    UPDATE dbo.DailyCash SET dc_collection_account = @account
+    WHERE dc_shop = @shop AND dc_status = 'Open' AND dc_collection_account IS NULL AND @account IS NOT NULL;
+    SELECT @shop AS id, 'Saved' AS message;
+END;
 GO

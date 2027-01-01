@@ -49,6 +49,23 @@ namespace Mizara_Erp.Server.Controllers
             return Ok(idc.createOrUpdateDailyCash(dailyCash, dailyCash.dc_upd_by ?? 0));
         }
 
+        /// <summary>The shop's daily collection account: { shop } → { id = account (0 none), message = name }.</summary>
+        [HttpPost("getCollectionAccount")]
+        [Authorize]
+        [MobileMenu("daily_cash")]
+        public IActionResult getCollectionAccount([FromBody] CollectionAccountInput input)
+        {
+            return Ok(idc.getShopCollectionAccount(input.shop));
+        }
+
+        [HttpPost("setCollectionAccount")]
+        [Authorize]
+        [MobileMenu("daily_cash")]
+        public IActionResult setCollectionAccount([FromBody] CollectionAccountInput input)
+        {
+            return Ok(idc.setShopCollectionAccount(input.shop, input.account));
+        }
+
         [HttpPost("deleteDailyCash")]
         [Authorize]
         [MobileMenu("daily_cash")]

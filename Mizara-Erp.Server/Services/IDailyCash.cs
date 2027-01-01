@@ -9,5 +9,7 @@ namespace Mizara_Erp.Server.Services
         List<DailyCashBank> getDailyCashBanks(DailyCashKey key);
         DbResult createOrUpdateDailyCash(DailyCash dailyCash, int user);
         DbResult deleteDailyCash(int id);
+        DbResult getShopCollectionAccount(int shop);
+        DbResult setShopCollectionAccount(int shop, int account);
     }
 }

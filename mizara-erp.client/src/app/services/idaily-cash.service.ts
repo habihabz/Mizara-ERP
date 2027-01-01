@@ -57,6 +57,15 @@ export class IDailyCashService {
     return this.http.post<DbResult>(this.apiUrl + "/createOrUpdateDailyCash", body);
   }
 
+  /** The shop's daily collection account: id = account (0 = none), message = its name. */
+  getCollectionAccount(shop: number): Observable<DbResult> {
+    return this.http.post<DbResult>(this.apiUrl + "/getCollectionAccount", { shop, account: 0 });
+  }
+
+  setCollectionAccount(shop: number, account: number): Observable<DbResult> {
+    return this.http.post<DbResult>(this.apiUrl + "/setCollectionAccount", { shop, account: account || 0 });
+  }
+
   deleteDailyCash(id: number): Observable<DbResult> {
     return this.http.post<DbResult>(this.apiUrl + "/deleteDailyCash", id);
   }

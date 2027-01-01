@@ -16,6 +16,20 @@ import { IShopService } from '../../services/ishop.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { ActionRendererComponent } from '../../directives/action.renderer';
+import { Expense, ExpenseFilter } from '../../models/expense.model';
+import { Employee } from '../../models/employee.model';
+import { BankAccount } from '../../models/bank-account.model';
+import { MasterData } from '../../models/master.data.model';
+import { RequestParms } from '../../models/requestParms';
+import { MoneyPot } from '../../models/money-book.model';
+import { SalaryAdvance, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
+import { IExpenseService } from '../../services/iexpense.service';
+import { IStaffSalaryService } from '../../services/istaff-salary.service';
+import { IEmployeeService } from '../../services/iemployee.service';
+import { IBankAccountService } from '../../services/ibank-account.service';
+import { IMasterDataService } from '../../services/imaster.data.service';
+import { IMoneyBookService } from '../../services/imoney-book.service';
+import { QbizoService } from '../../services/qbizo.service';
 declare var $: any;
 
 @Component({
@@ -52,7 +66,14 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     private router: Router,
     private snackBarService: SnackBarService,
     private idailyCashService: IDailyCashService,
-    private ishopService: IShopService
+    private ishopService: IShopService,
+    private iexpenseService: IExpenseService,
+    private istaffService: IStaffSalaryService,
+    private iemployeeService: IEmployeeService,
+    private ibankService: IBankAccountService,
+    private imasterDataService: IMasterDataService,
+    private imoneyBook: IMoneyBookService,
+    private qbizo: QbizoService
   ) {
     this.currentUser = iuserService.getCurrentUser();
     if (this.currentUser.u_id == 0) {
@@ -123,9 +144,11 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     this.subscription.add(this.idailyCashService.refresh$.subscribe(() => this.loadList()));
 
     this.ishopService.getShops().subscribe(
-      (data: Shop[]) => this.shops = data,
+      (data: Shop[]) => { this.shops = data; this.loadToday(); },
       (error: any) => this.log('getShops', error)
     );
+    this.subscription.add(this.idailyCashService.refresh$.subscribe(() => this.loadToday()));
+    this.loadLookups();
     // The new-day template carries the configured daily savings target.
     this.idailyCashService.getDailyCash(0, 0, null).subscribe(
       (d: DailyCash) => this.savingsTarget = d.dc_savings_target || 0,
@@ -178,25 +201,196 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   onFilterShopChange(value: any): void {
     this.filter.shop = +value || 0;
     this.loadList();
+    this.loadToday();
+  }
+
+  // ─── Today tab: today's day + today's expenses, salary advances and staff purchases ──
+  view: 'today' | 'history' = 'today';
+  today: DailyCash | null = null;
+  todayExpenses: Expense[] = [];
+  todayAdvances: SalaryAdvance[] = [];
+  todayPurchases: StaffPurchase[] = [];
+  staffNote = '';
+  employees: Employee[] = [];
+  bankAccounts: BankAccount[] = [];
+  categories: MasterData[] = [];
+  pots: MoneyPot[] = [];
+  get todayDate(): string { return format(new Date(), 'yyyy-MM-dd'); }
+  get todayShop(): number { return this.filter.shop || (this.shops.length ? this.shops[0].s_id : 0); }
+  get todayShopName(): string { return this.shops.find(s => s.s_id === this.todayShop)?.s_name || ''; }
+  get todayRow(): DailyCash | undefined { return this.today && this.today.dc_id > 0 ? this.today : undefined; }
+  get todayExpenseTotal(): number { return this.todayExpenses.reduce((s, e) => s + (e.ex_amount || 0), 0); }
+  get todayAdvanceTotal(): number { return this.todayAdvances.reduce((s, a) => s + (a.sa_amount || 0), 0); }
+  get todayPurchaseTotal(): number { return this.todayPurchases.reduce((s, p) => s + (p.stp_amount || 0), 0); }
+  get shopEmployees(): Employee[] {
+    return this.employees.filter(e => e.e_active_yn !== 'N')
+      .sort((a, b) => (+(b.e_shop === this.todayShop) - +(a.e_shop === this.todayShop)) || a.e_name.localeCompare(b.e_name));
+  }
+  get shopBanks(): BankAccount[] {
+    return this.bankAccounts.filter(b => b.ba_active_yn !== 'N' && (!b.ba_shop || b.ba_shop === this.todayShop));
+  }
+  get shopPots(): MoneyPot[] { return this.pots.filter(p => p.mp_shop === this.todayShop && p.mp_type !== 'Bank' && p.mp_active_yn !== 'N'); }
+  potLabel(id: number | null): string { return id ? (this.pots.find(p => p.mp_id === id)?.mp_name || 'Pot') : 'Cash box'; }
+
+  private loadLookups(): void {
+    this.iemployeeService.getEmployees().subscribe((d: Employee[]) => this.employees = d, (e: any) => this.log('getEmployees', e));
+    this.ibankService.getBankAccounts(0).subscribe((d: BankAccount[]) => this.bankAccounts = d, (e: any) => this.log('getBankAccounts', e));
+    const parms = new RequestParms();
+    parms.type = 'Expense Category';
+    this.imasterDataService.getMasterDatasByType(parms).subscribe(
+      (d: MasterData[]) => this.categories = d.filter(c => c.md_active_yn !== 'N'), (e: any) => this.log('getMasterDatasByType', e));
+    this.imoneyBook.getMoneyPots(0).subscribe((d: MoneyPot[]) => this.pots = d, (e: any) => this.log('getMoneyPots', e));
+  }
+
+  loadToday(): void {
+    const shop = this.todayShop, date = this.todayDate;
+    if (!shop) return;
+    this.idailyCashService.getDailyCash(0, shop, date).subscribe((d: DailyCash) => this.today = d, (e: any) => this.log('getDailyCash', e));
+    this.idailyCashService.getCollectionAccount(shop).subscribe((r: DbResult) => this.collectionAccount = r.id || null, (e: any) => this.log('getCollectionAccount', e));
+    this.iexpenseService.getExpenses(Object.assign(new ExpenseFilter(), { shop, from_date: date, to_date: date }))
+      .subscribe((d: Expense[]) => this.todayExpenses = d.filter(e => e.ex_payment_mode !== 'Purchase'), (e: any) => this.log('getExpenses', e));
+    const f = new StaffSalaryFilter();
+    f.shop = shop;
+    f.month = date.substring(0, 7);
+    this.staffNote = '';
+    const onStaffError = (e: any) => {
+      if (e?.status === 403) this.staffNote = 'Salary advances and staff purchases are only for supervisors.';
+      else this.log('getSalaryAdvances', e);
+    };
+    this.istaffService.getSalaryAdvances(f).subscribe((d: SalaryAdvance[]) => this.todayAdvances = d.filter(a => this.toInputDate(a.sa_date) === date), onStaffError);
+    this.istaffService.getStaffPurchases(f).subscribe((d: StaffPurchase[]) => this.todayPurchases = d.filter(p => this.toInputDate(p.stp_date) === date), onStaffError);
+  }
+
+  // Daily collection account of the shop (card / UPI received here; Daily Cash default)
+  collectionAccount: number | null = null;
+  saveCollectionAccount(): void {
+    this.idailyCashService.setCollectionAccount(this.todayShop, this.collectionAccount || 0).subscribe((r: DbResult) => {
+      if (r.id > 0) { this.snackBarService.showSuccess('Daily collection account saved'); this.loadToday(); }
+      else this.snackBarService.showError(r.message);
+    }, (e: any) => this.log('setCollectionAccount', e));
+  }
+
+  // ─── Bank closing balances filled in automatically at close ───
+  /** Accounts whose closing balance follows opening + today's collections / deposit / savings until typed over. */
+  autoBanks = new Set<number>();
+  expectedFor(b: DailyCashBank): number {
+    const d = this.dc, id = b.dcb_account;
+    let v = b.dcb_opening_balance || 0;
+    if (id === d.dc_collection_account) v += (d.dc_erp_bank || 0) - this.savingsFromBank;
+    if (id === d.dc_deposit_account) v += d.dc_bank_deposit || 0;
+    if (id === d.dc_savings_account) v += d.dc_savings || 0;
+    return this.round(v);
+  }
+  closingOf(b: DailyCashBank): number | null { return this.autoBanks.has(b.dcb_account) ? this.expectedFor(b) : b.dcb_closing_balance; }
+  setClosing(b: DailyCashBank, v: any): void {
+    this.autoBanks.delete(b.dcb_account);
+    b.dcb_closing_balance = v === '' || v == null ? null : +v;
+  }
+
+  // Expense
+  expense: Expense = new Expense();
+  addExpense(e?: Expense): void {
+    if (e && e.ex_id) {
+      this.expense = Object.assign(new Expense(), e, { ex_date: this.toInputDate(e.ex_date) });
+    } else {
+      this.expense = Object.assign(new Expense(), { ex_date: this.todayDate, ex_shop: this.todayShop, ex_payment_mode: 'Cash' });
+    }
+    $('#dcExpenseModal').modal('show');
+  }
+  saveExpense(): void {
+    const e = this.expense;
+    if (!e.ex_category) { this.snackBarService.showError('Select the category'); return; }
+    if (!e.ex_description?.trim()) { this.snackBarService.showError('Enter what it was for'); return; }
+    if (!((e.ex_amount || 0) > 0)) { this.snackBarService.showError('Amount must be more than zero'); return; }
+    if (e.ex_payment_mode === 'Bank' && !e.ex_account) { this.snackBarService.showError('Select the bank account'); return; }
+    this.iexpenseService.createOrUpdateExpense(e, this.currentUser.u_id).subscribe((r: DbResult) => {
+      if (r.message === 'Success') {
+        this.snackBarService.showSuccess('Expense saved');
+        $('#dcExpenseModal').modal('hide');
+        this.idailyCashService.refresh();
+      } else this.snackBarService.showError(r.message);
+    }, (err: any) => this.log('createOrUpdateExpense', err));
+  }
+
+  // Salary advance
+  advance: SalaryAdvance = new SalaryAdvance();
+  addAdvance(a?: SalaryAdvance): void {
+    this.advance = a && a.sa_id
+      ? Object.assign(new SalaryAdvance(), a, { sa_date: this.toInputDate(a.sa_date), sa_month: (a.sa_month || '').substring(0, 7) })
+      : Object.assign(new SalaryAdvance(), { sa_date: this.todayDate, sa_month: this.todayDate.substring(0, 7), sa_payment_mode: 'Cash' });
+    $('#dcAdvanceModal').modal('show');
+  }
+  saveAdvance(): void {
+    const a = this.advance;
+    if (!a.sa_employee) { this.snackBarService.showError('Select the staff member'); return; }
+    if (!((a.sa_amount || 0) > 0)) { this.snackBarService.showError('Amount must be more than zero'); return; }
+    if (a.sa_payment_mode === 'Bank' && !a.sa_account) { this.snackBarService.showError('Select the bank account'); return; }
+    a.sa_cre_by = this.currentUser.u_id;
+    const body = Object.assign(new SalaryAdvance(), a, { sa_month: a.sa_month ? a.sa_month + '-01' : null });
+    this.istaffService.createOrUpdateSalaryAdvance(body).subscribe((r: DbResult) => {
+      if (r.id > 0) {
+        this.snackBarService.showSuccess('Salary advance saved');
+        $('#dcAdvanceModal').modal('hide');
+        this.idailyCashService.refresh();
+      } else this.snackBarService.showError(r.message);
+    }, (err: any) => this.staffError(err, 'createOrUpdateSalaryAdvance'));
+  }
+
+  // Staff purchase
+  purchase: StaffPurchase = new StaffPurchase();
+  billCheck: { loading: boolean; error: string; bill: any } = { loading: false, error: '', bill: null };
+  addPurchase(p?: StaffPurchase): void {
+    this.purchase = p && p.stp_id
+      ? Object.assign(new StaffPurchase(), p, { stp_date: this.toInputDate(p.stp_date), stp_month: (p.stp_month || '').substring(0, 7), stp_bill_no: p.stp_bill_no || '' })
+      : Object.assign(new StaffPurchase(), { stp_date: this.todayDate, stp_month: this.todayDate.substring(0, 7) });
+    this.billCheck = { loading: false, error: '', bill: null };
+    $('#dcPurchaseModal').modal('show');
+  }
+  onBillNoChange(): void { this.purchase.stp_bill_id = null; this.billCheck = { loading: false, error: '', bill: null }; }
+  async findBill(): Promise<void> {
+    const no = (this.purchase.stp_bill_no || '').trim();
+    if (!no) { this.snackBarService.showError('Enter the bill number'); return; }
+    this.billCheck = { loading: true, error: '', bill: null };
+    const r = await this.qbizo.report('bill', { no });
+    const h = r.ok ? r.sets?.[0]?.[0] : null;
+    if (!r.ok) this.billCheck = { loading: false, error: r.message || 'Could not read the till', bill: null };
+    else if (!h) this.billCheck = { loading: false, error: `Bill ${no} was not found in the till`, bill: null };
+    else {
+      this.billCheck = { loading: false, error: '', bill: h };
+      this.purchase.stp_bill_id = +h.id;
+      this.purchase.stp_amount = +(+h.total).toFixed(2);
+      if (h.date) this.purchase.stp_date = String(h.date).substring(0, 10);
+    }
+  }
+  savePurchase(): void {
+    const p = this.purchase;
+    if (!p.stp_employee) { this.snackBarService.showError('Select the staff member'); return; }
+    if (!((p.stp_amount || 0) > 0)) { this.snackBarService.showError('Amount must be more than zero'); return; }
+    p.stp_cre_by = this.currentUser.u_id;
+    const body = Object.assign(new StaffPurchase(), p, { stp_month: p.stp_month ? p.stp_month + '-01' : null });
+    this.istaffService.createOrUpdateStaffPurchase(body).subscribe((r: DbResult) => {
+      if (r.id > 0) {
+        this.snackBarService.showSuccess('Staff purchase saved');
+        $('#dcPurchaseModal').modal('hide');
+        this.idailyCashService.refresh();
+      } else this.snackBarService.showError(r.message);
+    }, (err: any) => this.staffError(err, 'createOrUpdateStaffPurchase'));
+  }
+
+  private staffError(err: any, action: string): void {
+    if (err?.status === 403) this.snackBarService.showError('Only supervisors can enter salary advances and staff purchases');
+    else this.log(action, err);
   }
 
   // ─── Open / close / edit a day ───────────────────────────
   /** open = opening count window; close = closing window (separate, only for a day already opened). */
   mode: 'open' | 'close' = 'open';
 
-  /** Today's record for the chosen shop (Close Day is disabled until the day is opened). */
-  get todayRow(): DailyCash | undefined {
-    const today = format(new Date(), 'yyyy-MM-dd');
-    const shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
-    const rows = this.rows.filter(r => this.toInputDate(r.dc_date) === today && (!shop || r.dc_shop === shop));
-    return rows.length === 1 ? rows[0] : rows.find(r => r.dc_status !== 'Closed') || rows[0];
-  }
-
   openDay(): void {
     this.mode = 'open';
     const t = this.todayRow;
     if (t) { this.loadDay(t.dc_id, t.dc_shop, this.toInputDate(t.dc_date), true); return; }
-    const shop = this.filter.shop || (this.shops.length === 1 ? this.shops[0].s_id : 0);
+    const shop = this.todayShop;
     this.loadDay(0, shop, format(new Date(), 'yyyy-MM-dd'), true);
   }
 
@@ -236,6 +430,12 @@ export class DailyCashComponent implements OnInit, OnDestroy {
         // Money book cash box balance before this day (null before the money book starts).
         this.bookCash = day.dc_opening_difference != null ? (day.dc_opening_cash || 0) - day.dc_opening_difference : null;
         this.banks = banks;
+        // Close window: empty bank closings follow opening + what the account received today; no collection account yet → the shop's.
+        this.autoBanks = new Set(this.mode === 'close' && day.dc_status !== 'Closed'
+          ? banks.filter(b => b.dcb_closing_balance == null).map(b => b.dcb_account) : []);
+        if (this.mode === 'close' && !day.dc_collection_account && this.collectionAccount && banks.some(b => b.dcb_account === this.collectionAccount)) {
+          day.dc_collection_account = this.collectionAccount;
+        }
         this.denoms = this.buildDenoms(day.dc_opening_denoms, day.dc_closing_denoms, day.dc_savings_denoms, day.dc_deposit_denoms);
         $('#dc_shop').val(day.dc_shop || 0).trigger('change');
         this.loadingDay = false;
@@ -290,6 +490,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   get stageLabel(): string {
     return { new: 'New day', open: 'Open', closed: 'Closed' }[this.stage];
   }
+
+  headerDateOf(d: string): string { return d ? format(new Date(d + 'T00:00:00'), 'EEEE, dd MMM yyyy') : ''; }
 
   get headerDate(): string {
     return this.dc.dc_date ? format(new Date(this.dc.dc_date + 'T00:00:00'), 'EEE, dd MMM yyyy') : '';
@@ -358,8 +560,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   get bankClosing(): number | null {
-    if (this.banks.length === 0 || this.banks.some(b => b.dcb_closing_balance == null)) return null;
-    return this.banks.reduce((s, b) => s + (b.dcb_closing_balance || 0), 0);
+    if (this.banks.length === 0 || this.banks.some(b => this.closingOf(b) == null)) return null;
+    return this.banks.reduce((s, b) => s + (this.closingOf(b) || 0), 0);
   }
 
   get savingsFromCash(): number { return this.dc.dc_savings_source === 'Cash' ? (this.dc.dc_savings || 0) : 0; }
@@ -413,6 +615,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     const over = this.denoms.find(r => this.stays(r) < 0);
     if (over) { this.snackBarService.showError(`More ₹${over.d} moved than counted in the drawer`); return; }
     this.onMoveChange();
+    this.banks.forEach(b => { if (this.autoBanks.has(b.dcb_account)) b.dcb_closing_balance = this.expectedFor(b); });
     if ((d.dc_bank_deposit || 0) > 0 && !d.dc_deposit_account) {
       this.snackBarService.showError('Select the account the cash was deposited to'); return;
     }

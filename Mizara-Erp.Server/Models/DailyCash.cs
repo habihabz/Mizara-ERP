@@ -75,6 +75,12 @@ namespace Mizara_Erp.Server.Models
         public DateTime? to_date { get; set; }
     }
 
+    public class CollectionAccountInput
+    {
+        public int shop { get; set; }
+        public int account { get; set; }
+    }
+
     public class DailyCashKey
     {
         public int id { get; set; }

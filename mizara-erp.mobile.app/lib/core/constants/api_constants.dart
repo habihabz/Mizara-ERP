@@ -95,6 +95,8 @@ class ApiConstants {
   static const String dailyCashGetEndpoint = '/api/DailyCash/getDailyCash';
   static const String dailyCashBanksEndpoint = '/api/DailyCash/getDailyCashBanks';
   static const String dailyCashSaveEndpoint = '/api/DailyCash/createOrUpdateDailyCash';
+  static const String collectionAccountEndpoint = '/api/DailyCash/getCollectionAccount';
+  static const String collectionAccountSaveEndpoint = '/api/DailyCash/setCollectionAccount';
   static const String moneyEntryEndpoint = '/api/MoneyBook/getMoneyEntry';
   static const String moneyEntrySaveEndpoint = '/api/MoneyBook/createOrUpdateMoneyEntry';
   static const String moneyEntryDeleteEndpoint = '/api/MoneyBook/deleteMoneyEntry';

@@ -93,6 +93,14 @@ namespace Mizara_Erp.Server.Repository
             return result;
         }
 
+        public DbResult getShopCollectionAccount(int shop) =>
+            db.Set<DbResult>().FromSqlRaw("EXEC dbo.getShopCollectionAccount @shop", param("shop", SqlDbType.Int, shop))
+                .ToList().FirstOrDefault() ?? new DbResult();
+
+        public DbResult setShopCollectionAccount(int shop, int account) =>
+            db.Set<DbResult>().FromSqlRaw("EXEC dbo.setShopCollectionAccount @shop, @account",
+                param("shop", SqlDbType.Int, shop), param("account", SqlDbType.Int, account)).ToList().FirstOrDefault() ?? new DbResult();
+
         public DbResult deleteDailyCash(int id)
         {
             return db.Set<DbResult>().FromSqlRaw("EXEC dbo.deleteDailyCash @id",

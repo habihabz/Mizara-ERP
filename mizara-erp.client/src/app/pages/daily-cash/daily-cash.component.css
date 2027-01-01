@@ -321,3 +321,22 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 
 /* Open Day window: only the opening count and bank opening balances */
 .dc-mode-open .col-close { display: none; }
+
+/* Today tab */
+.dc-today { background: #fff; border: 1px solid #e3e8ee; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+.dc-today-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dc-today-head h4 { font-weight: 700; color: #2a3f54; }
+.dc-today-figs { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 12px 0; }
+.dc-today-figs > div { display: flex; flex-direction: column; min-width: 120px; }
+.dc-today-figs span { font-size: 12px; color: #73879c; }
+.dc-today-figs b { font-size: 18px; color: #2a3f54; }
+.dc-today-figs .diff-short b { color: #dc3545; }
+.dc-today-figs .diff-excess b { color: #fd7e14; }
+.dc-today-figs .diff-ok b { color: #28a745; }
+.dc-today-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dc-today-table td { vertical-align: middle; }
+.dc-today-table tr.clickable { cursor: pointer; }
+.dc-today-table tr.clickable:hover { background: #f4f8fb; }
+.dc-collection { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #2a3f54; }
+.dc-collection select { width: auto; min-width: 180px; }
+.dc-auto { background: #eefaf4 !important; font-style: italic; }

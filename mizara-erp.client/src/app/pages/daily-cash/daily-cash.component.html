@@ -9,20 +9,23 @@
     <div class="x_panel">
         <div class="x_content" style="display: block;">
             <div class="row mb-2 align-items-end">
-                <div class="col-md-2">
-                    <button class="btn btn-warning mb-1" (click)="openDay()"><i class="fa fa-sun-o"></i> Open Day</button>
-                    <button class="btn btn-success mb-1" (click)="closeToday()" [disabled]="!todayRow"
-                        [title]="todayRow ? 'Count the cash and close today' : 'Open the day first'"><i class="fa fa-moon-o"></i> Close Day</button>
-                </div>
                 <div class="col-md-3">
                     <label for="filterShop">Shop</label>
                     <select appSelect2 id="filterShop" class="form-control" name="filterShop"
                         (selectionChanged)="onFilterShopChange($event);">
-                        <option [value]="0">All Shops</option>
+                        <option [value]="0">{{ view === 'today' ? 'First shop' : 'All Shops' }}</option>
                         <option *ngFor="let s of shops" [value]="s.s_id">{{ s.s_name }}</option>
                     </select>
                 </div>
-                <div class="col-md-3">
+                <div class="col-md-5">
+                    <div class="btn-group mt-3" role="group" aria-label="View">
+                        <button type="button" class="btn" [ngClass]="view === 'today' ? 'btn-info' : 'btn-outline-info'" (click)="view = 'today'; loadToday()">
+                            <i class="fa fa-sun-o"></i> Today</button>
+                        <button type="button" class="btn" [ngClass]="view === 'history' ? 'btn-info' : 'btn-outline-info'" (click)="view = 'history'; loadList()">
+                            <i class="fa fa-history"></i> History</button>
+                    </div>
+                </div>
+                <div class="col-md-4" *ngIf="view === 'history'">
                     <label for="cashPeriod">Period</label>
                     <div class="input-group">
                         <div class="input-group-prepend"><span class="input-group-text"><i class="fa fa-calendar"></i></span></div>
@@ -30,11 +33,107 @@
                             [from]="filter.from_date" [to]="filter.to_date" (rangeChanged)="onRangeChange($event)">
                     </div>
                 </div>
-                <div class="col-md-4 text-right">
+            </div>
+
+            <!-- ═══ Today: only today's day, with the money going in and out today ═══ -->
+            <div *ngIf="view === 'today'">
+                <div class="dc-today">
+                    <div class="dc-today-head">
+                        <div>
+                            <h4 class="mb-0">{{ todayShopName }} · Today</h4>
+                            <small class="text-muted">{{ headerDateOf(todayDate) }}</small>
+                        </div>
+                        <span class="dc-status" [ngClass]="'st-' + (todayRow ? (todayRow.dc_status === 'Closed' ? 'closed' : 'open') : 'new')">
+                            {{ todayRow ? todayRow.dc_status : 'Not opened' }}</span>
+                    </div>
+                    <div class="dc-today-figs" *ngIf="today">
+                        <div><span>Opening cash</span><b>{{ todayRow ? (today.dc_opening_cash | number:'1.2-2') : '—' }}</b></div>
+                        <div><span>Cash expenses</span><b>{{ today.dc_expenses | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_purchase_cash"><span>Purchase money</span><b>{{ today.dc_purchase_cash | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_other_cash"><span>Salary &amp; other</span><b>{{ today.dc_other_cash | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_closing_cash != null"><span>Closing cash</span><b>{{ today.dc_closing_cash | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_cash_difference != null" [ngClass]="diffClass(today.dc_cash_difference)">
+                            <span>Cash difference</span><b>{{ today.dc_cash_difference | number:'1.2-2' }}</b></div>
+                    </div>
+                    <div class="dc-today-actions">
+                        <button class="btn btn-warning" (click)="openDay()">
+                            <i class="fa fa-sun-o"></i> {{ todayRow ? 'Edit Opening' : 'Open Day' }}</button>
+                        <button class="btn btn-success" (click)="closeToday()" [disabled]="!todayRow"
+                            [title]="todayRow ? 'Count the cash and close today' : 'Open the day first'">
+                            <i class="fa fa-moon-o"></i> {{ todayRow?.dc_status === 'Closed' ? 'Edit Day Close' : 'Close Day' }}</button>
+                        <small class="text-muted ml-2" *ngIf="!todayRow">Close Day is available after the day is opened.</small>
+                        <div class="dc-collection ml-auto">
+                            <label for="dcCollection" class="mb-0 mr-1"><i class="fa fa-university"></i> Daily collection account</label>
+                            <select id="dcCollection" class="form-control form-control-sm" [(ngModel)]="collectionAccount" name="dcCollection"
+                                (ngModelChange)="saveCollectionAccount()" title="Card / UPI sales are received in this account; Close Day adds them to its closing balance">
+                                <option [ngValue]="null">Not set</option>
+                                <option *ngFor="let b of shopBanks" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-lg-4">
+                        <div class="dc-card">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-money"></i> Expenses today</span>
+                                <button type="button" class="btn btn-sm btn-outline-danger" (click)="addExpense()"><i class="fa fa-plus"></i> Add expense</button>
+                            </div>
+                            <table class="table table-sm mb-0 dc-today-table">
+                                <tr *ngFor="let e of todayExpenses" (click)="addExpense(e)" class="clickable">
+                                    <td>{{ e.ex_category_name }}<small class="d-block text-muted">{{ e.ex_description }}{{ e.ex_paid_to ? ' · ' + e.ex_paid_to : '' }}</small></td>
+                                    <td class="text-muted small">{{ e.ex_payment_mode === 'Bank' ? (e.ex_account_name || 'Bank') : potLabel(e.ex_pot) }}</td>
+                                    <td class="text-right">{{ e.ex_amount | number:'1.2-2' }}</td>
+                                </tr>
+                                <tr *ngIf="todayExpenses.length === 0"><td colspan="3" class="text-muted text-center">No expenses today</td></tr>
+                                <tr *ngIf="todayExpenses.length" class="font-weight-bold"><td colspan="2">Total</td><td class="text-right">{{ todayExpenseTotal | number:'1.2-2' }}</td></tr>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="dc-card">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-user"></i> Salary advances today</span>
+                                <button type="button" class="btn btn-sm btn-outline-primary" (click)="addAdvance()"><i class="fa fa-plus"></i> Add advance</button>
+                            </div>
+                            <table class="table table-sm mb-0 dc-today-table">
+                                <tr *ngFor="let a of todayAdvances" (click)="addAdvance(a)" class="clickable">
+                                    <td>{{ a.sa_employee_name }}<small class="d-block text-muted">{{ a.sa_remarks }}</small></td>
+                                    <td class="text-muted small">{{ a.sa_payment_mode === 'Bank' ? (a.sa_account_name || 'Bank') : 'Cash' }}</td>
+                                    <td class="text-right">{{ a.sa_amount | number:'1.2-2' }}</td>
+                                </tr>
+                                <tr *ngIf="todayAdvances.length === 0"><td colspan="3" class="text-muted text-center">{{ staffNote || 'No advances today' }}</td></tr>
+                                <tr *ngIf="todayAdvances.length" class="font-weight-bold"><td colspan="2">Total</td><td class="text-right">{{ todayAdvanceTotal | number:'1.2-2' }}</td></tr>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="dc-card">
+                            <div class="dc-card-head">
+                                <span><i class="fa fa-shopping-bag"></i> Staff purchases today</span>
+                                <button type="button" class="btn btn-sm btn-outline-success" (click)="addPurchase()"><i class="fa fa-plus"></i> Add purchase</button>
+                            </div>
+                            <table class="table table-sm mb-0 dc-today-table">
+                                <tr *ngFor="let p of todayPurchases" (click)="addPurchase(p)" class="clickable">
+                                    <td>{{ p.stp_employee_name }}<small class="d-block text-muted">{{ p.stp_bill_no ? 'Bill ' + p.stp_bill_no : '' }} {{ p.stp_remarks }}</small></td>
+                                    <td class="text-right">{{ p.stp_amount | number:'1.2-2' }}</td>
+                                </tr>
+                                <tr *ngIf="todayPurchases.length === 0"><td colspan="2" class="text-muted text-center">{{ staffNote || 'No staff purchases today' }}</td></tr>
+                                <tr *ngIf="todayPurchases.length" class="font-weight-bold"><td>Total</td><td class="text-right">{{ todayPurchaseTotal | number:'1.2-2' }}</td></tr>
+                            </table>
+                            <small class="text-muted d-block px-2 pb-2">Staff purchases are deducted from salary; they do not change the cash.</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══ History: every day in a period ═══ -->
+            <div *ngIf="view === 'history'">
+                <div class="text-right mb-2">
                     <button type="button" class="btn btn-outline-secondary" (click)="onExport()"><i
                             class="fa fa-file-excel-o"></i> Export to Excel</button>
                 </div>
-            </div>
             <hr class="mt-2 mb-2">
 
             <div class="row mb-3 summary-row">
@@ -88,6 +187,7 @@
                         (modelUpdated)="onGridModelUpdated()">
                     </ag-grid-angular>
                 </div>
+            </div>
             </div>
         </div>
     </div>
@@ -306,7 +406,9 @@
                                         <td><input type="number" step="0.01" class="cnt"
                                                 [(ngModel)]="b.dcb_opening_balance" [name]="'bo' + i" [readonly]="mode === 'close'"></td>
                                         <td class="col-close"><input type="number" step="0.01" class="cnt"
-                                                [(ngModel)]="b.dcb_closing_balance" [name]="'bc' + i" placeholder="–"></td>
+                                                [ngModel]="closingOf(b)" (ngModelChange)="setClosing(b, $event)" [name]="'bc' + i" placeholder="–"
+                                                [class.dc-auto]="autoBanks.has(b.dcb_account)"
+                                                [title]="autoBanks.has(b.dcb_account) ? 'Filled in: opening + received today. Type the real balance to change it.' : ''"></td>
                                     </tr>
                                 </tbody>
                                 <tfoot>
@@ -477,6 +579,190 @@
                     <button type="button" class="btn btn-success" [disabled]="stage === 'new'" (click)="save(true)">
                         <i class="fa fa-lock"></i> {{ stage === 'closed' ? 'Save changes' : 'Close Day' }}</button>
                 </ng-container>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ═══ Quick entries from Daily Cash ═══ -->
+<div class="modal fade" id="dcExpenseModal" role="dialog" aria-labelledby="dcExpenseLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="dcExpenseLabel"><i class="fa fa-money"></i> {{ expense.ex_id ? 'Edit expense' : 'Add expense' }} · {{ todayShopName }}</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="dcx_date">Date</label>
+                        <input type="date" id="dcx_date" class="form-control" [(ngModel)]="expense.ex_date" name="dcx_date">
+                    </div>
+                    <div class="form-group col-6">
+                        <label for="dcx_cat">Category</label>
+                        <select id="dcx_cat" class="form-control" [(ngModel)]="expense.ex_category" name="dcx_cat">
+                            <option [ngValue]="null">Select…</option>
+                            <option *ngFor="let c of categories" [ngValue]="c.md_id">{{ c.md_name }}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="dcx_desc">For</label>
+                    <input type="text" id="dcx_desc" class="form-control" maxlength="300" [(ngModel)]="expense.ex_description" name="dcx_desc" placeholder="e.g. Tea for staff">
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="dcx_to">Paid to</label>
+                        <input type="text" id="dcx_to" class="form-control" maxlength="200" [(ngModel)]="expense.ex_paid_to" name="dcx_to">
+                    </div>
+                    <div class="form-group col-6">
+                        <label for="dcx_amt">Amount</label>
+                        <input type="number" id="dcx_amt" class="form-control" min="0" step="0.01" [(ngModel)]="expense.ex_amount" name="dcx_amt">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="dcx_mode">Paid by</label>
+                        <select id="dcx_mode" class="form-control" [(ngModel)]="expense.ex_payment_mode" name="dcx_mode">
+                            <option value="Cash">Cash</option>
+                            <option value="Bank">Bank</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-6" *ngIf="expense.ex_payment_mode === 'Cash'">
+                        <label for="dcx_pot">Paid from</label>
+                        <select id="dcx_pot" class="form-control" [(ngModel)]="expense.ex_pot" name="dcx_pot">
+                            <option [ngValue]="null">Cash box</option>
+                            <option *ngFor="let p of shopPots" [hidden]="p.mp_type === 'Cash'" [ngValue]="p.mp_id">{{ p.mp_type === 'Owner' ? 'My own money' : p.mp_name }}</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-6" *ngIf="expense.ex_payment_mode === 'Bank'">
+                        <label for="dcx_acc">Bank account</label>
+                        <select id="dcx_acc" class="form-control" [(ngModel)]="expense.ex_account" name="dcx_acc">
+                            <option [ngValue]="null">Select…</option>
+                            <option *ngFor="let b of shopBanks" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group mb-0">
+                    <label for="dcx_ref">Bill / reference</label>
+                    <input type="text" id="dcx_ref" class="form-control" maxlength="100" [(ngModel)]="expense.ex_reference" name="dcx_ref">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" (click)="saveExpense()"><i class="fa fa-save"></i> Save expense</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="dcAdvanceModal" role="dialog" aria-labelledby="dcAdvanceLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="dcAdvanceLabel"><i class="fa fa-user"></i> {{ advance.sa_id ? 'Edit salary advance' : 'Salary advance' }}</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="dca_emp">Staff member</label>
+                    <select id="dca_emp" class="form-control" [(ngModel)]="advance.sa_employee" name="dca_emp">
+                        <option [ngValue]="0">Select…</option>
+                        <option *ngFor="let e of shopEmployees" [ngValue]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="dca_date">Date</label>
+                        <input type="date" id="dca_date" class="form-control" [(ngModel)]="advance.sa_date" name="dca_date">
+                    </div>
+                    <div class="form-group col-6">
+                        <label for="dca_amt">Amount</label>
+                        <input type="number" id="dca_amt" class="form-control" min="0" step="0.01" [(ngModel)]="advance.sa_amount" name="dca_amt">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-6">
+                        <label for="dca_mode">Paid by</label>
+                        <select id="dca_mode" class="form-control" [(ngModel)]="advance.sa_payment_mode" name="dca_mode">
+                            <option value="Cash">Cash (cash box)</option>
+                            <option value="Bank">Bank</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-6" *ngIf="advance.sa_payment_mode === 'Bank'">
+                        <label for="dca_acc">Bank account</label>
+                        <select id="dca_acc" class="form-control" [(ngModel)]="advance.sa_account" name="dca_acc">
+                            <option [ngValue]="null">Select…</option>
+                            <option *ngFor="let b of shopBanks" [ngValue]="b.ba_id">{{ b.ba_name }}</option>
+                        </select>
+                    </div>
+                    <div class="form-group col-6">
+                        <label for="dca_month">Deduct from salary of</label>
+                        <input type="month" id="dca_month" class="form-control" [(ngModel)]="advance.sa_month" name="dca_month">
+                    </div>
+                </div>
+                <div class="form-group mb-0">
+                    <label for="dca_rem">Remarks</label>
+                    <input type="text" id="dca_rem" class="form-control" maxlength="300" [(ngModel)]="advance.sa_remarks" name="dca_rem">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" (click)="saveAdvance()"><i class="fa fa-save"></i> Save advance</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="dcPurchaseModal" role="dialog" aria-labelledby="dcPurchaseLabel" aria-hidden="true">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="dcPurchaseLabel"><i class="fa fa-shopping-bag"></i> {{ purchase.stp_id ? 'Edit staff purchase' : 'Staff purchase' }}</h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="dcp_emp">Staff member</label>
+                    <select id="dcp_emp" class="form-control" [(ngModel)]="purchase.stp_employee" name="dcp_emp">
+                        <option [ngValue]="0">Select…</option>
+                        <option *ngFor="let e of shopEmployees" [ngValue]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="dcp_bill">Bill number (from the till)</label>
+                    <div class="input-group">
+                        <input type="text" id="dcp_bill" class="form-control" maxlength="50" [(ngModel)]="purchase.stp_bill_no" name="dcp_bill" (ngModelChange)="onBillNoChange()">
+                        <div class="input-group-append">
+                            <button type="button" class="btn btn-outline-info" (click)="findBill()" [disabled]="billCheck.loading">
+                                <i class="fa" [ngClass]="billCheck.loading ? 'fa-spinner fa-spin' : 'fa-search'"></i> Find</button>
+                        </div>
+                    </div>
+                    <small class="text-danger" *ngIf="billCheck.error">{{ billCheck.error }}</small>
+                    <small class="text-success" *ngIf="billCheck.bill">Bill found: ₹{{ billCheck.bill.total | number:'1.2-2' }}</small>
+                </div>
+                <div class="form-row">
+                    <div class="form-group col-4">
+                        <label for="dcp_date">Date</label>
+                        <input type="date" id="dcp_date" class="form-control" [(ngModel)]="purchase.stp_date" name="dcp_date">
+                    </div>
+                    <div class="form-group col-4">
+                        <label for="dcp_amt">Amount</label>
+                        <input type="number" id="dcp_amt" class="form-control" min="0" step="0.01" [(ngModel)]="purchase.stp_amount" name="dcp_amt">
+                    </div>
+                    <div class="form-group col-4">
+                        <label for="dcp_month">Deduct from</label>
+                        <input type="month" id="dcp_month" class="form-control" [(ngModel)]="purchase.stp_month" name="dcp_month">
+                    </div>
+                </div>
+                <div class="form-group mb-0">
+                    <label for="dcp_rem">Remarks</label>
+                    <input type="text" id="dcp_rem" class="form-control" maxlength="300" [(ngModel)]="purchase.stp_remarks" name="dcp_rem">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-light" data-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-success" (click)="savePurchase()"><i class="fa fa-save"></i> Save purchase</button>
             </div>
         </div>
     </div>
