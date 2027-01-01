@@ -199,7 +199,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
 
   Widget _bankCard() {
     Map<String, dynamic>? day(int id) => _dayBanks.where((b) => Fmt.toInt(b['dcb_account']) == id).firstOrNull;
-    final opening = _dayBanks.fold(0.0, (s, b) => s + Fmt.toDouble(b['dcb_opening_balance']));
+    final opening = Fmt.toDouble(day(_collection ?? 0)?['dcb_opening_balance']);
     final erpBank = Fmt.toDouble(_todayRow?['dc_erp_bank']);
     Widget fig(String l, String v, {Color? c}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(l, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
@@ -212,10 +212,10 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
           Row(children: [
             const Icon(Icons.account_balance_rounded, color: AppTheme.primary, size: 20),
             const SizedBox(width: 6),
-            const Expanded(child: Text('Bank accounts', style: TextStyle(fontWeight: FontWeight.bold))),
+            const Expanded(child: Text('Collection bank account', style: TextStyle(fontWeight: FontWeight.bold))),
             Flexible(child: Text('Opening ${Fmt.money(opening, compact: true)}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600))),
           ]),
-          ..._bankAcc.map((b) {
+          ..._bankAcc.where((b) => Fmt.toInt(b['ba_id']) == _collection).map((b) {
             final id = Fmt.toInt(b['ba_id']);
             final d = day(id);
             final isCol = id == _collection;
@@ -395,7 +395,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                     ),
                   );
                 }),
-                if (_bankAcc.isNotEmpty) _bankCard(),
+                if (_bankAcc.any((b) => Fmt.toInt(b['ba_id']) == _collection)) _bankCard(),
                 const SizedBox(height: 6),
                 _entryCard(
                   'Expenses today', Icons.receipt_long_rounded, AppTheme.danger, 'Add',

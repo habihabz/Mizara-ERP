@@ -29,17 +29,23 @@ mixin _FormBits<T extends StatefulWidget> on State<T> {
     final staff = context.watch<StaffProvider>();
     final list = staff.activeStaff;
     final current = staff.byId(value);
+    // Tap → search sheet: type to filter the staff list instantly.
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: DropdownButtonFormField<int>(
-        initialValue: value == 0 ? null : value,
-        isExpanded: true,
-        decoration: dec('Staff *'),
-        items: [
-          if (current != null && !current.active) DropdownMenuItem(value: current.id, child: Text(current.name)),
-          ...list.map((s) => DropdownMenuItem(value: s.id, child: Text('${s.name}  (${s.payType})'))),
-        ],
-        onChanged: (v) => onChanged(v ?? 0),
+      child: InkWell(
+        onTap: () async {
+          final picked = await showModalBottomSheet<int>(
+            context: context,
+            isScrollControlled: true,
+            builder: (ctx) => _StaffSearchSheet(names: [for (final s in list) (s.id, s.name, s.payType)]),
+          );
+          if (picked != null) onChanged(picked);
+        },
+        child: InputDecorator(
+          decoration: dec('Staff *').copyWith(suffixIcon: const Icon(Icons.search)),
+          child: Text(current == null ? 'Tap to search staff' : current.name,
+              style: TextStyle(color: current == null ? AppTheme.textSecondary : null), overflow: TextOverflow.ellipsis),
+        ),
       ),
     );
   }
@@ -576,4 +582,51 @@ class _StaffPurchaseFormScreenState extends State<StaffPurchaseFormScreen> with 
           Expanded(child: Text(text, style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w600))),
         ]),
       );
+}
+
+/// Staff list with instant search (name); pops the chosen staff id.
+class _StaffSearchSheet extends StatefulWidget {
+  final List<(int, String, String)> names;
+  const _StaffSearchSheet({required this.names});
+
+  @override
+  State<_StaffSearchSheet> createState() => _StaffSearchSheetState();
+}
+
+class _StaffSearchSheetState extends State<_StaffSearchSheet> {
+  String _q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _q.trim().toLowerCase();
+    final list = widget.names.where((s) => q.isEmpty || s.$2.toLowerCase().contains(q)).toList();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.7,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+            child: TextField(
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'Type to search staff…', prefixIcon: Icon(Icons.search), isDense: true, border: OutlineInputBorder()),
+              onChanged: (v) => setState(() => _q = v),
+            ),
+          ),
+          Expanded(
+            child: list.isEmpty
+                ? const Center(child: Text('No staff found'))
+                : ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (_, i) => ListTile(
+                      title: Text(list[i].$2),
+                      subtitle: Text(list[i].$3),
+                      onTap: () => Navigator.pop(context, list[i].$1),
+                    ),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
 }

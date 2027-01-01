@@ -48,7 +48,7 @@
                     </div>
                     <div class="dc-today-figs" *ngIf="today">
                         <div><span>Opening cash</span><b>{{ todayRow ? (today.dc_opening_cash | number:'1.2-2') : '—' }}</b></div>
-                        <div *ngIf="todayBanks.length"><span>Bank opening</span><b>{{ todayBankOpening | number:'1.2-2' }}</b></div>
+                        <div *ngIf="collectionBank"><span>Bank opening</span><b>{{ todayBankOf(collectionBank.ba_id) ? (todayBankOf(collectionBank.ba_id)!.dcb_opening_balance | number:'1.2-2') : '—' }}</b></div>
                         <div><span>Cash expenses</span><b>{{ today.dc_expenses | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_purchase_cash"><span>Purchase money</span><b>{{ today.dc_purchase_cash | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_other_cash"><span>Salary &amp; other</span><b>{{ today.dc_other_cash | number:'1.2-2' }}</b></div>
@@ -75,13 +75,12 @@
                 </div>
 
                 <!-- Bank accounts of the shop: details and balances today -->
-                <div class="dc-card" *ngIf="shopBanks.length">
+                <div class="dc-card" *ngIf="collectionBank as cb">
                     <div class="dc-card-head">
-                        <span><i class="fa fa-university"></i> Bank accounts</span>
-                        <small class="text-muted">Book balance now ₹ {{ todayBankTotal | number:'1.2-2' }}</small>
+                        <span><i class="fa fa-university"></i> Collection bank account</span>
                     </div>
                     <div class="dc-banks-today">
-                        <div class="dc-bank-tile" *ngFor="let b of shopBanks" [class.is-collection]="b.ba_id === collectionAccount">
+                        <div class="dc-bank-tile" *ngFor="let b of [cb]" [class.is-collection]="b.ba_id === collectionAccount">
                             <div class="bt-head">
                                 <b>{{ b.ba_name }}</b>
                                 <span class="acc-type" [class.sav]="b.ba_type === 'Savings'">{{ b.ba_type }}</span>
@@ -695,9 +694,10 @@
             <div class="modal-body">
                 <div class="form-group">
                     <label for="dca_emp">Staff member</label>
-                    <select id="dca_emp" class="form-control" [(ngModel)]="advance.sa_employee" name="dca_emp">
-                        <option [ngValue]="0">Select…</option>
-                        <option *ngFor="let e of shopEmployees" [ngValue]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
+                    <select appSelect2 id="dca_emp" class="form-control" name="dca_emp" [options]="{ placeholder: 'Type to search staff…' }"
+                        (selectionChanged)="advance.sa_employee = +$event || 0">
+                        <option value=""></option>
+                        <option *ngFor="let e of shopEmployees" [value]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
                     </select>
                 </div>
                 <div class="form-row">
@@ -753,9 +753,10 @@
             <div class="modal-body">
                 <div class="form-group">
                     <label for="dcp_emp">Staff member</label>
-                    <select id="dcp_emp" class="form-control" [(ngModel)]="purchase.stp_employee" name="dcp_emp">
-                        <option [ngValue]="0">Select…</option>
-                        <option *ngFor="let e of shopEmployees" [ngValue]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
+                    <select appSelect2 id="dcp_emp" class="form-control" name="dcp_emp" [options]="{ placeholder: 'Type to search staff…' }"
+                        (selectionChanged)="purchase.stp_employee = +$event || 0">
+                        <option value=""></option>
+                        <option *ngFor="let e of shopEmployees" [value]="e.e_id">{{ e.e_name }}{{ e.e_code ? ' (' + e.e_code + ')' : '' }}</option>
                     </select>
                 </div>
                 <div class="form-group">

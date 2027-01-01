@@ -266,8 +266,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   /** Today's opening / closing per bank account (from the day's register). */
   todayBanks: DailyCashBank[] = [];
   todayBankOf(id: number): DailyCashBank | undefined { return this.todayBanks.find(b => b.dcb_account === id); }
-  get todayBankOpening(): number { return this.todayBanks.reduce((s, b) => s + (b.dcb_opening_balance || 0), 0); }
-  get todayBankTotal(): number { return this.shopBanks.reduce((s, b) => s + (b.ba_ledger_balance || 0), 0); }
+  /** Only the chosen daily collection account is shown on the Today page. */
+  get collectionBank(): BankAccount | undefined { return this.shopBanks.find(b => b.ba_id === this.collectionAccount); }
 
   // Daily collection account of the shop (card / UPI received here; Daily Cash default)
   collectionAccount: number | null = null;
@@ -327,6 +327,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
       ? Object.assign(new SalaryAdvance(), a, { sa_date: this.toInputDate(a.sa_date), sa_month: (a.sa_month || '').substring(0, 7) })
       : Object.assign(new SalaryAdvance(), { sa_date: this.todayDate, sa_month: this.todayDate.substring(0, 7), sa_payment_mode: 'Cash' });
     $('#dcAdvanceModal').modal('show');
+    setTimeout(() => $('#dca_emp').val(this.advance.sa_employee || '').trigger('change'));
   }
   saveAdvance(): void {
     const a = this.advance;
@@ -353,6 +354,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
       : Object.assign(new StaffPurchase(), { stp_date: this.todayDate, stp_month: this.todayDate.substring(0, 7) });
     this.billCheck = { loading: false, error: '', bill: null };
     $('#dcPurchaseModal').modal('show');
+    setTimeout(() => $('#dcp_emp').val(this.purchase.stp_employee || '').trigger('change'));
   }
   onBillNoChange(): void { this.purchase.stp_bill_id = null; this.billCheck = { loading: false, error: '', bill: null }; }
   async findBill(): Promise<void> {
