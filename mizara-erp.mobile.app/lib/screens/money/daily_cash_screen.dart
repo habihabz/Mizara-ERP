@@ -58,6 +58,40 @@ double _sum(Map<String, int> m) => _denoms.fold(0.0, (s, d) => s + (m[_key(d)] ?
 
 String _day(dynamic v) => Fmt.str(v).length >= 10 ? Fmt.str(v).substring(0, 10) : Fmt.str(v);
 
+/// Until 6 in the morning the evening's day is still being closed.
+bool isCashNight(DateTime now) => now.hour < 6;
+
+/// The day Daily Cash starts on, and the last earlier day still open ('' = none). Same rule as the web page:
+/// after midnight it is yesterday while that is open and today has not been opened; otherwise today.
+(String day, String pending) chooseCashDay(DateTime now, List<Map<String, dynamic>> rows) {
+  final today = Fmt.apiDate(now);
+  final yesterday = Fmt.apiDate(DateTime(now.year, now.month, now.day - 1));
+  final open = rows.where((r) => Fmt.str(r['dc_status']) == 'Open').map((r) => _day(r['dc_date'])).where((d) => d.isNotEmpty && d.compareTo(today) < 0).toList()..sort();
+  final pending = open.isEmpty ? '' : open.last;
+  final todayOpened = rows.any((r) => _day(r['dc_date']) == today);
+  return (isCashNight(now) && !todayOpened && pending == yesterday ? yesterday : today, pending);
+}
+
+/// Money in hand at the end of a day: every cash pot + bank account, not the owner's money. start + sales − expenses + other = total.
+typedef HandTotal = ({double start, double sales, double expenses, double other, double cash, double bank, double total});
+
+/// From getMoneyBook for one day; null before the money book starts. Same rule as the web page (handTotal).
+HandTotal? handTotal(String day, List pots, List rows) {
+  final own = pots.where((p) => Fmt.str(p['mp_type']) != 'Owner' && _day(p['mp_opening_date']).compareTo(day) <= 0).toList();
+  if (own.isEmpty) return null;
+  final ids = own.map((p) => Fmt.toInt(p['mp_id'])).toSet();
+  double r(double v) => (v * 100).round() / 100;
+  double sum(Iterable a, double Function(dynamic) f) => r(a.fold(0.0, (s, x) => s + f(x)));
+  double net(dynamic m) => Fmt.toDouble(m['mv_in']) - Fmt.toDouble(m['mv_out']);
+  final mine = rows.where((m) => ids.contains(Fmt.toInt(m['mp_id']))).toList();
+  final start = sum(own, (p) => Fmt.toDouble(p['mp_bf']));
+  final sales = sum(mine.where((m) => Fmt.str(m['mv_source_type']) == 'DailyCash' && Fmt.toInt(m['mv_sort']) == 1), net);
+  final expenses = sum(mine.where((m) => Fmt.str(m['mv_source_type']) == 'Expense'), (m) => -net(m));
+  final cash = sum(own.where((p) => Fmt.str(p['mp_type']) != 'Bank'), (p) => Fmt.toDouble(p['mp_balance']));
+  final bank = sum(own.where((p) => Fmt.str(p['mp_type']) == 'Bank'), (p) => Fmt.toDouble(p['mp_balance']));
+  return (start: start, sales: sales, expenses: expenses, other: r(cash + bank - start - sales + expenses), cash: cash, bank: bank, total: r(cash + bank));
+}
+
 // ═══════════════════════════ List of days ═══════════════════════════
 
 /// Daily Cash: open the day (opening count), close it on its own screen (only once opened), edit either.
@@ -68,33 +102,89 @@ class DailyCashScreen extends StatefulWidget {
   State<DailyCashScreen> createState() => _DailyCashScreenState();
 }
 
-class _DailyCashScreenState extends State<DailyCashScreen> {
+class _DailyCashScreenState extends State<DailyCashScreen> with WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _shops = [];
   int _shop = 0;
   List<Map<String, dynamic>> _rows = [];
-  // Today's money in / out entered from here
+  // The day's money in / out entered from here
   List<Map<String, dynamic>> _expenses = [];
   List<AdvanceEntry> _advances = [];
   List<StaffPurchaseEntry> _purchases = [];
   String _staffNote = '';
   int? _collection; // the shop's daily collection account
   List<Map<String, dynamic>> _bankAcc = [];   // bank accounts of the shop (details, book balance)
-  List<Map<String, dynamic>> _dayBanks = [];  // today's opening / closing per account
+  List<Map<String, dynamic>> _dayBanks = [];  // the day's opening / closing per account
+  List<Map<String, dynamic>> _moves = [];     // the rest of the day from the money book (salary, purchases, transfers…)
+
+  /// The day shown (yyyy-MM-dd): open / close day and new entries go to it.
+  String _date = Fmt.apiDate(DateTime.now());
+  String _pending = '';     // last earlier day still open
+  bool _chosen = false;     // picked by the user: kept until the morning
+  String _clock = '';
+  Map<String, dynamic>? _oldRow; // the day shown when it is older than the recent days
+  final _scroll = ScrollController();
+
+  HandTotal? _hand;          // cash + bank at the end of the day shown
+  bool _handSteps = false;   // the day's sums are known (needs the Money Book screen)
 
   String get _today => Fmt.apiDate(DateTime.now());
-  Map<String, dynamic>? get _todayRow {
-    for (final r in _rows) {
-      if (_day(r['dc_date']) == _today) return r;
+  bool get _isToday => _date == _today;
+  DateTime get _dateValue => DateTime.parse(_date);
+  String get _word => _isToday ? 'today' : 'on ${Fmt.day(_date)}';
+  Map<String, dynamic>? get _dayRow {
+    for (final r in [..._rows, ?_oldRow]) {
+      if (_day(r['dc_date']) == _date) return r;
     }
     return null;
+  }
+
+  String _clockState() {
+    final n = DateTime.now();
+    return '${Fmt.apiDate(n)}${isCashNight(n)}';
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _init();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// The app was left open over midnight or until the morning: look again which day to show.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _clock.isNotEmpty && _clock != _clockState()) _load();
+  }
+
+  void _clearDay() {
+    _expenses = []; _advances = []; _purchases = []; _dayBanks = []; _moves = []; _oldRow = null; _hand = null;
+  }
+
+  /// Show another day (arrows, calendar, recent days).
+  void _goTo(String date) {
+    if (date.compareTo(_today) > 0) return;
+    setState(() { _date = date; _chosen = date != _today; _clearDay(); });
+    _loadDay();
+    if (_scroll.hasClients) _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+  }
+
+  void _move(int days) {
+    final d = _dateValue;
+    _goTo(Fmt.apiDate(DateTime(d.year, d.month, d.day + days)));
+  }
+
+  Future<void> _pickDate() async {
+    final d = await showDatePicker(context: context, initialDate: _dateValue, firstDate: DateTime(2020), lastDate: DateTime.now());
+    if (d != null) _goTo(Fmt.apiDate(d));
   }
 
   Future<void> _init() async {
@@ -120,45 +210,90 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
       });
       _rows = (j as List).map((e) => Map<String, dynamic>.from(e)).toList()
         ..sort((a, b) => _day(b['dc_date']).compareTo(_day(a['dc_date'])));
+      final clock = _clockState();
+      final (day, pending) = chooseCashDay(DateTime.now(), _rows);
+      _pending = pending;
+      if (_clock != clock) {
+        if (!isCashNight(DateTime.now())) _chosen = false;
+        if (!_chosen && _date != day) { _date = day; _clearDay(); }
+        _clock = clock;
+      }
       if (mounted) setState(() => _loading = false);
-      _loadToday();
+      _loadDay();
     } catch (e) {
       if (mounted) setState(() { _error = e.toString(); _loading = false; });
     }
   }
 
-  /// Today's expenses, salary advances and staff purchases + the collection account (each may fail on its own).
-  Future<void> _loadToday() async {
-    final t = _today;
+  /// The day's expenses, salary advances, staff purchases and other money + the collection account (each may fail on its own).
+  Future<void> _loadDay() async {
+    final t = _date, shop = _shop;
+    // An answer for a day or shop the user has already left is dropped.
+    bool here() => mounted && _date == t && _shop == shop;
     if (mounted) context.read<PurchaseProvider>().loadLookups();
     try {
       final e = await _post(ApiConstants.expenseListEndpoint,
           {'shop': _shop, 'category': 0, 'payment_mode': '', 'account': 0, 'from_date': t, 'to_date': t});
+      if (!here()) return;
       _expenses = (e as List).map((x) => Map<String, dynamic>.from(x)).where((x) => Fmt.str(x['ex_payment_mode']) != 'Purchase').toList();
     } catch (_) {}
     try {
       final b = await _post(ApiConstants.bankAccountsEndpoint, _shop);
+      if (!here()) return;
       _bankAcc = (b as List).map((x) => Map<String, dynamic>.from(x))
           .where((x) => Fmt.str(x['ba_active_yn']) != 'N' && (x['ba_shop'] == null || Fmt.toInt(x['ba_shop']) == _shop)).toList();
       final d = await _post(ApiConstants.dailyCashBanksEndpoint, {'id': 0, 'shop': _shop, 'date': t});
+      if (!here()) return;
       _dayBanks = (d as List).map((x) => Map<String, dynamic>.from(x)).toList();
     } catch (_) {}
     try {
       final c = await _post(ApiConstants.collectionAccountEndpoint, {'shop': _shop, 'account': 0});
+      if (!here()) return;
       final id = Fmt.toInt(c['id']);
       _collection = id > 0 ? id : null;
     } catch (_) {}
+    if (!here()) return;
     _staffNote = '';
     try {
       final f = {'employee': 0, 'shop': _shop, 'month': t.substring(0, 7)};
       final a = await _post(ApiConstants.salaryAdvancesEndpoint, f);
+      if (!here()) return;
       _advances = (a as List).map((x) => AdvanceEntry.fromJson(Map<String, dynamic>.from(x))).where((x) => Fmt.apiDate(x.date) == t).toList();
       final p = await _post(ApiConstants.staffPurchasesEndpoint, f);
+      if (!here()) return;
       _purchases = (p as List).map((x) => StaffPurchaseEntry.fromJson(Map<String, dynamic>.from(x))).where((x) => Fmt.apiDate(x.date) == t).toList();
     } catch (_) {
+      if (!here()) return;
       _staffNote = 'Salary advances and staff purchases are for supervisors.';
     }
-    if (mounted) setState(() {});
+    setState(() {});
+    // Days older than the recent list
+    if (_dayRow == null && t.compareTo(Fmt.apiDate(DateTime.now().subtract(const Duration(days: 45)))) < 0) {
+      try {
+        final r = await _post(ApiConstants.dailyCashListEndpoint, {'shop': shop, 'from_date': t, 'to_date': t});
+        if (!here()) return;
+        if ((r as List).isNotEmpty) setState(() => _oldRow = Map<String, dynamic>.from(r.first));
+      } catch (_) {}
+    }
+    // Total in hand, and the rest of the day. Needs the Money Book screen; without it only today's balances are known.
+    try {
+      final m = await _post(ApiConstants.moneyBookEndpoint, {'shop': shop, 'pot': 0, 'from_date': t, 'to_date': t});
+      if (!here()) return;
+      setState(() {
+        _hand = handTotal(t, m['pots'] as List, m['rows'] as List);
+        _handSteps = true;
+        // Names salaries, so only for those who may see the advances.
+        _moves = _staffNote.isNotEmpty ? [] : (m['rows'] as List).map((x) => Map<String, dynamic>.from(x))
+          .where((x) => Fmt.str(x['mv_source_type']) != 'Expense' && Fmt.str(x['mv_type']) != 'Salary advance').toList();
+      });
+    } catch (_) {
+      if (!here() || !_isToday) return;
+      try {
+        final p = await _post(ApiConstants.moneyPotsEndpoint, {'shop': shop});
+        if (!here()) return;
+        setState(() { _hand = handTotal(t, p as List, const []); _handSteps = false; });
+      } catch (_) {}
+    }
   }
 
   Future<void> _saveCollection(int? id) async {
@@ -188,7 +323,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
               TextButton.icon(onPressed: onAdd, icon: const Icon(Icons.add, size: 18), label: Text(addLabel)),
             ]),
             ...rows,
-            if (rows.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(note ?? 'None today', style: const TextStyle(color: AppTheme.textSecondary))),
+            if (rows.isEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Text(note ?? 'None $_word', style: const TextStyle(color: AppTheme.textSecondary))),
             if (rows.isNotEmpty) ...[
               const Divider(height: 12),
               Row(children: [const Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.bold))), Text(Fmt.money(total), style: const TextStyle(fontWeight: FontWeight.bold))]),
@@ -197,10 +332,48 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
         ),
       );
 
+  Widget _handCard(HandTotal h) {
+    Widget line(String l, double v, {Color? c}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            Expanded(child: Text(l, style: const TextStyle(color: AppTheme.textSecondary))),
+            Text(Fmt.money(v), style: TextStyle(fontWeight: FontWeight.w600, color: c)),
+          ]),
+        );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Total in hand ${_isToday ? 'now' : _word}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(Fmt.money(h.total), style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: AppTheme.success)),
+          ),
+          const SizedBox(height: 4),
+          line('Cash', h.cash),
+          line('Bank', h.bank),
+          if (_handSteps) ...[
+            const Divider(height: 12),
+            line('Start of day', h.start),
+            line('+ Sales', h.sales, c: AppTheme.success),
+            line('− Expenses', h.expenses, c: AppTheme.danger),
+            line(h.other < 0 ? '− Salary, purchases & other' : '+ Other', h.other.abs()),
+          ],
+          if (Fmt.str(_dayRow?['dc_status']) != 'Closed' && h.sales == 0)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text("The day's sales are added when the day is closed.", style: TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+            ),
+        ]),
+      ),
+    );
+  }
+
   Widget _bankCard() {
     Map<String, dynamic>? day(int id) => _dayBanks.where((b) => Fmt.toInt(b['dcb_account']) == id).firstOrNull;
     final opening = Fmt.toDouble(day(_collection ?? 0)?['dcb_opening_balance']);
-    final erpBank = Fmt.toDouble(_todayRow?['dc_erp_bank']);
+    final erpBank = Fmt.toDouble(_dayRow?['dc_erp_bank']);
     Widget fig(String l, String v, {Color? c}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(l, style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary)),
           Text(v, style: TextStyle(fontWeight: FontWeight.bold, color: c)),
@@ -238,10 +411,10 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                 if (sub.isNotEmpty) Text(sub, style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
                 const SizedBox(height: 6),
                 Wrap(spacing: 18, runSpacing: 6, children: [
-                  fig('Opening today', d == null ? '—' : Fmt.money(d['dcb_opening_balance'], compact: true)),
-                  if (isCol && erpBank > 0) fig('Card / UPI today', '+${Fmt.money(erpBank, compact: true)}', c: AppTheme.success),
-                  if (d != null && d['dcb_closing_balance'] != null) fig('Closing today', Fmt.money(d['dcb_closing_balance'], compact: true)),
-                  fig('Book balance', Fmt.money(b['ba_ledger_balance'], compact: true)),
+                  fig('Opening $_word', d == null ? '—' : Fmt.money(d['dcb_opening_balance'], compact: true)),
+                  if (isCol && erpBank > 0) fig('Card / UPI $_word', '+${Fmt.money(erpBank, compact: true)}', c: AppTheme.success),
+                  if (d != null && d['dcb_closing_balance'] != null) fig('Closing $_word', Fmt.money(d['dcb_closing_balance'], compact: true)),
+                  fig(_isToday ? 'Book balance' : 'Book balance now', Fmt.money(b['ba_ledger_balance'], compact: true)),
                 ]),
               ]),
             );
@@ -268,7 +441,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
       );
 
   Future<void> _openDay(bool close, {Map<String, dynamic>? row}) async {
-    final r = row ?? _todayRow;
+    final r = row ?? _dayRow;
     if (close && r == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Open the day first')));
       return;
@@ -278,7 +451,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
         close: close,
         id: r == null ? 0 : Fmt.toInt(r['dc_id']),
         shop: r == null ? _shop : Fmt.toInt(r['dc_shop']),
-        date: r == null ? _today : _day(r['dc_date']),
+        date: r == null ? _date : _day(r['dc_date']),
       ),
     ));
     if (saved == true) _load();
@@ -291,6 +464,11 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(title: Text(Fmt.day(r['dc_date']), style: const TextStyle(fontWeight: FontWeight.bold))),
+          ListTile(
+            leading: const Icon(Icons.list_alt_rounded, color: AppTheme.primary),
+            title: const Text('Show this day'),
+            onTap: () { Navigator.pop(ctx); _goTo(_day(r['dc_date'])); },
+          ),
           ListTile(
             leading: const Icon(Icons.wb_sunny_outlined, color: Colors.orange),
             title: const Text('Edit opening'),
@@ -308,7 +486,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final t = _todayRow;
+    final t = _dayRow;
     final status = t == null ? 'Not opened' : Fmt.str(t['dc_status']);
     return Scaffold(
       appBar: AppBar(title: const Text('Daily Cash'), actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))]),
@@ -316,7 +494,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
           ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
           : RefreshIndicator(
               onRefresh: _load,
-              child: ListView(padding: const EdgeInsets.all(12), children: [
+              child: ListView(controller: _scroll, padding: const EdgeInsets.all(12), children: [
                 if (_shops.length > 1)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -325,28 +503,63 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                       isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Shop', isDense: true, border: OutlineInputBorder()),
                       items: _shops.map((s) => DropdownMenuItem(value: Fmt.toInt(s['s_id']), child: Text(Fmt.str(s['s_name'])))).toList(),
-                      onChanged: (v) { if (v != null) { _shop = v; _load(); } },
+                      onChanged: (v) { if (v != null) { _shop = v; _rows = []; _clearDay(); if (!_chosen) _clock = ''; _load(); } },
                     ),
                   ),
+                if (_pending.isNotEmpty && _pending != _date)
+                  Card(
+                    color: Colors.orange.shade50,
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.nights_stay_outlined, color: Colors.orange.shade800),
+                      title: Text('${Fmt.day(_pending)} is not closed yet', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      trailing: TextButton(onPressed: () => _goTo(_pending), child: const Text('Go to it')),
+                    ),
+                  ),
+                Row(children: [
+                  IconButton(onPressed: () => _move(-1), tooltip: 'Previous day', icon: const Icon(Icons.chevron_left)),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _pickDate,
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(Fmt.day(_date), overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  IconButton(onPressed: _isToday ? null : () => _move(1), tooltip: 'Next day', icon: const Icon(Icons.chevron_right)),
+                  if (!_isToday) TextButton(onPressed: () => _goTo(_today), child: const Text('Today')),
+                ]),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(14),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       Row(children: [
-                        const Text('Today', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                        Text(_isToday ? 'Today' : 'This day', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
                         const SizedBox(width: 8),
                         _StatusChip(status),
                         const Spacer(),
-                        Flexible(child: Text(Fmt.day(_today), style: const TextStyle(color: AppTheme.textSecondary), overflow: TextOverflow.ellipsis)),
+                        Flexible(child: Text(Fmt.day(_date), style: const TextStyle(color: AppTheme.textSecondary), overflow: TextOverflow.ellipsis)),
                       ]),
                       if (t != null) ...[
                         const SizedBox(height: 8),
                         Wrap(spacing: 16, runSpacing: 4, children: [
                           Text('Cash opening ${Fmt.money(t['dc_opening_cash'], compact: true)}'),
+                          if (Fmt.toDouble(t['dc_erp_cash']) > 0) Text('Cash sales ${Fmt.money(t['dc_erp_cash'], compact: true)}'),
+                          if (Fmt.toDouble(t['dc_erp_bank']) > 0) Text('Card / UPI ${Fmt.money(t['dc_erp_bank'], compact: true)}'),
+                          if (Fmt.toDouble(t['dc_expenses']) > 0) Text('Cash expenses ${Fmt.money(t['dc_expenses'], compact: true)}'),
+                          if (Fmt.toDouble(t['dc_savings']) > 0) Text('Savings ${Fmt.money(t['dc_savings'], compact: true)}'),
+                          if (Fmt.toDouble(t['dc_bank_deposit']) > 0) Text('Bank deposit ${Fmt.money(t['dc_bank_deposit'], compact: true)}'),
                           if (t['dc_closing_cash'] != null) Text('Closing ${Fmt.money(t['dc_closing_cash'], compact: true)}'),
                           if (t['dc_cash_difference'] != null) _DiffText('Cash', Fmt.toDouble(t['dc_cash_difference'])),
                         ]),
                       ],
+                      if (Fmt.str(t?['dc_remarks']).isNotEmpty)
+                        Padding(padding: const EdgeInsets.only(top: 6), child: Text(Fmt.str(t!['dc_remarks']), style: const TextStyle(color: AppTheme.textSecondary))),
+                      if (!_isToday)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text('Close day and anything you add here go to ${Fmt.day(_date)}.',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.orange.shade800)),
+                        ),
                       const SizedBox(height: 12),
                       Row(children: [
                         Expanded(
@@ -375,6 +588,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                     ]),
                   ),
                 ),
+                if (_hand != null) _handCard(_hand!),
                 // Daily collection account: card / UPI sales go here; Close day adds them to its closing balance.
                 Builder(builder: (context) {
                   final accounts = context.watch<PurchaseProvider>().accountsFor(_shop);
@@ -398,8 +612,8 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                 if (_bankAcc.any((b) => Fmt.toInt(b['ba_id']) == _collection)) _bankCard(),
                 const SizedBox(height: 6),
                 _entryCard(
-                  'Expenses today', Icons.receipt_long_rounded, AppTheme.danger, 'Add',
-                  () => _afterForm(Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ExpenseFormScreen()))),
+                  'Expenses $_word', Icons.receipt_long_rounded, AppTheme.danger, 'Add',
+                  () => _afterForm(Navigator.of(context).push(MaterialPageRoute(builder: (_) => ExpenseFormScreen(date: _dateValue)))),
                   _expenses.map((e) => _entryRow(
                         Fmt.str(e['ex_category_name']).isEmpty ? Fmt.str(e['ex_description']) : Fmt.str(e['ex_category_name']),
                         [Fmt.str(e['ex_description']), Fmt.str(e['ex_paid_to'])].where((s) => s.isNotEmpty).join(' · '),
@@ -409,21 +623,51 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                   _expenses.fold(0.0, (s, e) => s + Fmt.toDouble(e['ex_amount'])),
                 ),
                 _entryCard(
-                  'Salary advances today', Icons.person_rounded, AppTheme.primary, 'Add',
-                  () => _afterForm(AdvanceFormScreen.open(context, month: DateTime.now())),
+                  'Salary advances $_word', Icons.person_rounded, AppTheme.primary, 'Add',
+                  () => _afterForm(AdvanceFormScreen.open(context, date: _dateValue)),
                   _advances.map((a) => _entryRow(a.employeeName, a.mode == 'Bank' ? (a.accountName.isEmpty ? 'Bank' : a.accountName) : (a.potName.isEmpty ? 'Cash' : a.potName),
                       a.amount, () => _afterForm(AdvanceFormScreen.open(context, entry: a)))).toList(),
                   _advances.fold(0.0, (s, a) => s + a.amount),
                   note: _staffNote.isEmpty ? null : _staffNote,
                 ),
                 _entryCard(
-                  'Staff purchases today', Icons.shopping_bag_rounded, AppTheme.success, 'Add',
-                  () => _afterForm(StaffPurchaseFormScreen.open(context, month: DateTime.now())),
+                  'Staff purchases $_word', Icons.shopping_bag_rounded, AppTheme.success, 'Add',
+                  () => _afterForm(StaffPurchaseFormScreen.open(context, date: _dateValue)),
                   _purchases.map((p) => _entryRow(p.employeeName, p.billNo.isEmpty ? p.remarks : 'Bill ${p.billNo}',
                       p.amount, () => _afterForm(StaffPurchaseFormScreen.open(context, entry: p)))).toList(),
                   _purchases.fold(0.0, (s, p) => s + p.amount),
                   note: _staffNote.isEmpty ? null : _staffNote,
                 ),
+                if (_moves.isNotEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        Row(children: [
+                          const Icon(Icons.swap_horiz_rounded, color: AppTheme.primary, size: 20),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text('Other money in and out $_word', style: const TextStyle(fontWeight: FontWeight.bold))),
+                        ]),
+                        ..._moves.map((m) {
+                          final v = Fmt.toDouble(m['mv_in']) - Fmt.toDouble(m['mv_out']);
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(children: [
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(Fmt.str(m['mv_type']), style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  Text('${Fmt.str(m['mp_name'])} · ${Fmt.str(m['mv_description'])}', style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary)),
+                                ]),
+                              ),
+                              const SizedBox(width: 8),
+                              Text('${v < 0 ? '−' : '+'}${Fmt.money(v.abs(), compact: true)}',
+                                  style: TextStyle(fontWeight: FontWeight.w600, color: v < 0 ? AppTheme.danger : AppTheme.success)),
+                            ]),
+                          );
+                        }),
+                      ]),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 4, vertical: 6),

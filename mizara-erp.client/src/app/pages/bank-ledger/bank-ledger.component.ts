@@ -146,7 +146,8 @@ export class BankLedgerComponent implements OnInit {
   }
 
   applyRows(): void {
-    this.rows = this.showChecks ? this.ledger : this.ledger.filter(r => r.bl_type !== 'Balance check');
+    // Latest on top, opening balance last (the server sends oldest first, as the totals need it).
+    this.rows = this.ledger.filter(r => this.showChecks || r.bl_type !== 'Balance check').reverse();
   }
 
   diffClass(v: number | null): string {

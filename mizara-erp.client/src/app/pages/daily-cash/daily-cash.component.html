@@ -20,7 +20,7 @@
                 <div class="col-md-5">
                     <div class="btn-group mt-3" role="group" aria-label="View">
                         <button type="button" class="btn" [ngClass]="view === 'today' ? 'btn-info' : 'btn-outline-info'" (click)="view = 'today'; loadToday()">
-                            <i class="fa fa-sun-o"></i> Today</button>
+                            <i class="fa fa-sun-o"></i> Day</button>
                         <button type="button" class="btn" [ngClass]="view === 'history' ? 'btn-info' : 'btn-outline-info'" (click)="view = 'history'; loadList()">
                             <i class="fa fa-history"></i> History</button>
                     </div>
@@ -35,13 +35,24 @@
                 </div>
             </div>
 
-            <!-- ═══ Today: only today's day, with the money going in and out today ═══ -->
+            <!-- ═══ Day: one day (today, or any day chosen) with the money going in and out ═══ -->
             <div *ngIf="view === 'today'">
+                <div class="dc-pending" *ngIf="pendingDay && pendingDay !== day">
+                    <span><i class="fa fa-moon-o"></i> <b>{{ headerDateOf(pendingDay) }}</b> is not closed yet.</span>
+                    <button type="button" class="btn btn-sm btn-warning" (click)="goToDay(pendingDay)">Go to that day</button>
+                </div>
                 <div class="dc-today">
+                    <div class="dc-daynav">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="moveDay(-1)" title="Previous day" aria-label="Previous day"><i class="fa fa-chevron-left"></i></button>
+                        <input type="date" class="form-control form-control-sm" name="dcDay" aria-label="Day" [max]="realToday" [ngModel]="day" (ngModelChange)="goToDay($event)">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="moveDay(1)" [disabled]="isToday" title="Next day" aria-label="Next day"><i class="fa fa-chevron-right"></i></button>
+                        <button type="button" class="btn btn-sm btn-info" *ngIf="!isToday" (click)="goToDay(realToday)">Today</button>
+                        <small class="dc-pastnote" *ngIf="!isToday">Close Day and anything you add here go to {{ headerDateOf(day) }}.</small>
+                    </div>
                     <div class="dc-today-head">
                         <div>
-                            <h4 class="mb-0">{{ todayShopName }} · Today</h4>
-                            <small class="text-muted">{{ headerDateOf(todayDate) }}</small>
+                            <h4 class="mb-0">{{ todayShopName }} · {{ dayTitle }}</h4>
+                            <small class="text-muted">{{ headerDateOf(day) }}<span *ngIf="todayRow?.dc_closed_date"> · closed {{ todayRow!.dc_closed_date | date:'dd MMM, h:mm a' }}{{ todayRow!.dc_closed_by_name ? ' by ' + todayRow!.dc_closed_by_name : '' }}</span></small>
                         </div>
                         <span class="dc-status" [ngClass]="'st-' + (todayRow ? (todayRow.dc_status === 'Closed' ? 'closed' : 'open') : 'new')">
                             {{ todayRow ? todayRow.dc_status : 'Not opened' }}</span>
@@ -49,18 +60,23 @@
                     <div class="dc-today-figs" *ngIf="today">
                         <div><span>Opening cash</span><b>{{ todayRow ? (today.dc_opening_cash | number:'1.2-2') : '—' }}</b></div>
                         <div *ngIf="collectionBank"><span>Bank opening</span><b>{{ todayBankOf(collectionBank.ba_id) ? (todayBankOf(collectionBank.ba_id)!.dcb_opening_balance | number:'1.2-2') : '—' }}</b></div>
+                        <div *ngIf="today.dc_erp_cash"><span>Cash sales</span><b>{{ today.dc_erp_cash | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_erp_bank"><span>Card / UPI sales</span><b>{{ today.dc_erp_bank | number:'1.2-2' }}</b></div>
                         <div><span>Cash expenses</span><b>{{ today.dc_expenses | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_purchase_cash"><span>Purchase money</span><b>{{ today.dc_purchase_cash | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_other_cash"><span>Salary &amp; other</span><b>{{ today.dc_other_cash | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_savings"><span>Savings</span><b>{{ today.dc_savings | number:'1.2-2' }}</b></div>
+                        <div *ngIf="today.dc_bank_deposit"><span>Bank deposit</span><b>{{ today.dc_bank_deposit | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_closing_cash != null"><span>Closing cash</span><b>{{ today.dc_closing_cash | number:'1.2-2' }}</b></div>
                         <div *ngIf="today.dc_cash_difference != null" [ngClass]="diffClass(today.dc_cash_difference)">
                             <span>Cash difference</span><b>{{ today.dc_cash_difference | number:'1.2-2' }}</b></div>
                     </div>
+                    <p class="mb-2 text-muted" *ngIf="todayRow?.dc_remarks"><i class="fa fa-comment-o"></i> {{ todayRow!.dc_remarks }}</p>
                     <div class="dc-today-actions">
                         <button class="btn btn-warning" (click)="openDay()">
                             <i class="fa fa-sun-o"></i> {{ todayRow ? 'Edit Opening' : 'Open Day' }}</button>
                         <button class="btn btn-success" (click)="closeToday()" [disabled]="!todayRow"
-                            [title]="todayRow ? 'Count the cash and close today' : 'Open the day first'">
+                            [title]="todayRow ? 'Count the cash and close this day' : 'Open the day first'">
                             <i class="fa fa-moon-o"></i> {{ todayRow?.dc_status === 'Closed' ? 'Edit Day Close' : 'Close Day' }}</button>
                         <small class="text-muted ml-2" *ngIf="!todayRow">Close Day is available after the day is opened.</small>
                         <div class="dc-collection ml-auto">
@@ -74,7 +90,24 @@
                     </div>
                 </div>
 
-                <!-- Bank accounts of the shop: details and balances today -->
+                <!-- Cash + bank in hand at the end of the day, after expenses -->
+                <div class="dc-card dc-hand" *ngIf="hand as h">
+                    <div class="dc-hand-total">
+                        <span>Total in hand {{ isToday ? 'now' : dayWord }}</span>
+                        <b>{{ h.total | number:'1.2-2' }}</b>
+                        <small>Cash {{ h.cash | number:'1.2-2' }} + Bank {{ h.bank | number:'1.2-2' }}</small>
+                    </div>
+                    <div class="dc-hand-steps">
+                        <div><span>Start of day</span><b>{{ h.start | number:'1.2-2' }}</b></div>
+                        <div><span>+ Sales</span><b class="text-success">{{ h.sales | number:'1.2-2' }}</b></div>
+                        <div><span>− Expenses</span><b class="text-danger">{{ h.expenses | number:'1.2-2' }}</b></div>
+                        <div title="Salary, advances, purchase money, supplier payments, counting differences…"><span>{{ h.other < 0 ? '− Salary, purchases & other' : '+ Other' }}</span>
+                            <b>{{ (h.other < 0 ? -h.other : h.other) | number:'1.2-2' }}</b></div>
+                    </div>
+                    <small class="text-muted d-block px-2 pb-2">Cash box, change, petty cash, savings box and bank accounts; not the owner's money.<span *ngIf="todayRow?.dc_status !== 'Closed' && !h.sales"> The day's sales are added when the day is closed.</span></small>
+                </div>
+
+                <!-- Bank accounts of the shop: details and balances of the day -->
                 <div class="dc-card" *ngIf="collectionBank as cb">
                     <div class="dc-card-head">
                         <span><i class="fa fa-university"></i> Collection bank account</span>
@@ -91,10 +124,10 @@
                                 <span *ngIf="b.ba_ifsc"> · IFSC {{ b.ba_ifsc }}</span><span *ngIf="b.ba_branch"> · {{ b.ba_branch }}</span>
                             </div>
                             <div class="bt-figs">
-                                <div><span>Opening today</span><b>{{ todayBankOf(b.ba_id) ? (todayBankOf(b.ba_id)!.dcb_opening_balance | number:'1.2-2') : '—' }}</b></div>
-                                <div *ngIf="b.ba_id === collectionAccount && today?.dc_erp_bank"><span>Card / UPI today</span><b class="text-success">+{{ today!.dc_erp_bank | number:'1.2-2' }}</b></div>
-                                <div *ngIf="todayBankOf(b.ba_id)?.dcb_closing_balance != null"><span>Closing today</span><b>{{ todayBankOf(b.ba_id)!.dcb_closing_balance | number:'1.2-2' }}</b></div>
-                                <div><span>Book balance</span><b>{{ b.ba_ledger_balance | number:'1.2-2' }}</b></div>
+                                <div><span>Opening {{ dayWord }}</span><b>{{ todayBankOf(b.ba_id) ? (todayBankOf(b.ba_id)!.dcb_opening_balance | number:'1.2-2') : '—' }}</b></div>
+                                <div *ngIf="b.ba_id === collectionAccount && today?.dc_erp_bank"><span>Card / UPI {{ dayWord }}</span><b class="text-success">+{{ today!.dc_erp_bank | number:'1.2-2' }}</b></div>
+                                <div *ngIf="todayBankOf(b.ba_id)?.dcb_closing_balance != null"><span>Closing {{ dayWord }}</span><b>{{ todayBankOf(b.ba_id)!.dcb_closing_balance | number:'1.2-2' }}</b></div>
+                                <div><span>Book balance{{ isToday ? '' : ' now' }}</span><b>{{ b.ba_ledger_balance | number:'1.2-2' }}</b></div>
                                 <div *ngIf="b.ba_balance_date"><span>Last counted {{ b.ba_balance_date | date:'dd MMM' }}</span><b>{{ b.ba_current_balance | number:'1.2-2' }}</b></div>
                             </div>
                         </div>
@@ -105,7 +138,7 @@
                     <div class="col-lg-4">
                         <div class="dc-card">
                             <div class="dc-card-head">
-                                <span><i class="fa fa-money"></i> Expenses today</span>
+                                <span><i class="fa fa-money"></i> Expenses {{ dayWord }}</span>
                                 <button type="button" class="btn btn-sm btn-outline-danger" (click)="addExpense()"><i class="fa fa-plus"></i> Add expense</button>
                             </div>
                             <table class="table table-sm mb-0 dc-today-table">
@@ -114,7 +147,7 @@
                                     <td class="text-muted small">{{ e.ex_payment_mode === 'Bank' ? (e.ex_account_name || 'Bank') : potLabel(e.ex_pot) }}</td>
                                     <td class="text-right">{{ e.ex_amount | number:'1.2-2' }}</td>
                                 </tr>
-                                <tr *ngIf="todayExpenses.length === 0"><td colspan="3" class="text-muted text-center">No expenses today</td></tr>
+                                <tr *ngIf="todayExpenses.length === 0"><td colspan="3" class="text-muted text-center">No expenses {{ dayWord }}</td></tr>
                                 <tr *ngIf="todayExpenses.length" class="font-weight-bold"><td colspan="2">Total</td><td class="text-right">{{ todayExpenseTotal | number:'1.2-2' }}</td></tr>
                             </table>
                         </div>
@@ -122,7 +155,7 @@
                     <div class="col-lg-4">
                         <div class="dc-card">
                             <div class="dc-card-head">
-                                <span><i class="fa fa-user"></i> Salary advances today</span>
+                                <span><i class="fa fa-user"></i> Salary advances {{ dayWord }}</span>
                                 <button type="button" class="btn btn-sm btn-outline-primary" (click)="addAdvance()"><i class="fa fa-plus"></i> Add advance</button>
                             </div>
                             <table class="table table-sm mb-0 dc-today-table">
@@ -131,7 +164,7 @@
                                     <td class="text-muted small">{{ a.sa_payment_mode === 'Bank' ? (a.sa_account_name || 'Bank') : (a.sa_pot_name || 'Cash box') }}</td>
                                     <td class="text-right">{{ a.sa_amount | number:'1.2-2' }}</td>
                                 </tr>
-                                <tr *ngIf="todayAdvances.length === 0"><td colspan="3" class="text-muted text-center">{{ staffNote || 'No advances today' }}</td></tr>
+                                <tr *ngIf="todayAdvances.length === 0"><td colspan="3" class="text-muted text-center">{{ staffNote || 'No advances ' + dayWord }}</td></tr>
                                 <tr *ngIf="todayAdvances.length" class="font-weight-bold"><td colspan="2">Total</td><td class="text-right">{{ todayAdvanceTotal | number:'1.2-2' }}</td></tr>
                             </table>
                         </div>
@@ -139,7 +172,7 @@
                     <div class="col-lg-4">
                         <div class="dc-card">
                             <div class="dc-card-head">
-                                <span><i class="fa fa-shopping-bag"></i> Staff purchases today</span>
+                                <span><i class="fa fa-shopping-bag"></i> Staff purchases {{ dayWord }}</span>
                                 <button type="button" class="btn btn-sm btn-outline-success" (click)="addPurchase()"><i class="fa fa-plus"></i> Add purchase</button>
                             </div>
                             <table class="table table-sm mb-0 dc-today-table">
@@ -147,12 +180,29 @@
                                     <td>{{ p.stp_employee_name }}<small class="d-block text-muted">{{ p.stp_bill_no ? 'Bill ' + p.stp_bill_no : '' }} {{ p.stp_remarks }}</small></td>
                                     <td class="text-right">{{ p.stp_amount | number:'1.2-2' }}</td>
                                 </tr>
-                                <tr *ngIf="todayPurchases.length === 0"><td colspan="2" class="text-muted text-center">{{ staffNote || 'No staff purchases today' }}</td></tr>
+                                <tr *ngIf="todayPurchases.length === 0"><td colspan="2" class="text-muted text-center">{{ staffNote || 'No staff purchases ' + dayWord }}</td></tr>
                                 <tr *ngIf="todayPurchases.length" class="font-weight-bold"><td>Total</td><td class="text-right">{{ todayPurchaseTotal | number:'1.2-2' }}</td></tr>
                             </table>
                             <small class="text-muted d-block px-2 pb-2">Staff purchases are deducted from salary; they do not change the cash.</small>
                         </div>
                     </div>
+                </div>
+
+                <!-- The rest of the day from the money book -->
+                <div class="dc-card" *ngIf="shownMoves.length">
+                    <div class="dc-card-head"><span><i class="fa fa-exchange"></i> Other money in and out {{ dayWord }}</span></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0 dc-today-table">
+                            <tr class="text-muted small"><td>What</td><td>Pot / account</td><td class="text-right">In</td><td class="text-right">Out</td></tr>
+                            <tr *ngFor="let m of shownMoves">
+                                <td>{{ m.mv_type }}<small class="d-block text-muted">{{ m.mv_description }}</small></td>
+                                <td class="text-muted small">{{ m.mp_name }}</td>
+                                <td class="text-right text-success">{{ m.mv_in ? (m.mv_in | number:'1.2-2') : '' }}</td>
+                                <td class="text-right text-danger">{{ m.mv_out ? (m.mv_out | number:'1.2-2') : '' }}</td>
+                            </tr>
+                        </table>
+                    </div>
+                    <small class="text-muted d-block px-2 pb-2">From the money book. Money moved between two pots shows once as out and once as in.</small>
                 </div>
             </div>
 

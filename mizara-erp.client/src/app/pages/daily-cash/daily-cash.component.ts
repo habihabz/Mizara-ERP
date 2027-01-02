@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { ColDef, DomLayoutType, RowClassParams } from 'ag-grid-community';
 import { AgGridAngular } from 'ag-grid-angular';
-import { endOfMonth, format, startOfMonth } from 'date-fns';
+import { addDays, endOfMonth, format, startOfMonth, subDays } from 'date-fns';
 import Swal from 'sweetalert2';
 import { DailyCash, DailyCashBank, DailyCashFilter, Denomination, DENOMINATIONS } from '../../models/daily-cash.model';
 import { Shop } from '../../models/shop.model';
@@ -21,7 +21,7 @@ import { Employee } from '../../models/employee.model';
 import { BankAccount } from '../../models/bank-account.model';
 import { MasterData } from '../../models/master.data.model';
 import { RequestParms } from '../../models/requestParms';
-import { MoneyPot } from '../../models/money-book.model';
+import { MoneyMovement, MoneyPot } from '../../models/money-book.model';
 import { SalaryAdvance, StaffPurchase, StaffSalaryFilter } from '../../models/staff-salary.model';
 import { IExpenseService } from '../../services/iexpense.service';
 import { IStaffSalaryService } from '../../services/istaff-salary.service';
@@ -31,6 +31,7 @@ import { IMasterDataService } from '../../services/imaster.data.service';
 import { advancePayProblem } from '../../directives/advance-pay.component';
 import { IMoneyBookService } from '../../services/imoney-book.service';
 import { QbizoService } from '../../services/qbizo.service';
+import { chooseDay, handTotal, HandTotal, isNight } from './day-choice';
 declare var $: any;
 
 @Component({
@@ -83,7 +84,10 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   colDefs: ColDef[] = [
-    { headerName: "Date", field: "dc_date", pinned: 'left', valueFormatter: (p) => p.node?.rowPinned ? 'Total' : this.fmtDate(p.value) },
+    { headerName: "Date", field: "dc_date", pinned: 'left', tooltipValueGetter: () => 'Show this day',
+      cellStyle: (p) => p.node?.rowPinned ? null : { color: '#2b7cb3', cursor: 'pointer', textDecoration: 'underline' },
+      onCellClicked: (p) => { if (!p.node?.rowPinned) this.openHistoryDay(p.data); },
+      valueFormatter: (p) => p.node?.rowPinned ? 'Total' : this.fmtDate(p.value) },
     { headerName: "Shop", field: "dc_shop_name" },
     {
       headerName: "Status", field: "dc_status",
@@ -145,10 +149,11 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     this.subscription.add(this.idailyCashService.refresh$.subscribe(() => this.loadList()));
 
     this.ishopService.getShops().subscribe(
-      (data: Shop[]) => { this.shops = data; this.loadToday(); },
+      (data: Shop[]) => { this.shops = data; this.pickDay(); },
       (error: any) => this.log('getShops', error)
     );
-    this.subscription.add(this.idailyCashService.refresh$.subscribe(() => this.loadToday()));
+    this.subscription.add(this.idailyCashService.refresh$.subscribe(() => { this.loadToday(); this.loadPending(); }));
+    this.dayClock = setInterval(() => this.onDayClock(), 60000);
     this.loadLookups();
     // The new-day template carries the configured daily savings target.
     this.idailyCashService.getDailyCash(0, 0, null).subscribe(
@@ -157,7 +162,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     );
   }
 
-  ngOnDestroy(): void { this.subscription.unsubscribe(); }
+  ngOnDestroy(): void { this.subscription.unsubscribe(); clearInterval(this.dayClock); }
 
   // ─── List ────────────────────────────────────────────────
   loadList(): void {
@@ -200,12 +205,14 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   onFilterShopChange(value: any): void {
-    this.filter.shop = +value || 0;
+    const shop = +value || 0;
+    if (shop === this.filter.shop) return;   // set by openHistoryDay()
+    this.filter.shop = shop;
     this.loadList();
-    this.loadToday();
+    this.dayChosen ? (this.setDay(this.day), this.loadPending()) : this.pickDay();
   }
 
-  // ─── Today tab: today's day + today's expenses, salary advances and staff purchases ──
+  // ─── Day tab: one day (today unless another is chosen) with its money in and out ──
   view: 'today' | 'history' = 'today';
   today: DailyCash | null = null;
   todayExpenses: Expense[] = [];
@@ -216,7 +223,78 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   bankAccounts: BankAccount[] = [];
   categories: MasterData[] = [];
   pots: MoneyPot[] = [];
-  get todayDate(): string { return format(new Date(), 'yyyy-MM-dd'); }
+  /** The day shown, yyyy-MM-dd. Open / Close Day and new entries on the page go to this day. */
+  day = format(new Date(), 'yyyy-MM-dd');
+  /** The last earlier day that is still open ('' = none). */
+  pendingDay = '';
+  otherMoves: MoneyMovement[] = [];
+  /** Cash + bank at the end of the day shown (money book). */
+  hand: HandTotal | null = null;
+  private staffAllowed = false;
+  get shownMoves(): MoneyMovement[] { return this.staffAllowed ? this.otherMoves : []; }   // the list names salaries
+  private dayChosen = false;   // picked by the user, so the clock does not move it before the morning
+  private dayClock: any;
+  private clockKey = this.clockState();
+  get realToday(): string { return format(new Date(), 'yyyy-MM-dd'); }
+  get isToday(): boolean { return this.day === this.realToday; }
+  get dayTitle(): string {
+    if (this.isToday) return 'Today';
+    return this.day === format(subDays(new Date(), 1), 'yyyy-MM-dd') ? 'Yesterday' : format(this.dayAsDate, 'dd MMM yyyy');
+  }
+  /** "today" / "on 01 Jan", for the captions of the cards. */
+  get dayWord(): string { return this.isToday ? 'today' : 'on ' + format(this.dayAsDate, 'dd MMM'); }
+  private get dayAsDate(): Date { return new Date(this.day + 'T00:00:00'); }
+
+  private clockState(): string { const n = new Date(); return format(n, 'yyyy-MM-dd') + isNight(n); }
+  /** A page left open moves on by itself: after midnight only if the day is closed, in the morning always. */
+  private onDayClock(): void {
+    const key = this.clockState();
+    if (key === this.clockKey) return;
+    this.clockKey = key;
+    if (!isNight(new Date())) this.dayChosen = false;
+    this.dayChosen ? this.loadPending() : this.pickDay();
+  }
+
+  /** Start on today, or after midnight on yesterday while it still has to be closed. */
+  private pickDay(): void { this.loadDayChoice(true); }
+  private loadPending(): void { this.loadDayChoice(false); }
+  private loadDayChoice(pick: boolean): void {
+    const shop = this.todayShop, now = new Date();
+    if (!shop) return;
+    const f = Object.assign(new DailyCashFilter(), { shop, from_date: format(subDays(now, 31), 'yyyy-MM-dd'), to_date: format(now, 'yyyy-MM-dd') });
+    this.idailyCashService.getDailyCashList(f).subscribe((rows: DailyCash[]) => {
+      if (shop !== this.todayShop) return;
+      const c = chooseDay(now, rows);
+      this.pendingDay = c.pending;
+      if (pick) this.setDay(c.day);
+    }, (e: any) => { this.log('getDailyCashList', e); if (pick) this.setDay(this.realToday); });
+  }
+
+  private setDay(day: string): void {
+    this.day = day;
+    this.today = null;
+    this.todayBanks = []; this.todayExpenses = []; this.todayAdvances = []; this.todayPurchases = []; this.otherMoves = []; this.hand = null;
+    this.loadToday();
+  }
+  /** Chosen by the user (arrows, calendar, History). Days to come cannot be opened. */
+  goToDay(day: string): void {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '') || day < '2000') return;   // still typing the date
+    this.dayChosen = day < this.realToday;
+    this.setDay(day > this.realToday ? this.realToday : day);
+  }
+  moveDay(by: number): void { this.goToDay(format(addDays(this.dayAsDate, by), 'yyyy-MM-dd')); }
+
+  openHistoryDay(row: DailyCash): void {
+    if (!row?.dc_date || !row.dc_shop) return;
+    if (row.dc_shop !== this.todayShop) {
+      this.filter.shop = row.dc_shop;
+      $('#filterShop').val(row.dc_shop).trigger('change');
+      this.loadList();
+      this.loadPending();
+    }
+    this.view = 'today';
+    this.goToDay(this.toInputDate(row.dc_date) || '');
+  }
   get todayShop(): number { return this.filter.shop || (this.shops.length ? this.shops[0].s_id : 0); }
   get todayShopName(): string { return this.shops.find(s => s.s_id === this.todayShop)?.s_name || ''; }
   get todayRow(): DailyCash | undefined { return this.today && this.today.dc_id > 0 ? this.today : undefined; }
@@ -244,24 +322,40 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   }
 
   loadToday(): void {
-    const shop = this.todayShop, date = this.todayDate;
+    const shop = this.todayShop, date = this.day;
     if (!shop) return;
-    this.idailyCashService.getDailyCash(0, shop, date).subscribe((d: DailyCash) => this.today = d, (e: any) => this.log('getDailyCash', e));
+    // A slow answer for a day the user has already left must not be shown.
+    const here = () => this.day === date && this.todayShop === shop;
+    this.idailyCashService.getDailyCash(0, shop, date).subscribe((d: DailyCash) => { if (here()) this.today = d; }, (e: any) => this.log('getDailyCash', e));
     this.ibankService.getBankAccounts(0).subscribe((d: BankAccount[]) => this.bankAccounts = d, (e: any) => this.log('getBankAccounts', e));
-    this.idailyCashService.getDailyCashBanks(0, shop, date).subscribe((d: DailyCashBank[]) => this.todayBanks = d, (e: any) => this.log('getDailyCashBanks', e));
+    this.idailyCashService.getDailyCashBanks(0, shop, date).subscribe((d: DailyCashBank[]) => { if (here()) this.todayBanks = d; }, (e: any) => this.log('getDailyCashBanks', e));
     this.idailyCashService.getCollectionAccount(shop).subscribe((r: DbResult) => this.collectionAccount = r.id || null, (e: any) => this.log('getCollectionAccount', e));
     this.iexpenseService.getExpenses(Object.assign(new ExpenseFilter(), { shop, from_date: date, to_date: date }))
-      .subscribe((d: Expense[]) => this.todayExpenses = d.filter(e => e.ex_payment_mode !== 'Purchase'), (e: any) => this.log('getExpenses', e));
+      .subscribe((d: Expense[]) => { if (here()) this.todayExpenses = d.filter(e => e.ex_payment_mode !== 'Purchase'); }, (e: any) => this.log('getExpenses', e));
     const f = new StaffSalaryFilter();
     f.shop = shop;
     f.month = date.substring(0, 7);
     this.staffNote = '';
+    this.loadMoneyOfDay(shop, date, here);
     const onStaffError = (e: any) => {
       if (e?.status === 403) this.staffNote = 'Salary advances and staff purchases are only for supervisors.';
       else this.log('getSalaryAdvances', e);
     };
-    this.istaffService.getSalaryAdvances(f).subscribe((d: SalaryAdvance[]) => this.todayAdvances = d.filter(a => this.toInputDate(a.sa_date) === date), onStaffError);
-    this.istaffService.getStaffPurchases(f).subscribe((d: StaffPurchase[]) => this.todayPurchases = d.filter(p => this.toInputDate(p.stp_date) === date), onStaffError);
+    this.istaffService.getSalaryAdvances(f).subscribe((d: SalaryAdvance[]) => {
+      if (!here()) return;
+      this.todayAdvances = d.filter(a => this.toInputDate(a.sa_date) === date);
+      this.staffAllowed = true;
+    }, onStaffError);
+    this.istaffService.getStaffPurchases(f).subscribe((d: StaffPurchase[]) => { if (here()) this.todayPurchases = d.filter(p => this.toInputDate(p.stp_date) === date); }, onStaffError);
+  }
+
+  /** Total in hand, and every other movement of the day: sales, salary, purchase money, transfers, deposits… */
+  private loadMoneyOfDay(shop: number, date: string, here: () => boolean): void {
+    this.imoneyBook.getMoneyBook(shop, 0, date, date).subscribe((b: { pots: MoneyPot[]; rows: MoneyMovement[] }) => {
+      if (!here()) return;
+      this.hand = handTotal(date, b.pots, b.rows);
+      this.otherMoves = (b.rows || []).filter(m => m.mv_source_type !== 'Expense' && m.mv_type !== 'Salary advance');
+    }, (e: any) => this.log('getMoneyBook', e));
   }
 
   /** Today's opening / closing per bank account (from the day's register). */
@@ -302,7 +396,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     if (e && e.ex_id) {
       this.expense = Object.assign(new Expense(), e, { ex_date: this.toInputDate(e.ex_date) });
     } else {
-      this.expense = Object.assign(new Expense(), { ex_date: this.todayDate, ex_shop: this.todayShop, ex_payment_mode: 'Cash' });
+      this.expense = Object.assign(new Expense(), { ex_date: this.day, ex_shop: this.todayShop, ex_payment_mode: 'Cash' });
     }
     $('#dcExpenseModal').modal('show');
   }
@@ -326,7 +420,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   addAdvance(a?: SalaryAdvance): void {
     this.advance = a && a.sa_id
       ? Object.assign(new SalaryAdvance(), a, { sa_date: this.toInputDate(a.sa_date), sa_month: (a.sa_month || '').substring(0, 7) })
-      : Object.assign(new SalaryAdvance(), { sa_date: this.todayDate, sa_month: this.todayDate.substring(0, 7), sa_payment_mode: 'Cash' });
+      : Object.assign(new SalaryAdvance(), { sa_date: this.day, sa_month: this.day.substring(0, 7), sa_payment_mode: 'Cash' });
     $('#dcAdvanceModal').modal('show');
     setTimeout(() => $('#dca_emp').val(this.advance.sa_employee || '').trigger('change'));
   }
@@ -352,7 +446,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   addPurchase(p?: StaffPurchase): void {
     this.purchase = p && p.stp_id
       ? Object.assign(new StaffPurchase(), p, { stp_date: this.toInputDate(p.stp_date), stp_month: (p.stp_month || '').substring(0, 7), stp_bill_no: p.stp_bill_no || '' })
-      : Object.assign(new StaffPurchase(), { stp_date: this.todayDate, stp_month: this.todayDate.substring(0, 7) });
+      : Object.assign(new StaffPurchase(), { stp_date: this.day, stp_month: this.day.substring(0, 7) });
     this.billCheck = { loading: false, error: '', bill: null };
     $('#dcPurchaseModal').modal('show');
     setTimeout(() => $('#dcp_emp').val(this.purchase.stp_employee || '').trigger('change'));
@@ -402,7 +496,7 @@ export class DailyCashComponent implements OnInit, OnDestroy {
     const t = this.todayRow;
     if (t) { this.loadDay(t.dc_id, t.dc_shop, this.toInputDate(t.dc_date), true); return; }
     const shop = this.todayShop;
-    this.loadDay(0, shop, format(new Date(), 'yyyy-MM-dd'), true);
+    this.loadDay(0, shop, this.day, true);
   }
 
   closeToday(): void {

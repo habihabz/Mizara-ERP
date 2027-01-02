@@ -141,12 +141,13 @@ class AdvanceFormScreen extends StatefulWidget {
   final AdvanceEntry? entry;
   final DateTime? month;
   final int employee;
-  const AdvanceFormScreen({super.key, this.entry, this.month, this.employee = 0});
+  final DateTime? date; // day of a new entry; null = today
+  const AdvanceFormScreen({super.key, this.entry, this.month, this.date, this.employee = 0});
 
   /// Pops true when saved or deleted.
-  static Future<bool?> open(BuildContext context, {AdvanceEntry? entry, DateTime? month, int employee = 0}) =>
+  static Future<bool?> open(BuildContext context, {AdvanceEntry? entry, DateTime? month, DateTime? date, int employee = 0}) =>
       Navigator.push<bool>(
-          context, MaterialPageRoute(builder: (_) => AdvanceFormScreen(entry: entry, month: month, employee: employee)));
+          context, MaterialPageRoute(builder: (_) => AdvanceFormScreen(entry: entry, month: month, date: date, employee: employee)));
 
   @override
   State<AdvanceFormScreen> createState() => _AdvanceFormScreenState();
@@ -162,7 +163,7 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
     super.initState();
     final e = widget.entry;
     _a = e == null
-        ? AdvanceEntry(employee: widget.employee, month: widget.month ?? DateTime.now())
+        ? AdvanceEntry(employee: widget.employee, date: widget.date, month: widget.month ?? widget.date ?? DateTime.now())
         : AdvanceEntry(
             id: e.id, employee: e.employee, employeeName: e.employeeName, date: e.date, month: e.month, amount: e.amount,
             mode: e.mode, account: e.account, accountName: e.accountName, pot: e.pot, potName: e.potName,
@@ -372,12 +373,13 @@ class StaffPurchaseFormScreen extends StatefulWidget {
   final StaffPurchaseEntry? entry;
   final DateTime? month;
   final int employee;
-  const StaffPurchaseFormScreen({super.key, this.entry, this.month, this.employee = 0});
+  final DateTime? date; // day of a new entry; null = today
+  const StaffPurchaseFormScreen({super.key, this.entry, this.month, this.date, this.employee = 0});
 
   /// Pops true when saved or deleted.
-  static Future<bool?> open(BuildContext context, {StaffPurchaseEntry? entry, DateTime? month, int employee = 0}) =>
+  static Future<bool?> open(BuildContext context, {StaffPurchaseEntry? entry, DateTime? month, DateTime? date, int employee = 0}) =>
       Navigator.push<bool>(context,
-          MaterialPageRoute(builder: (_) => StaffPurchaseFormScreen(entry: entry, month: month, employee: employee)));
+          MaterialPageRoute(builder: (_) => StaffPurchaseFormScreen(entry: entry, month: month, date: date, employee: employee)));
 
   @override
   State<StaffPurchaseFormScreen> createState() => _StaffPurchaseFormScreenState();
@@ -398,7 +400,7 @@ class _StaffPurchaseFormScreenState extends State<StaffPurchaseFormScreen> with 
     super.initState();
     final e = widget.entry;
     _p = e == null
-        ? StaffPurchaseEntry(employee: widget.employee, month: widget.month ?? DateTime.now())
+        ? StaffPurchaseEntry(employee: widget.employee, date: widget.date, month: widget.month ?? widget.date ?? DateTime.now())
         : StaffPurchaseEntry(
             id: e.id, employee: e.employee, employeeName: e.employeeName, date: e.date, month: e.month, billNo: e.billNo,
             billId: e.billId, amount: e.amount, remarks: e.remarks, createdBy: e.createdBy);

@@ -18,7 +18,7 @@
 .summary-card.diff-excess .value { color: #fd7e14; }
 
 /* ─── Modal shell ─────────────────────────────────────────── */
-.dc-dialog { max-width: 1340px; width: 96%; margin: 1.25rem auto; }
+.dc-dialog { max-width: 1600px; width: 98%; margin: 1.25rem auto; }
 
 /* Header, toolbar and footer stay fixed; only the body scrolls. */
 .dc-modal {
@@ -232,7 +232,8 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 
 /* ─── Money inputs ────────────────────────────────────────── */
 .dc-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
-.dc-grid3 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; }
+.dc-grid3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.dc-grid3 > :first-child { grid-column: 1 / -1; }
 .dc-money label { display: block; font-size: 11.5px; color: #73879C; font-weight: 600; margin-bottom: 3px; }
 .m-input {
   display: flex; align-items: center;
@@ -352,3 +353,20 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 .dc-bank-tile .bt-figs b { font-size: 15px; color: #2a3f54; }
 .dc-bank-tile .acc-type { font-size: 10px; font-weight: 700; color: #3a87ad; text-transform: uppercase; }
 .dc-bank-tile .acc-type.sav { color: #a07c12; }
+/* Day chooser and "not closed yet" reminder */
+.dc-daynav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
+.dc-daynav .btn { margin: 0; }
+.dc-daynav input { width: 150px; }
+.dc-pastnote { color: #a35a00; font-weight: 600; margin-left: 4px; }
+.dc-pending { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: #ffe8cc; color: #7a4300; border-radius: 10px; padding: 8px 14px; margin-bottom: 10px; }
+.dc-pending .btn { margin: 0; }
+/* Total in hand */
+.dc-hand { border-left: 4px solid #1abb9c; }
+.dc-hand-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 10px 14px 4px; }
+.dc-hand-total span { font-weight: 600; color: #2a3f54; }
+.dc-hand-total b { font-size: 26px; color: #10714f; }
+.dc-hand-total small { color: #73879c; font-size: 13px; }
+.dc-hand-steps { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 4px 14px 8px; }
+.dc-hand-steps > div { display: flex; flex-direction: column; }
+.dc-hand-steps span { font-size: 12px; color: #73879c; }
+.dc-hand-steps b { font-size: 16px; color: #2a3f54; }

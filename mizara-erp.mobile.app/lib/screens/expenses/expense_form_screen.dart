@@ -14,7 +14,8 @@ import '../../providers/purchase_provider.dart';
 /// New / edit shop expense. Same rules as the web Expenses page; the server (createOrUpdateExpense) has the final say.
 class ExpenseFormScreen extends StatefulWidget {
   final int expenseId;
-  const ExpenseFormScreen({super.key, this.expenseId = 0});
+  final DateTime? date; // day of a new expense (Daily Cash: the day shown); null = today
+  const ExpenseFormScreen({super.key, this.expenseId = 0, this.date});
 
   @override
   State<ExpenseFormScreen> createState() => _ExpenseFormScreenState();
@@ -41,7 +42,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final expenses = context.read<ExpenseProvider>();
     await lookups.loadLookups();
     if (_isNew) {
-      _e = ExpenseEntry(shopId: lookups.shops.length == 1 ? lookups.shops.first.id : 0);
+      _e = ExpenseEntry(date: widget.date, shopId: lookups.shops.length == 1 ? lookups.shops.first.id : 0);
     } else {
       final e = await expenses.fetch(widget.expenseId);
       if (e == null) {
