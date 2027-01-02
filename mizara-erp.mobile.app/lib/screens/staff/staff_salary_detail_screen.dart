@@ -5,7 +5,9 @@ import '../../core/utils/format.dart';
 import '../../providers/staff_provider.dart';
 import 'bill_screen.dart';
 import 'payslip_screen.dart';
+import 'release_salary_sheet.dart';
 import '../../providers/purchase_provider.dart';
+import '../purchase/purchase_form_screen.dart' show notesLine;
 import 'staff_forms.dart';
 
 /// One staff member's salary for a month: how the gross is worked out, every advance and staff purchase
@@ -186,7 +188,7 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
           const Icon(Icons.check_circle_rounded, color: AppTheme.accent),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('Paid ${Fmt.day(r.paidDate)} by ${r.paidMode} · month locked',
+            child: Text('Paid ${Fmt.day(r.paidDate)} by ${r.paidMode}${r.paidFrom.isEmpty ? '' : ' · ${r.paidFrom}'} · month locked${r.paidDenoms.isEmpty ? '' : '\n${notesLine(r.paidDenoms)}'}',
                 style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.accent)),
           ),
           IconButton(tooltip: 'Payslip', icon: const Icon(Icons.description_rounded), onPressed: () => PayslipScreen.open(context, r.releaseId!)),
@@ -212,66 +214,17 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
     final purchases = context.read<PurchaseProvider>();
     await purchases.loadLookups();
     if (!mounted) return;
-    String mode = 'Cash';
-    int? account;
-    DateTime paid = DateTime.now();
-    final remarks = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
+    final pay = await showModalBottomSheet<SalaryPayment>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Release ${r.name} · ${StaffProvider.monthLabel(widget.month)}',
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            const SizedBox(height: 4),
-            Text('Net ${Fmt.money(r.net)}. The figures are frozen as a payslip the staff member can see, and the month is locked.',
-                style: const TextStyle(color: AppTheme.textSecondary)),
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'Cash', label: Text('Cash'), icon: Icon(Icons.payments_outlined)),
-                ButtonSegment(value: 'Bank', label: Text('Bank'), icon: Icon(Icons.account_balance_outlined)),
-              ],
-              selected: {mode},
-              onSelectionChanged: (v) => set(() => mode = v.first),
-            ),
-            if (mode == 'Bank') ...[
-              const SizedBox(height: 10),
-              DropdownButtonFormField<int>(
-                initialValue: account,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Bank account *', border: OutlineInputBorder()),
-                items: purchases.accounts.map((x) => DropdownMenuItem(value: x.id, child: Text(x.name))).toList(),
-                onChanged: (v) => set(() => account = v),
-              ),
-            ],
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.event_rounded),
-              label: Text('Paid on ${Fmt.day(paid)}'),
-              onPressed: () async {
-                final d = await showDatePicker(context: ctx, initialDate: paid, firstDate: DateTime(2020), lastDate: DateTime.now());
-                if (d != null) set(() => paid = d);
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(controller: remarks, decoration: const InputDecoration(labelText: 'Remarks', border: OutlineInputBorder())),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: mode == 'Bank' && account == null ? null : () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.send_rounded),
-              label: const Text('Release salary'),
-            ),
-          ]),
-        ),
-      ),
+      useSafeArea: true,
+      builder: (_) => ReleaseSalarySheet(row: r, month: widget.month, banks: purchases.accounts),
     );
-    if (ok != true || !mounted) return;
+    if (pay == null || !mounted) return;
     final res = await staff.releaseSalary(
-        employee: r.employee, month: widget.month, mode: mode, account: account, paidDate: paid, remarks: remarks.text.trim());
+        employee: r.employee, month: widget.month, mode: pay.account != null ? 'Bank' : 'Cash', account: pay.account,
+        paidDate: pay.date, remarks: pay.remarks, pot: pay.pot, denoms: pay.denoms, amount: pay.amount, net: r.net, extraType: pay.extraType);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(res.message), backgroundColor: res.ok ? AppTheme.accent : AppTheme.danger));

@@ -178,6 +178,83 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       );
 
   // ─── validation (same messages as the web page) ───
+  // ─── Count by notes: notes taken out of the main pot / balance notes put back at settle ──
+  int _notesGen = 0; // bumps the amount fields after a count sets them
+  static const _cashTypes = ['Cash', 'Change', 'Petty', 'Savings'];
+  bool _isCashPot(int? id) => id != null && _pots.any((p) => Fmt.toInt(p['mp_id']) == id && _cashTypes.contains(p['mp_type']));
+  int? get _takePot => _p.pot ?? _cashBoxPot;
+  int? get _retPot => _p.returnPot ?? _p.pot ?? _cashBoxPot;
+  String _potLabel(int? id) => Fmt.str(_pots.where((p) => Fmt.toInt(p['mp_id']) == id).firstOrNull?['mp_name']);
+
+  Future<void> _countNotes(bool take) async {
+    Map<String, int> have = {};
+    if (take) {
+      try {
+        final res = await ApiService.post(ApiConstants.moneyNotesEndpoint, body: {'shop': _p.shopId});
+        if (res.statusCode == 200) {
+          final j = jsonDecode(res.body);
+          for (final r in (j['rows'] as List? ?? const [])) {
+            if (Fmt.toInt(r['mp_id']) != _takePot) continue;
+            have['${r['t']}${Fmt.toDouble(r['d']).round()}'] = Fmt.toInt(r['c']);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    final json = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (_) => PurchaseNotesSheet(
+        title: take ? 'Notes out of ${_potLabel(_takePot)}' : 'Notes into ${_potLabel(_retPot)}',
+        initial: take ? _p.takeDenoms : _p.returnDenoms,
+        have: take ? have : const {},
+      ),
+    );
+    if (json == null || !mounted) return;
+    setState(() {
+      final v = json.isEmpty ? null : json;
+      final total = notesTotal(v);
+      if (take) {
+        _p.takeDenoms = v;
+        if (v != null) _p.cashTaken = ((total + _p.extraTotal) * 100).round() / 100;
+      } else {
+        _p.returnDenoms = v;
+        if (v != null) _p.cashReturned = total;
+      }
+      _notesGen++;
+    });
+  }
+
+  Widget _notesRow(bool take) {
+    final json = take ? _p.takeDenoms : _p.returnDenoms;
+    final amount = take ? _p.mainCash : _p.cashReturned;
+    final has = notesTotal(json) > 0;
+    final off = has && notesTotal(json) != amount;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        const Icon(Icons.payments_outlined, size: 18, color: AppTheme.primary),
+        const SizedBox(width: 6),
+        Expanded(
+          child: has
+              ? Text(notesLine(json) + (off ? '  ·  ${Fmt.money(notesTotal(json))} ≠ ${Fmt.money(amount)}' : ''),
+                  style: TextStyle(fontSize: 12.5, color: off ? AppTheme.danger : null))
+              : Text(take ? 'Count the notes taken' : 'Count the notes put back', style: const TextStyle(fontSize: 12.5, color: Colors.black54)),
+        ),
+        if (!_readOnly) ...[
+          TextButton(onPressed: () => _countNotes(take), child: Text(has ? 'Edit' : 'Count')),
+          if (has)
+            TextButton(
+              onPressed: () => setState(() => take ? _p.takeDenoms = null : _p.returnDenoms = null),
+              child: const Text('Clear', style: TextStyle(color: AppTheme.danger)),
+            ),
+        ],
+      ]),
+    );
+  }
+
   String? _problem() {
     if (_uploading) return 'Waiting for the bill copy to finish uploading';
     if (_p.shopId == 0) return 'Please select a shop';
@@ -195,6 +272,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       if (_trip[i].category == null) return 'Expense ${i + 1}: select the category';
       if (_trip[i].amount <= 0) return 'Expense ${i + 1}: amount must be greater than zero';
     }
+    if (notesTotal(_p.takeDenoms) > 0) {
+      if (_pots.isNotEmpty && !_isCashPot(_takePot)) return 'Notes taken: clear the note count (the money is not from a cash pot)';
+      if (notesTotal(_p.takeDenoms) != _p.mainCash) {
+        return 'Notes taken add up to ${Fmt.money(notesTotal(_p.takeDenoms))} but the cash taken is ${Fmt.money(_p.mainCash)} — count again or clear the notes';
+      }
+    }
     if (_round(_balance) < 0) {
       return 'Bills paid + expenses are ${Fmt.money(-_balance)} more than the money taken. Increase the money taken.';
     }
@@ -205,6 +288,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         return 'Allocate the balance of ${Fmt.money(_balance)} to cash / bank (${Fmt.money(_unallocated)} left)';
       }
       if (_p.bankReturned > 0 && _p.returnAccount == null) return 'Select the account the balance was returned to';
+      if (notesTotal(_p.returnDenoms) > 0) {
+        if (_pots.isNotEmpty && !_isCashPot(_retPot)) return 'Notes put back: clear the note count (the balance is not going to a cash pot)';
+        if (notesTotal(_p.returnDenoms) != _p.cashReturned) {
+          return 'Notes put back add up to ${Fmt.money(notesTotal(_p.returnDenoms))} but the cash returned is ${Fmt.money(_p.cashReturned)} — count again or clear the notes';
+        }
+      }
     }
     return null;
   }
@@ -357,7 +446,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                         Row(children: [
                           Expanded(
                               child: _amount(_p.extras.isEmpty ? 'Cash taken' : 'Cash from main pot', _p.mainCash,
-                                  (v) => setState(() => _p.cashTaken = ((v + _p.extraTotal) * 100).round() / 100))),
+                                  (v) => setState(() => _p.cashTaken = ((v + _p.extraTotal) * 100).round() / 100),
+                                  key: ValueKey('ct$_notesGen'))),
                           const SizedBox(width: 12),
                           Expanded(child: _amount('Bank taken', _p.bankTaken, (v) => setState(() => _p.bankTaken = v))),
                         ]),
@@ -385,6 +475,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: Text('Cash taken in all: ${Fmt.money(_p.cashTaken)}', style: const TextStyle(fontWeight: FontWeight.w600)),
                           ),
+                        if (_isCashPot(_takePot) && (_p.mainCash > 0 || _p.takeDenoms != null)) _notesRow(true),
                         if (_p.bankTaken > 0) ...[
                           _dropdown<int>(
                             label: 'From bank account',
@@ -432,13 +523,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                             Expanded(
                                 child: _amount('Cash returned', _p.cashReturned,
                                     (v) => setState(() => _p.cashReturned = v),
-                                    key: ValueKey('cr$_settleGen'))),
+                                    key: ValueKey('cr$_settleGen-$_notesGen'))),
                             const SizedBox(width: 12),
                             Expanded(
                                 child: _amount('Bank returned', _p.bankReturned,
                                     (v) => setState(() => _p.bankReturned = v),
                                     key: ValueKey('br$_settleGen'))),
                           ]),
+                          if (_isCashPot(_retPot) && (_p.cashReturned > 0 || _p.returnDenoms != null)) _notesRow(false),
                           if (_otherPots.isNotEmpty && (_p.cashReturned > 0 || _p.returnPot != null))
                             _potDropdown('Cash returned to', _p.returnPot ?? 0, [
                               DropdownMenuItem(value: 0, child: Text('Same as taken from (${_p.pot == null ? 'Cash box' : Fmt.str(_otherPots.where((p) => Fmt.toInt(p['mp_id']) == _p.pot).firstOrNull?['mp_name'])})', overflow: TextOverflow.ellipsis)),
@@ -1026,6 +1118,140 @@ class _TripSheet extends StatelessWidget {
                 onPressed: () => Navigator.pop(context, 'save'),
                 style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
                 child: const Text('Done'),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─── Count by notes (purchase money) ─────────────────────────────
+const List<(String, int)> _pDenoms = [
+  ('N', 500), ('N', 200), ('N', 100), ('N', 50), ('N', 20), ('N', 10),
+  ('C', 20), ('C', 10), ('C', 5), ('C', 2), ('C', 1),
+];
+
+/// Notes JSON [{t, d, c}] → 'N500' → count.
+Map<String, int> readNotes(String? json) {
+  final out = <String, int>{};
+  if (json == null || json.isEmpty) return out;
+  try {
+    for (final r in (jsonDecode(json) as List)) {
+      final c = Fmt.toInt(r['c']);
+      if (c > 0) out['${r['t']}${Fmt.toDouble(r['d']).round()}'] = c;
+    }
+  } catch (_) {}
+  return out;
+}
+
+double notesTotal(String? json) {
+  final m = readNotes(json);
+  return _pDenoms.fold(0.0, (s, d) => s + (m['${d.$1}${d.$2}'] ?? 0) * d.$2);
+}
+
+String notesLine(String? json) {
+  final m = readNotes(json);
+  return _pDenoms.where((d) => (m['${d.$1}${d.$2}'] ?? 0) > 0)
+      .map((d) => '${d.$2}${d.$1 == 'C' ? ' coin' : ''} × ${m['${d.$1}${d.$2}']}').join(' · ');
+}
+
+/// Bottom sheet: count the notes taken out of / put back in a pot. Returns the JSON ('' = no notes), null = cancelled.
+class PurchaseNotesSheet extends StatefulWidget {
+  final String title;
+  final String? initial;
+  final Map<String, int> have; // notes the pot holds now (empty = unknown)
+  const PurchaseNotesSheet({super.key, required this.title, this.initial, this.have = const {}});
+
+  @override
+  State<PurchaseNotesSheet> createState() => _PurchaseNotesSheetState();
+}
+
+class _PurchaseNotesSheetState extends State<PurchaseNotesSheet> {
+  late final Map<String, int> _c = readNotes(widget.initial);
+
+  double get _total => _pDenoms.fold(0.0, (s, d) => s + (_c['${d.$1}${d.$2}'] ?? 0) * d.$2);
+
+  String _json() {
+    final used = _pDenoms.where((d) => (_c['${d.$1}${d.$2}'] ?? 0) > 0)
+        .map((d) => {'t': d.$1, 'd': d.$2, 'c': _c['${d.$1}${d.$2}']}).toList();
+    return used.isEmpty ? '' : jsonEncode(used);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showHave = widget.have.isNotEmpty;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 10),
+            Row(children: [
+              const Expanded(flex: 3, child: Text('Note', style: TextStyle(fontSize: 12, color: Colors.black54))),
+              if (showHave) const Expanded(flex: 2, child: Text('Have', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: Colors.black54))),
+              const SizedBox(width: 12),
+              const Expanded(flex: 3, child: Text('Count', style: TextStyle(fontSize: 12, color: Colors.black54))),
+              const Expanded(flex: 3, child: Text('₹', textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: Colors.black54))),
+            ]),
+            ..._pDenoms.map((d) {
+              final key = '${d.$1}${d.$2}';
+              final c = _c[key] ?? 0;
+              final have = widget.have[key] ?? 0;
+              final over = showHave && c > have;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Expanded(flex: 3, child: Text('${d.$2}${d.$1 == 'C' ? ' coin' : ''}', style: const TextStyle(fontWeight: FontWeight.w600))),
+                  if (showHave) Expanded(flex: 2, child: Text('$have', textAlign: TextAlign.right, style: const TextStyle(color: Colors.black54))),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 3,
+                    child: TextFormField(
+                      initialValue: c == 0 ? '' : '$c',
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                        enabledBorder: over
+                            ? OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: AppTheme.danger))
+                            : null,
+                      ),
+                      onChanged: (v) => setState(() {
+                        final n = int.tryParse(v) ?? 0;
+                        if (n > 0) {
+                          _c[key] = n;
+                        } else {
+                          _c.remove(key);
+                        }
+                      }),
+                    ),
+                  ),
+                  Expanded(flex: 3, child: Text(Fmt.money(c * d.$2), textAlign: TextAlign.right)),
+                ]),
+              );
+            }),
+            const Divider(),
+            Row(children: [
+              const Text('Total', style: TextStyle(fontWeight: FontWeight.w800)),
+              const Spacer(),
+              Text(Fmt.money(_total), style: const TextStyle(fontWeight: FontWeight.w800)),
+            ]),
+            const SizedBox(height: 12),
+            Row(children: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              const Spacer(),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(context, _json()),
+                style: FilledButton.styleFrom(backgroundColor: AppTheme.primary),
+                icon: const Icon(Icons.check, size: 18),
+                label: Text('Use ${Fmt.money(_total)}'),
               ),
             ]),
           ],

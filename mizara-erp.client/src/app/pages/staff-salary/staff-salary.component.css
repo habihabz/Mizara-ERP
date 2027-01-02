@@ -18,5 +18,10 @@
 .ss-bill-head { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: #5a738e; margin-bottom: 8px; }
 :host ::ng-deep .ss-bill-link { color: #337ab7; cursor: pointer; }
 .ss-release { background: #f7f9f9; border: 1px solid #dfe8e8; border-radius: 4px; padding: 8px 10px; margin: 8px 0 14px; }
+.ss-notes { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.ss-note { width: 72px; }
+.ss-note label { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.ss-note small { color: #73879c; }
+.ss-pay-line { margin: 4px 0 6px; font-size: 13px; color: #2a3f54; }
 .ss-released { background: #eaf6ec; border-color: #b9e0c1; color: #1e7e34; font-weight: 600; line-height: 30px; }
 .slip-head { display: flex; justify-content: space-between; margin-bottom: 14px; }

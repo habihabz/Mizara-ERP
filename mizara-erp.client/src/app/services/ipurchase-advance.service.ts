@@ -62,6 +62,8 @@ export class IPurchaseAdvanceService {
       pa_pot: p.pa_pot || 0,
       pa_return_pot: settle ? (p.pa_return_pot || 0) : 0,
       pa_extra_pots: p.pa_extra_pots ?? '[]',
+      pa_take_denoms: p.pa_take_denoms ?? '[]',
+      pa_return_denoms: p.pa_return_denoms ?? '[]',
       pa_remarks: p.pa_remarks,
       pa_upd_by: user,
       bills: bills.map(b => ({

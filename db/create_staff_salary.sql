@@ -398,6 +398,11 @@ IF COL_LENGTH('dbo.SalaryReleases', 'sr_incentives') IS NULL
     ALTER TABLE dbo.SalaryReleases ADD sr_incentives DECIMAL(18,2) NOT NULL CONSTRAINT DF_SalaryReleases_Incentives DEFAULT (0);
 IF COL_LENGTH('dbo.SalaryReleases', 'sr_bonus') IS NULL
     ALTER TABLE dbo.SalaryReleases ADD sr_bonus DECIMAL(18,2) NOT NULL CONSTRAINT DF_SalaryReleases_Bonus DEFAULT (0);
+-- money book: pot the cash was paid from (NULL = cash box) and the notes handed over JSON [{t,d,c}]
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_pot') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_pot INT NULL;
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_denoms') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_denoms NVARCHAR(MAX) NULL;
+-- incentive / bonus made by releaseSalary from money paid above the net (SalaryReleases.sr_id; removed with the release)
+IF COL_LENGTH('dbo.SalaryAdditions', 'sad_release') IS NULL ALTER TABLE dbo.SalaryAdditions ADD sad_release INT NULL;
 GO
 
 -- 'Y' when the salary of @employee for the month of @date is released (its attendance / advances / purchases are locked).
@@ -482,14 +487,22 @@ BEGIN
            ISNULL(r.sr_purchases, x.purchases) AS ss_purchases, x.purchase_count AS ss_purchase_count,
            ISNULL(r.sr_incentives, x.incentives) AS ss_incentives, ISNULL(r.sr_bonus, x.bonus) AS ss_bonus, x.addition_count AS ss_addition_count,
            ISNULL(r.sr_net, CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2))) AS ss_net,
-           r.sr_id AS ss_release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS ss_paid_date, r.sr_paid_mode AS ss_paid_mode
+           r.sr_id AS ss_release_id, CONVERT(CHAR(10), r.sr_paid_date, 120) AS ss_paid_date, r.sr_paid_mode AS ss_paid_mode,
+           CASE WHEN r.sr_id IS NULL THEN NULL WHEN r.sr_paid_mode = 'Bank' THEN ba.ba_name ELSE mp.mp_name END AS ss_paid_from, r.sr_denoms AS ss_paid_denoms
     FROM dbo.fn_salarySheet(@start, @shop, @employee) x
     LEFT JOIN dbo.SalaryReleases r ON r.sr_employee = x.e_id AND r.sr_month = @start
+    LEFT JOIN dbo.BankAccounts ba ON ba.ba_id = r.sr_account
+    LEFT JOIN dbo.MoneyPots mp ON mp.mp_id = r.sr_pot
     ORDER BY x.e_name;
 END
 GO
 
 -- ─── Release a month's salary: freezes the figures as a payslip and locks the month for that staff member ───
+-- Cash: @pot = money book pot it is paid from (NULL = cash box of the staff member's shop), @denoms = notes handed over
+--   [{t:'N'|'C',d,c}] (cash pots only, must add up to @amount).
+-- @amount = money actually paid (NULL = the net). More than the net: the extra is added as an Incentive or Bonus (@extra_type) of that month
+--   (SalaryAdditions.sad_release, removed again by unreleaseSalary), so net = amount paid. Less than the net is refused.
+-- @net = the net the user saw; refused when the salary has changed since, so a change never turns into an incentive / bonus.
 CREATE OR ALTER PROCEDURE dbo.releaseSalary
     @employee   INT,
     @month      VARCHAR(7),
@@ -497,13 +510,20 @@ CREATE OR ALTER PROCEDURE dbo.releaseSalary
     @account    INT = NULL,
     @paid_date  DATE = NULL,
     @remarks    NVARCHAR(500) = '',
-    @user       INT
+    @user       INT,
+    @pot        INT = NULL,
+    @denoms     NVARCHAR(MAX) = NULL,
+    @amount     DECIMAL(18,2) = NULL,
+    @net        DECIMAL(18,2) = NULL,
+    @extra_type VARCHAR(10) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
     DECLARE @start DATE = TRY_CAST(ISNULL(@month, '') + '-01' AS DATE);
     SET @paid_mode = ISNULL(NULLIF(@paid_mode, ''), 'Cash');
     SET @account = CASE WHEN @paid_mode = 'Bank' THEN NULLIF(@account, 0) ELSE NULL END;
+    SET @pot = CASE WHEN @paid_mode = 'Cash' THEN NULLIF(@pot, 0) ELSE NULL END;
     SET @paid_date = ISNULL(@paid_date, CAST(dbo.GetGulfTime() AS DATE));
 
     IF @start IS NULL BEGIN SELECT 0 AS id, 'Invalid month' AS message; RETURN; END
@@ -517,24 +537,80 @@ BEGIN
                AND a_date BETWEEN @start AND EOMONTH(@start))
     BEGIN SELECT 0 AS id, 'Some attendance days of this month have no end time — fix them first' AS message; RETURN; END
 
-    INSERT INTO dbo.SalaryReleases (sr_employee, sr_month, sr_pay_type, sr_rate, sr_days, sr_hours, sr_gross, sr_advances,
-                                    sr_purchases, sr_incentives, sr_bonus, sr_net, sr_paid_mode, sr_account, sr_paid_date, sr_remarks, sr_released_by)
-    SELECT x.e_id, @start, x.e_pay_type, x.rate, x.days, x.hours, x.gross, x.advances, x.purchases, x.incentives, x.bonus,
-           CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2)), @paid_mode, @account, @paid_date, NULLIF(@remarks, ''), @user
+    DECLARE @now_net DECIMAL(18,2), @shop INT, @extra DECIMAL(18,2), @potType VARCHAR(10);
+    SELECT @now_net = CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2)), @shop = x.e_shop
     FROM dbo.fn_salarySheet(@start, 0, @employee) x;
+    IF @now_net IS NULL BEGIN SELECT 0 AS id, 'Staff member not found for this month' AS message; RETURN; END
+    IF @net IS NOT NULL AND @net <> @now_net
+    BEGIN SELECT 0 AS id, CONCAT('The salary has changed: the net is now ', @now_net, '. Refresh and check it again') AS message; RETURN; END
 
-    IF @@ROWCOUNT = 0 BEGIN SELECT 0 AS id, 'Staff member not found for this month' AS message; RETURN; END
-    SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Salary released' AS message;
+    -- pot the cash comes from: one of the shop's own pots (any shop's when the staff member has no shop)
+    IF @pot IS NOT NULL
+    BEGIN
+        SELECT @potType = mp_type FROM dbo.MoneyPots WHERE mp_id = @pot AND mp_type <> 'Bank' AND (@shop IS NULL OR mp_shop = @shop);
+        IF @potType IS NULL BEGIN SELECT 0 AS id, 'Please choose a money book pot of the staff member''s shop' AS message; RETURN; END
+    END
+
+    SET @amount = ISNULL(@amount, CASE WHEN @now_net > 0 THEN @now_net ELSE 0 END);
+    IF @amount < 0 BEGIN SELECT 0 AS id, 'The amount paid cannot be negative' AS message; RETURN; END
+    IF @now_net < 0 AND @amount > 0
+    BEGIN SELECT 0 AS id, 'The staff member owes the shop this month, so there is nothing to pay' AS message; RETURN; END
+    IF @amount < @now_net
+    BEGIN SELECT 0 AS id, CONCAT('The amount paid (', @amount, ') is less than the net salary (', @now_net, ')') AS message; RETURN; END
+    SET @extra = CASE WHEN @now_net >= 0 THEN @amount - @now_net ELSE 0 END;
+    IF @extra > 0 AND ISNULL(@extra_type, '') NOT IN ('Incentive', 'Bonus')
+    BEGIN SELECT 0 AS id, CONCAT('Choose Incentive or Bonus for the extra ', @extra) AS message; RETURN; END
+
+    -- notes handed over: whole positive counts, one row per note; the total must be the amount paid
+    SET @denoms = CASE WHEN ISJSON(@denoms) = 1 THEN
+        (SELECT j.t, j.d, SUM(j.c) AS c FROM OPENJSON(@denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+         WHERE j.c > 0 AND j.d > 0 AND j.t IN ('N', 'C') GROUP BY j.t, j.d FOR JSON PATH) END;
+    IF @denoms IS NOT NULL
+    BEGIN
+        IF ISNULL(@potType, '') NOT IN ('Cash', 'Change', 'Petty', 'Savings')
+        BEGIN SELECT 0 AS id, 'Notes can be counted only for a cash pot' AS message; RETURN; END
+        DECLARE @notes DECIMAL(18,2) = (SELECT SUM(j.d * j.c) FROM OPENJSON(@denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+        IF @notes <> @amount
+        BEGIN SELECT 0 AS id, CONCAT('The notes (', @notes, ') must add up to the amount paid (', @amount, ')') AS message; RETURN; END
+    END
+    ELSE IF @amount > 0 AND @potType IN ('Cash', 'Change', 'Petty', 'Savings')
+    BEGIN SELECT 0 AS id, 'Please enter the notes paid' AS message; RETURN; END
+
+    DECLARE @id INT, @add INT;
+    BEGIN TRANSACTION;
+    IF @extra > 0
+    BEGIN
+        INSERT INTO dbo.SalaryAdditions (sad_employee, sad_type, sad_date, sad_month, sad_amount, sad_remarks, sad_cre_by)
+        VALUES (@employee, @extra_type, @paid_date, @start, @extra, N'Extra paid with the salary', @user);
+        SET @add = CAST(SCOPE_IDENTITY() AS INT);
+    END
+    INSERT INTO dbo.SalaryReleases (sr_employee, sr_month, sr_pay_type, sr_rate, sr_days, sr_hours, sr_gross, sr_advances,
+                                    sr_purchases, sr_incentives, sr_bonus, sr_net, sr_paid_mode, sr_account, sr_paid_date, sr_remarks, sr_released_by,
+                                    sr_pot, sr_denoms)
+    SELECT x.e_id, @start, x.e_pay_type, x.rate, x.days, x.hours, x.gross, x.advances, x.purchases, x.incentives, x.bonus,
+           CAST(x.gross + x.incentives + x.bonus - x.advances - x.purchases AS DECIMAL(18,2)), @paid_mode, @account, @paid_date, NULLIF(@remarks, ''), @user,
+           @pot, @denoms
+    FROM dbo.fn_salarySheet(@start, 0, @employee) x;
+    SET @id = CAST(SCOPE_IDENTITY() AS INT);
+    IF @add IS NOT NULL UPDATE dbo.SalaryAdditions SET sad_release = @id WHERE sad_id = @add;
+    COMMIT TRANSACTION;
+
+    SELECT @id AS id, CONCAT('Salary released', CASE WHEN @extra > 0 THEN CONCAT(' — extra ', @extra, ' added as ', LOWER(@extra_type)) END) AS message;
 END
 GO
 
--- Undo a release (unlocks the month).
+-- Undo a release (unlocks the month). The incentive / bonus made from extra money paid with it goes too.
 CREATE OR ALTER PROCEDURE dbo.unreleaseSalary @id INT
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
     DELETE FROM dbo.SalaryReleases WHERE sr_id = @id;
-    IF @@ROWCOUNT = 0 SELECT 0 AS id, 'Release not found' AS message;
+    DECLARE @n INT = @@ROWCOUNT;
+    IF @n > 0 DELETE FROM dbo.SalaryAdditions WHERE sad_release = @id;
+    COMMIT TRANSACTION;
+    IF @n = 0 SELECT 0 AS id, 'Release not found' AS message;
     ELSE SELECT @id AS id, 'Release undone — the month can be edited again' AS message;
 END
 GO

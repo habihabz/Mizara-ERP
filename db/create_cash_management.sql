@@ -168,6 +168,8 @@ GO
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_pot INT NULL;
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_extra_pots') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_extra_pots NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_take_denoms') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_take_denoms NVARCHAR(MAX) NULL;
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_denoms') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_denoms NVARCHAR(MAX) NULL;
 GO
 
 IF OBJECT_ID('dbo.PurchaseAdvanceBills', 'U') IS NULL

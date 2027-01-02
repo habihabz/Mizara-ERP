@@ -133,23 +133,26 @@
 
         <!-- Release / payslip -->
         <div class="ss-release ss-released" *ngIf="detailReleased">
-          <i class="fa fa-check-circle"></i> Paid {{ date(detail.ss_paid_date) }} by {{ detail.ss_paid_mode }} — the month is locked.
+          <i class="fa fa-check-circle"></i> Paid {{ date(detail.ss_paid_date) }} by {{ detail.ss_paid_mode }}{{ detail.ss_paid_from ? ' · ' + detail.ss_paid_from : '' }} — the month is locked.
           <span class="float-right">
             <button class="btn btn-info btn-sm" (click)="openSlip(detail.ss_release_id)"><i class="fa fa-file-text-o"></i> Payslip</button>
             <button class="btn btn-outline-danger btn-sm" (click)="unreleaseSalary()"><i class="fa fa-undo"></i> Undo release</button>
           </span>
+          <small class="d-block text-muted" *ngIf="detail.ss_paid_denoms"><i class="fa fa-money"></i> {{ notesLine(detail.ss_paid_denoms) }}</small>
         </div>
         <div class="ss-release" *ngIf="!detailReleased">
           <div class="form-row align-items-end">
             <div class="col-sm-3 form-group mb-1"><label>Paid on</label>
               <input type="date" class="form-control form-control-sm" [(ngModel)]="release.paid_date"></div>
-            <div class="col-sm-2 form-group mb-1"><label>Paid by</label>
-              <select class="form-control form-control-sm" [(ngModel)]="release.paid_mode" (ngModelChange)="onReleaseMode($event)">
-                <option value="Cash">Cash</option><option value="Bank">Bank</option></select></div>
-            <div class="col-sm-3 form-group mb-1" *ngIf="release.paid_mode === 'Bank'"><label>Bank account</label>
-              <select class="form-control form-control-sm" [(ngModel)]="release.account">
-                <option [ngValue]="null">Select</option>
-                <option *ngFor="let b of banks" [ngValue]="b.ba_id">{{ b.ba_name }}</option></select></div>
+            <div class="col-sm-4 form-group mb-1" *ngIf="!nothingToPay"><label>Paid from (money book)</label>
+              <select class="form-control form-control-sm" [(ngModel)]="payFrom">
+                <option value="">Select</option>
+                <optgroup label="Cash">
+                  <option *ngFor="let p of pots" [value]="'P' + p.mp_id">{{ potLabel(p) }}</option></optgroup>
+                <optgroup label="Bank">
+                  <option *ngFor="let b of payBanks" [value]="'B' + b.ba_id">{{ b.ba_name }}</option></optgroup></select></div>
+            <div class="col-sm-2 form-group mb-1" *ngIf="!nothingToPay && payFrom && !payByNotes"><label>Amount paid</label>
+              <input type="number" min="0" step="0.01" class="form-control form-control-sm" [(ngModel)]="payAmount"></div>
             <div class="col form-group mb-1"><label>Remarks</label>
               <input type="text" class="form-control form-control-sm" maxlength="500" [(ngModel)]="release.remarks"></div>
             <div class="col-auto form-group mb-1">
@@ -157,6 +160,20 @@
                 [title]="detail.ss_open_days ? 'Fix the days without end time first' : 'Freeze this salary as a payslip the staff member can see'">
                 <i class="fa" [class.fa-paper-plane]="!releasing" [class.fa-spinner]="releasing" [class.fa-spin]="releasing"></i> Release salary</button></div>
           </div>
+          <div class="ss-notes" *ngIf="!nothingToPay && payByNotes">
+            <div class="ss-note" *ngFor="let n of noteRows">
+              <label>₹{{ n.d }}<span *ngIf="n.t === 'C'"> coin</span></label>
+              <input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="n.c" [class.is-invalid]="tooMany(n)"
+                [attr.aria-label]="n.d + (n.t === 'C' ? ' coin' : ' note') + ' count'">
+              <small [class.text-danger]="tooMany(n)" *ngIf="haveOf(n) !== null">have {{ haveOf(n) }}</small>
+            </div>
+          </div>
+          <div class="ss-pay-line" *ngIf="!nothingToPay && payFrom">
+            Net {{ fmt(detail.ss_net) }} · Paid <b>{{ fmt(amountPaid) }}</b>
+            <span class="text-success" *ngIf="payDiff > 0"> · extra {{ fmt(payDiff) }} — incentive or bonus is asked on release</span>
+            <span class="text-danger" *ngIf="payDiff < 0"> · {{ fmt(-payDiff) }} still to pay</span>
+          </div>
+          <div class="ss-pay-line text-danger" *ngIf="nothingToPay">The staff member owes the shop this month, so there is nothing to pay.</div>
           <small class="text-muted">Releasing freezes these figures as the payslip, shows it to the staff member in the app and locks the month's attendance, advances, purchases, incentives and bonus.</small>
         </div>
 

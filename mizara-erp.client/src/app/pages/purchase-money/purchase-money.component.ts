@@ -25,7 +25,8 @@ import { IShopService } from '../../services/ishop.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { IMoneyBookService } from '../../services/imoney-book.service';
-import { MoneyPot } from '../../models/money-book.model';
+import { MoneyPot, NoteCount, CASH_POT_TYPES } from '../../models/money-book.model';
+import { DENOMINATIONS } from '../../models/daily-cash.model';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 declare var $: any;
 
@@ -280,6 +281,62 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
   addExtra(): void { this.extras.push({ p: null, a: null }); }
   removeExtra(i: number): void { this.extras.splice(i, 1); this.applyCash(); }
 
+  // ─── Count by notes: notes taken out of the main pot / put back in the return pot ──
+  notesFor: 'take' | 'ret' | null = null;
+  noteRows: NoteCount[] = [];
+  potNotes: { mp_id: number; t: string; d: number; c: number }[] = [];
+  get takePotId(): number | undefined { return this.pa.pa_pot || this.cashBoxPot?.mp_id; }
+  get retPotId(): number | undefined { return this.pa.pa_return_pot || this.pa.pa_pot || this.cashBoxPot?.mp_id; }
+  isCashPotId(id: number | null | undefined): boolean {
+    const p = this.pots.find(x => x.mp_id === id);
+    return !!p && CASH_POT_TYPES.includes(p.mp_type);
+  }
+  private parseNotes(json: string | null | undefined): NoteCount[] {
+    let saved: NoteCount[] = [];
+    try { saved = json ? JSON.parse(json) : []; } catch { saved = []; }
+    return DENOMINATIONS.map(x => ({ t: x.t, d: x.d, c: saved.find(s => s.t === x.t && +s.d === x.d)?.c ?? null }));
+  }
+  notesTotalOf(json: string | null | undefined): number { return this.parseNotes(json).reduce((s, r) => s + (r.c || 0) * r.d, 0); }
+  hasNotes(json: string | null | undefined): boolean { return this.parseNotes(json).some(r => (r.c || 0) > 0); }
+  notesLine(json: string | null | undefined): string {
+    return this.parseNotes(json).filter(r => (r.c || 0) > 0).map(r => `${r.d}${r.t === 'C' ? ' coin' : ''} × ${r.c}`).join(' · ');
+  }
+  get noteRowsTotal(): number { return this.noteRows.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
+  startNotes(kind: 'take' | 'ret'): void {
+    if (this.notesFor === kind) { this.notesFor = null; return; }
+    this.notesFor = kind;
+    this.noteRows = this.parseNotes(kind === 'take' ? this.pa.pa_take_denoms : this.pa.pa_return_denoms);
+    this.potNotes = [];
+    if (this.pa.pa_shop) this.imoneyBook.getMoneyNotes(this.pa.pa_shop).subscribe(
+      r => this.potNotes = (r?.rows || []).map((x: any) => ({ mp_id: +x.mp_id, t: x.t, d: +x.d, c: +x.c })),
+      () => this.potNotes = []);
+  }
+  /** Notes the pot holds now (Notes in hand), null when unknown. */
+  haveOf(r: NoteCount): number | null {
+    if (this.notesFor !== 'take' || !this.potNotes.length) return null;
+    const id = this.takePotId;
+    return this.potNotes.filter(n => n.mp_id === id && n.t === r.t && n.d === r.d).reduce((s, n) => s + n.c, 0);
+  }
+  applyNotes(): void {
+    if (this.noteRows.some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) {
+      this.snackBarService.showError('Counts must be whole numbers, not negative'); return;
+    }
+    const out = this.noteRows.filter(r => (r.c || 0) > 0).map(r => ({ t: r.t, d: r.d, c: r.c }));
+    const json = out.length ? JSON.stringify(out) : null;
+    if (this.notesFor === 'take') {
+      this.pa.pa_take_denoms = json;
+      if (out.length) { this.mainCash = this.noteRowsTotal; this.applyCash(); }
+    } else if (this.notesFor === 'ret') {
+      this.pa.pa_return_denoms = json;
+      if (out.length) this.pa.pa_cash_returned = this.noteRowsTotal;
+    }
+    this.notesFor = null;
+  }
+  clearNotes(kind: 'take' | 'ret'): void {
+    if (kind === 'take') this.pa.pa_take_denoms = null; else this.pa.pa_return_denoms = null;
+    if (this.notesFor === kind) this.notesFor = null;
+  }
+
   ngAfterViewInit(): void {
     // Closing the form (Cancel, ×, Esc, click outside): stop autosave; changes stay on this device.
     $('#purchaseMoneyModal').on('hidden.bs.modal', () => {
@@ -447,7 +504,7 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
     return JSON.stringify({
       pa: [p.pa_date, p.pa_shop, p.pa_person, p.pa_purpose, p.pa_cash_taken, p.pa_bank_taken, p.pa_bank_account,
            p.pa_bank_reference, p.pa_settle_date, p.pa_cash_returned, p.pa_bank_returned, p.pa_return_account, p.pa_remarks,
-           p.pa_pot, p.pa_return_pot, p.pa_extra_pots || '[]'],
+           p.pa_pot, p.pa_return_pot, p.pa_extra_pots || '[]', p.pa_take_denoms || null, p.pa_return_denoms || null],
       bills: (data.bills || []).map((b: any) => [b.pab_date, b.pab_supplier_name, b.pab_bill_no, b.pab_bill_amount,
                                                  b.pab_paid_amount, b.pab_details, b.pab_file_path]),
       trip: (data.trip || []).map((e: any) => [e.ex_date, e.ex_category, e.ex_description, e.ex_paid_to, e.ex_amount]),
@@ -758,12 +815,22 @@ export class PurchaseMoneyComponent implements OnInit, AfterViewInit, OnDestroy 
       if (!e.ex_category) return `Expense ${i + 1}: select the category`;
       if (!e.ex_amount || e.ex_amount <= 0) return `Expense ${i + 1}: amount must be greater than zero`;
     }
+    if (this.hasNotes(p.pa_take_denoms)) {
+      if (!this.isCashPotId(this.takePotId)) return 'Notes taken: clear the note count (the money is not from a cash pot)';
+      if (this.notesTotalOf(p.pa_take_denoms) !== (this.mainCash || 0))
+        return `Notes taken add up to ₹ ${this.money(this.notesTotalOf(p.pa_take_denoms))} but the cash taken from ${this.potName(p.pa_pot)} is ₹ ${this.money(this.mainCash || 0)} — count again or clear the notes`;
+    }
     if (this.balance < 0) return `Bills paid + expenses are ₹ ${this.money(-this.balance)} more than the money taken. Increase the money taken.`;
     if (withSettle) {
       if (!p.pa_settle_date) return 'Please enter the settlement date';
       if (p.pa_settle_date < (p.pa_date || '')) return 'Settlement date cannot be before the date taken';
       if (this.unallocated !== 0) return `Allocate the balance of ₹ ${this.money(this.balance)} to cash / bank (₹ ${this.money(this.unallocated)} left)`;
       if ((p.pa_bank_returned || 0) > 0 && !p.pa_return_account) return 'Select the account the balance was returned to';
+      if (this.hasNotes(p.pa_return_denoms)) {
+        if (!this.isCashPotId(this.retPotId)) return 'Notes put back: clear the note count (the balance is not going to a cash pot)';
+        if (this.notesTotalOf(p.pa_return_denoms) !== (p.pa_cash_returned || 0))
+          return `Notes put back add up to ₹ ${this.money(this.notesTotalOf(p.pa_return_denoms))} but the cash returned is ₹ ${this.money(p.pa_cash_returned || 0)} — count again or clear the notes`;
+      }
     }
     return null;
   }

@@ -42,6 +42,8 @@ class PurchaseEntry {
   int? pot;        // money book pot the cash was taken from (null = cash box)
   int? returnPot;  // pot the cash balance went back to (null = the same pot)
   List<PotExtra> extras; // extra cash from other pots — part of cashTaken
+  String? takeDenoms;    // notes taken out of the main pot: JSON [{t, d, c}]
+  String? returnDenoms;  // notes put back in the return pot at settle: JSON [{t, d, c}]
   String remarks;
   String postedYn;
   // list-only totals (from getPurchaseAdvances)
@@ -70,6 +72,8 @@ class PurchaseEntry {
     this.pot,
     this.returnPot,
     List<PotExtra>? extras,
+    this.takeDenoms,
+    this.returnDenoms,
     this.remarks = '',
     this.postedYn = 'N',
     this.billCount = 0,
@@ -112,6 +116,8 @@ class PurchaseEntry {
       pot: optInt(j['pa_pot']),
       returnPot: optInt(j['pa_return_pot']),
       extras: PotExtra.parse(j['pa_extra_pots']),
+      takeDenoms: j['pa_take_denoms']?.toString(),
+      returnDenoms: j['pa_return_denoms']?.toString(),
       remarks: Fmt.str(j['pa_remarks']),
       postedYn: Fmt.str(j['pa_posted_yn']).isEmpty ? 'N' : Fmt.str(j['pa_posted_yn']),
       billCount: Fmt.toInt(j['pa_bill_count']),

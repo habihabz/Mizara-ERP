@@ -70,6 +70,8 @@ export interface SalarySheetRow {
   ss_release_id?: number | null;
   ss_paid_date?: string | null;
   ss_paid_mode?: string | null;
+  ss_paid_from?: string | null;     // money book pot or bank account
+  ss_paid_denoms?: string | null;   // notes handed over: JSON [{t,d,c}]
 }
 
 export class StaffSalaryFilter {
@@ -87,6 +89,11 @@ export interface SalaryReleaseInput {
   account: number | null;
   paid_date: string;        // yyyy-MM-dd
   remarks: string;
+  pot: number | null;       // cash: money book pot
+  denoms: string | null;    // notes handed over: JSON [{t,d,c}] (cash pots)
+  amount: number | null;    // money actually paid; above the net = added as extra_type
+  extra_type: 'Incentive' | 'Bonus' | null;
+  net: number | null;       // net shown to the user (refused when it changed since)
 }
 
 /** Shop geofence for staff self check-in (GPS pin + allowed metres, or the shop internet public IPs). */

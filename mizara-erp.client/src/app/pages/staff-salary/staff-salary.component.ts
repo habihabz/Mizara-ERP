@@ -17,6 +17,9 @@ import { IEmployeeService } from '../../services/iemployee.service';
 import { IShopService } from '../../services/ishop.service';
 import { IBankAccountService } from '../../services/ibank-account.service';
 import { IStaffSalaryService } from '../../services/istaff-salary.service';
+import { IMoneyBookService } from '../../services/imoney-book.service';
+import { MoneyPot, NoteCount, CASH_POT_TYPES } from '../../models/money-book.model';
+import { DENOMINATIONS } from '../../models/daily-cash.model';
 import { QbizoService } from '../../services/qbizo.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
@@ -89,6 +92,13 @@ export class StaffSalaryComponent implements OnInit {
   // release / payslip
   release: SalaryReleaseInput = this.blankRelease();
   releasing = false;
+  /** Paid from: 'P<pot id>' (money book pot) or 'B<bank account id>'. */
+  payFrom = '';
+  pots: MoneyPot[] = [];
+  potNotes: { mp_id: number; t: string; d: number; c: number }[] = [];
+  noteRows: NoteCount[] = [];
+  /** Bank / my own money: amount paid. Cash pots: the notes' total. */
+  payAmount: number | null = null;
   slip: any = null;
   slipAdvances: any[] = [];
   slipPurchases: any[] = [];
@@ -110,6 +120,7 @@ export class StaffSalaryComponent implements OnInit {
     private employeeService: IEmployeeService,
     private shopService: IShopService,
     private bankService: IBankAccountService,
+    private moneyBook: IMoneyBookService,
     public qbizo: QbizoService,
     private snack: SnackBarService,
     private errorLog: IErrorLogService
@@ -245,7 +256,7 @@ export class StaffSalaryComponent implements OnInit {
 
   async openDetail(r: SalarySheetRow) {
     this.detail = r;
-    this.release = this.blankRelease(r);
+    this.startRelease(r);
     this.detailAdvances = [];
     this.detailPurchases = [];
     this.detailAdditions = [];
@@ -389,16 +400,65 @@ export class StaffSalaryComponent implements OnInit {
   // ───────────── release / payslip ─────────────
   private blankRelease(r?: SalarySheetRow): SalaryReleaseInput {
     return { employee: r?.ss_employee || 0, month: r?.ss_month || '', paid_mode: 'Cash', account: null,
-      paid_date: format(new Date(), 'yyyy-MM-dd'), remarks: '' };
+      paid_date: format(new Date(), 'yyyy-MM-dd'), remarks: '', pot: null, denoms: null, amount: null, net: null, extra_type: null };
   }
 
-  /** Bank: start from the default bank account set on the staff member's shop. */
-  onReleaseMode(mode: 'Cash' | 'Bank') {
-    this.release.paid_mode = mode;
-    if (mode === 'Bank' && !this.release.account) {
-      const def = this.shops.find(s => s.s_id === this.detail?.ss_shop)?.s_bank_account;
-      if (def && this.banks.some((b: any) => b.ba_id === def)) this.release.account = def;
-    }
+  /** New release form: the shop's pots and the notes they hold now (every shop's when the staff member has no shop). */
+  private startRelease(r: SalarySheetRow) {
+    this.release = this.blankRelease(r);
+    this.payFrom = '';
+    this.pots = [];
+    this.potNotes = [];
+    this.noteRows = DENOMINATIONS.map(x => ({ t: x.t, d: x.d, c: null }));
+    this.payAmount = +r.ss_net > 0 ? +r.ss_net : 0;
+    if (r.ss_release_id || +r.ss_net < 0) return;
+    const shop = r.ss_shop || 0;
+    const still = () => this.detail?.ss_employee === r.ss_employee;
+    this.moneyBook.getMoneyPots(shop).subscribe(d => {
+      if (!still()) return;
+      this.pots = d.filter(p => p.mp_type !== 'Bank');
+      const box = this.pots.find(p => p.mp_type === 'Cash');
+      if (!this.payFrom && shop && box) this.payFrom = 'P' + box.mp_id;
+    }, e => { this.log('getMoneyPots', e); this.snack.showError('Could not load the money book pots'); });
+    this.moneyBook.getMoneyNotes(shop).subscribe(d => {
+      if (still()) this.potNotes = (d?.rows || []).map((x: any) => ({ mp_id: +x.mp_id, t: x.t, d: +x.d, c: +x.c }));
+    }, e => this.log('getMoneyNotes', e));
+  }
+
+  get payPot(): MoneyPot | undefined { return this.pots.find(p => 'P' + p.mp_id === this.payFrom); }
+  /** Cash pots are paid by counting notes. */
+  get payByNotes(): boolean { return !!this.payPot && CASH_POT_TYPES.includes(this.payPot.mp_type); }
+  get nothingToPay(): boolean { return +(this.detail?.ss_net ?? 0) < 0; }
+  /** The shop's default bank account comes first. */
+  get payBanks(): BankAccount[] {
+    const def = this.shops.find(s => s.s_id === this.detail?.ss_shop)?.s_bank_account;
+    return [...this.banks].sort((a, b) => +(b.ba_id === def) - +(a.ba_id === def));
+  }
+  potLabel(p: MoneyPot): string {
+    return (p.mp_type === 'Owner' ? 'My own money (owner)' : `${p.mp_name} — ₹${this.money(p.mp_balance)}`)
+      + (this.detail?.ss_shop ? '' : ` · ${p.mp_shop_name}`);
+  }
+  get notesTotal(): number { return this.noteRows.reduce((s, r) => s + (r.c || 0) * r.d, 0); }
+  get amountPaid(): number { return this.nothingToPay ? 0 : this.payByNotes ? this.notesTotal : +(this.payAmount || 0); }
+  /** Paid − net: more = added as incentive or bonus (asked on release), less = still to pay. */
+  get payDiff(): number { return Math.round((this.amountPaid - +(this.detail?.ss_net ?? 0)) * 100) / 100; }
+  /** How many of a note the chosen pot holds (money book "Notes in hand"); null = not known. */
+  haveOf(r: NoteCount): number | null {
+    const own = this.potNotes.filter(n => n.mp_id === this.payPot?.mp_id);
+    return own.length ? own.filter(n => n.t === r.t && n.d === r.d).reduce((s, n) => s + n.c, 0) : null;
+  }
+  tooMany(r: NoteCount): boolean { const h = this.haveOf(r); return h !== null && (r.c || 0) > h; }
+  notesLine(json: string | null | undefined): string {
+    try { return (JSON.parse(json || '[]') as NoteCount[]).map(r => `${+r.d}${r.t === 'C' ? ' coin' : ''} × ${r.c}`).join(' · '); } catch { return ''; }
+  }
+
+  private payProblem(): string | null {
+    if (this.nothingToPay) return null;
+    if (!this.payFrom) return 'Please choose where the salary is paid from';
+    if (this.payByNotes && this.noteRows.some(r => (r.c || 0) < 0 || !Number.isInteger(r.c || 0))) return 'Note counts must be whole numbers';
+    if (this.payDiff < 0) return this.payByNotes && !this.notesTotal ? 'Please enter the notes paid'
+      : `${this.payByNotes ? 'The notes' : 'The amount paid'} (₹${this.money(this.amountPaid)}) ${this.payByNotes ? 'are' : 'is'} ₹${this.money(-this.payDiff)} less than the net salary`;
+    return null;
   }
 
   get detailReleased(): boolean { return !!this.detail?.ss_release_id; }
@@ -406,9 +466,27 @@ export class StaffSalaryComponent implements OnInit {
   async releaseSalary() {
     const d = this.detail, r = this.release;
     if (!d) return;
-    if (r.paid_mode === 'Bank' && !r.account) return this.snack.showError('Please select the bank account');
+    const problem = this.payProblem();
+    if (problem) return this.snack.showError(problem);
+    const bank = this.payFrom.startsWith('B');
+    r.paid_mode = bank ? 'Bank' : 'Cash';
+    r.account = bank ? +this.payFrom.substring(1) : null;
+    r.pot = this.payPot?.mp_id ?? null;
+    const notes = this.noteRows.filter(n => (n.c || 0) > 0).map(n => ({ t: n.t, d: n.d, c: n.c }));
+    r.denoms = this.payByNotes && notes.length ? JSON.stringify(notes) : null;
+    r.amount = this.amountPaid;
+    r.net = +d.ss_net;
+    const extra = this.nothingToPay ? 0 : this.payDiff;
+    r.extra_type = null;
+    if (extra > 0) {
+      const ask = await Swal.fire({ title: `₹${this.money(extra)} more than the salary`, icon: 'question',
+        text: `Net ${this.money(d.ss_net)}, paid ${this.money(r.amount)}. Add the extra to incentive or bonus?`,
+        showCancelButton: true, showDenyButton: true, confirmButtonText: 'Incentive', denyButtonText: 'Bonus', denyButtonColor: '#669999' });
+      if (!ask.isConfirmed && !ask.isDenied) return;
+      r.extra_type = ask.isConfirmed ? 'Incentive' : 'Bonus';
+    }
     const ok = await Swal.fire({ title: 'Release this salary?', icon: 'question', showCancelButton: true, confirmButtonText: 'Release',
-      text: `${d.ss_employee_name} — ${this.monthName(d.ss_month)}: net ${this.money(d.ss_net)}. The month is then locked and the staff member can see the payslip.` });
+      text: `${d.ss_employee_name} — ${this.monthName(d.ss_month)}: net ${this.money(d.ss_net)}, paid ${this.money(r.amount)}.${extra > 0 ? ` The extra ${this.money(extra)} is added as ${r.extra_type!.toLowerCase()}.` : ''} The month is then locked and the staff member can see the payslip.` });
     if (!ok.isConfirmed) return;
     this.releasing = true;
     this.api.releaseSalary(r).subscribe(async res => {
@@ -416,7 +494,8 @@ export class StaffSalaryComponent implements OnInit {
       if (res.id > 0) {
         this.snack.showSuccess(res.message);
         await this.load();
-        this.detail = this.sheet.find(x => x.ss_employee === d.ss_employee) || d;
+        const row = this.sheet.find(x => x.ss_employee === d.ss_employee);
+        if (row) await this.openDetail(row); else this.detail = d;
       } else this.snack.showError(res.message);
     }, e => { this.releasing = false; this.saveError('releaseSalary', e); });
   }
@@ -431,8 +510,7 @@ export class StaffSalaryComponent implements OnInit {
       if (res.id > 0) {
         this.snack.showSuccess(res.message);
         await this.load();
-        this.detail = this.sheet.find(x => x.ss_employee === d.ss_employee) || d;
-        this.release = this.blankRelease(this.detail);
+        await this.openDetail(this.sheet.find(x => x.ss_employee === d.ss_employee) || { ...d, ss_release_id: null });
       } else this.snack.showError(res.message);
     }, e => this.saveError('unreleaseSalary', e));
   }
@@ -466,12 +544,14 @@ export class StaffSalaryComponent implements OnInit {
   }
 
   // ───────────── helpers ─────────────
-  private afterSave(r: DbResult, modal?: string) {
+  private async afterSave(r: DbResult, modal?: string) {
     if (r.id > 0) {
       this.snack.showSuccess(r.message);
       if (modal) $(modal).modal('hide');
-      this.load();
-      if (this.detail && $('#ssDetailModal').hasClass('show')) this.openDetail(this.detail);
+      await this.load();
+      // the open staff window shows the new net (and releases with it)
+      const d = this.detail;
+      if (d && $('#ssDetailModal').hasClass('show')) await this.openDetail(this.sheet.find(x => x.ss_employee === d.ss_employee) || d);
     } else this.snack.showError(r.message);
   }
 

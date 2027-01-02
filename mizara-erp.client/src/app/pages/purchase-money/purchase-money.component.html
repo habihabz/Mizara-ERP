@@ -189,6 +189,7 @@
                             <button type="button" class="btn btn-link btn-sm p-0 mt-1" (click)="addExtra()" *ngIf="extraPots.length">
                                 <i class="fa fa-plus"></i> Extra money from another pot</button>
                             <div class="small text-muted" *ngIf="extraTotal > 0">Cash taken in all: ₹ {{ pa.pa_cash_taken | number:'1.2-2' }}</div>
+                            <ng-container *ngIf="isCashPotId(takePotId)" [ngTemplateOutlet]="pmNotes" [ngTemplateOutletContext]="{ kind: 'take', json: pa.pa_take_denoms, amount: mainCash || 0, pot: potName(pa.pa_pot) }"></ng-container>
                         </div>
                         <div class="pm-source">
                             <div class="pm-source-title"><i class="fa fa-university"></i> From Bank account</div>
@@ -384,6 +385,7 @@
                                     <input type="number" min="0" step="0.01" placeholder="0.00" aria-label="Returned to cash"
                                         [(ngModel)]="pa.pa_cash_returned" name="pa_cash_returned">
                                 </div>
+                                <ng-container *ngIf="isCashPotId(retPotId)" [ngTemplateOutlet]="pmNotes" [ngTemplateOutletContext]="{ kind: 'ret', json: pa.pa_return_denoms, amount: pa.pa_cash_returned || 0, pot: potName(pa.pa_return_pot || pa.pa_pot) }"></ng-container>
                                 <select *ngIf="otherCashPots.length && ((pa.pa_cash_returned || 0) > 0 || pa.pa_return_pot)" class="form-control form-control-sm mt-1"
                                     [(ngModel)]="pa.pa_return_pot" name="pa_return_pot" aria-label="Cash returned to">
                                     <option [ngValue]="null">Same as taken from ({{ potName(pa.pa_pot) }})</option>
@@ -559,3 +561,33 @@
         </div>
     </div>
 </div>
+
+<!-- Count by notes: notes taken out of the pot / balance notes put back in the box -->
+<ng-template #pmNotes let-kind="kind" let-json="json" let-amount="amount" let-pot="pot">
+    <div class="pm-notes">
+        <button type="button" class="btn btn-link btn-sm p-0 mt-1" (click)="startNotes(kind)">
+            <i class="fa fa-money"></i> {{ notesFor === kind ? 'Close note count' : (hasNotes(json) ? 'Edit notes' : (kind === 'take' ? 'Count notes taken' : 'Count notes put back')) }}</button>
+        <button type="button" class="btn btn-link btn-sm p-0 mt-1 ml-2 text-danger" *ngIf="hasNotes(json) && notesFor !== kind" (click)="clearNotes(kind)">Clear</button>
+        <div class="pm-notes-line" *ngIf="hasNotes(json) && notesFor !== kind">
+            {{ notesLine(json) }}
+            <span class="text-danger" *ngIf="notesTotalOf(json) !== amount"> · ₹ {{ notesTotalOf(json) | number:'1.0-2' }} ≠ ₹ {{ amount | number:'1.0-2' }}</span>
+        </div>
+        <div class="pm-notes-grid" *ngIf="notesFor === kind">
+            <div class="pm-notes-head">{{ kind === 'take' ? 'Notes out of ' + pot : 'Notes into ' + pot }}</div>
+            <table class="table table-sm mb-1">
+                <thead><tr><th>Note</th><th class="text-right" *ngIf="kind === 'take' && potNotes.length">Have</th><th>Count</th><th class="text-right">₹</th></tr></thead>
+                <tbody>
+                    <tr *ngFor="let r of noteRows; let i = index">
+                        <td>{{ r.d }}<small *ngIf="r.t === 'C'" class="text-muted"> coin</small></td>
+                        <td class="text-right text-muted" *ngIf="kind === 'take' && potNotes.length">{{ haveOf(r) }}</td>
+                        <td><input type="number" min="0" step="1" class="form-control form-control-sm" [(ngModel)]="r.c" [ngModelOptions]="{ standalone: true }"
+                                [class.is-invalid]="kind === 'take' && haveOf(r) !== null && (r.c || 0) > (haveOf(r) || 0)" [attr.aria-label]="r.d + ' count'"></td>
+                        <td class="text-right">{{ ((r.c || 0) * r.d) | number:'1.0-0' }}</td>
+                    </tr>
+                </tbody>
+                <tfoot><tr><th [attr.colspan]="kind === 'take' && potNotes.length ? 3 : 2">Total</th><th class="text-right">{{ noteRowsTotal | number:'1.0-0' }}</th></tr></tfoot>
+            </table>
+            <button type="button" class="btn btn-sm btn-success btn-block" (click)="applyNotes()"><i class="fa fa-check"></i> Use ₹ {{ noteRowsTotal | number:'1.0-0' }}</button>
+        </div>
+    </div>
+</ng-template>

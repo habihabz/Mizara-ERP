@@ -89,6 +89,10 @@ namespace Mizara_Erp.Server.Models
         public int? ss_release_id { get; set; }
         public string? ss_paid_date { get; set; }
         public string? ss_paid_mode { get; set; }
+        /// <summary>Money book pot or bank account it was paid from.</summary>
+        public string? ss_paid_from { get; set; }
+        /// <summary>Notes handed over, JSON [{t, d, c}].</summary>
+        public string? ss_paid_denoms { get; set; }
     }
 
     public class StaffSalaryFilter

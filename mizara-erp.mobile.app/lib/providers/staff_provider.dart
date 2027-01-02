@@ -171,6 +171,9 @@ class SalaryRow {
   final int? releaseId; // set when the month is released (payslip; figures frozen)
   final String paidDate;
   final String paidMode;
+  final String paidFrom; // money book pot or bank account
+  final String paidDenoms; // notes handed over, JSON [{t, d, c}]
+  final int shop; // home shop (0 = none)
 
   const SalaryRow({
     required this.employee,
@@ -195,6 +198,9 @@ class SalaryRow {
     this.releaseId,
     this.paidDate = '',
     this.paidMode = '',
+    this.paidFrom = '',
+    this.paidDenoms = '',
+    this.shop = 0,
   });
 
   factory SalaryRow.fromJson(Map<String, dynamic> j) => SalaryRow(
@@ -220,6 +226,9 @@ class SalaryRow {
         releaseId: Fmt.toInt(j['ss_release_id']) > 0 ? Fmt.toInt(j['ss_release_id']) : null,
         paidDate: Fmt.str(j['ss_paid_date']),
         paidMode: Fmt.str(j['ss_paid_mode']),
+        paidFrom: Fmt.str(j['ss_paid_from']),
+        paidDenoms: Fmt.str(j['ss_paid_denoms']),
+        shop: Fmt.toInt(j['ss_shop']),
       );
 
   bool get released => releaseId != null;
@@ -494,8 +503,10 @@ class StaffProvider extends ChangeNotifier {
   Future<PayslipDetail?> payslip(int id) async => PayslipDetail.fromJson(await _map(ApiConstants.salarySlipEndpoint, id));
 
   /// Supervisor: release a month's salary (freezes it as a payslip and locks the month).
+  /// Cash: [pot] = money book pot, [denoms] = notes handed over. [amount] above the [net] is added as [extraType] (Incentive / Bonus).
   Future<SaveResult> releaseSalary(
-          {required int employee, required DateTime month, required String mode, int? account, required DateTime paidDate, String remarks = ''}) =>
+          {required int employee, required DateTime month, required String mode, int? account, required DateTime paidDate, String remarks = '',
+          int? pot, String? denoms, required double amount, required double net, String? extraType}) =>
       _write(ApiConstants.releaseSalaryEndpoint, {
         'employee': employee,
         'month': monthKey(month),
@@ -503,6 +514,11 @@ class StaffProvider extends ChangeNotifier {
         'account': mode == 'Bank' ? account : null,
         'paid_date': Fmt.apiDate(paidDate),
         'remarks': remarks,
+        'pot': mode == 'Cash' ? pot : null,
+        'denoms': denoms,
+        'amount': amount,
+        'net': net,
+        'extra_type': extraType,
       });
 
   Future<SaveResult> unreleaseSalary(int id) => _write(ApiConstants.unreleaseSalaryEndpoint, id);

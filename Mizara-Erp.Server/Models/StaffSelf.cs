@@ -33,6 +33,16 @@ namespace Mizara_Erp.Server.Models
         public int? account { get; set; }
         public DateTime? paid_date { get; set; }
         public string? remarks { get; set; }
+        /// <summary>Cash: money book pot it is paid from (null = cash box of the staff member's shop).</summary>
+        public int? pot { get; set; }
+        /// <summary>Notes handed over, JSON [{t, d, c}] (cash pots).</summary>
+        public string? denoms { get; set; }
+        /// <summary>Money actually paid (null = the net); anything above the net is added as extra_type.</summary>
+        public decimal? amount { get; set; }
+        /// <summary>Incentive or Bonus: what the money above the net is added as.</summary>
+        public string? extra_type { get; set; }
+        /// <summary>The net the user saw; refused when it has changed since.</summary>
+        public decimal? net { get; set; }
     }
 
     public class ShopLocation

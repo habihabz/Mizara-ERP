@@ -89,10 +89,14 @@ IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_pot') IS NULL ALTER TABLE dbo.Purchase
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_pot') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_pot INT NULL;       -- pot the cash balance went back to (NULL = same pot)
 IF COL_LENGTH('dbo.Shops', 's_collection_account') IS NULL ALTER TABLE dbo.Shops ADD s_collection_account INT NULL;   -- daily collection account: card / UPI sales are received here (Daily Cash default)
 IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_extra_pots') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_extra_pots NVARCHAR(MAX) NULL;  -- extra cash taken from other pots: JSON [{p: pot, a: amount}], part of pa_cash_taken
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_take_denoms') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_take_denoms NVARCHAR(MAX) NULL;      -- notes taken out of the main pot: JSON [{t,d,c}], total = main pot cash
+IF COL_LENGTH('dbo.PurchaseAdvances', 'pa_return_denoms') IS NULL ALTER TABLE dbo.PurchaseAdvances ADD pa_return_denoms NVARCHAR(MAX) NULL;  -- notes put back in the return pot at settle: JSON [{t,d,c}], total = pa_cash_returned
 IF COL_LENGTH('dbo.MoneyEntries', 'me_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_denoms NVARCHAR(MAX) NULL;            -- notes counted for the entry amount: JSON [{t,d,c}] (out of the from pot; into the to pot when me_to_denoms is NULL)
 IF COL_LENGTH('dbo.DailyCash', 'dc_savings_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_savings_denoms NVARCHAR(MAX) NULL;   -- notes moved to savings at day close (JSON [{t,d,c}])
 IF COL_LENGTH('dbo.DailyCash', 'dc_deposit_denoms') IS NULL ALTER TABLE dbo.DailyCash ADD dc_deposit_denoms NVARCHAR(MAX) NULL;   -- notes deposited to the bank at day close
 IF COL_LENGTH('dbo.MoneyEntries', 'me_to_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_to_denoms NVARCHAR(MAX) NULL;      -- transfer that changes notes: notes put into the to pot (same total)
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_pot') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_pot INT NULL;                       -- pot the salary was paid from in cash (NULL = cash box of the employee's shop)
+IF COL_LENGTH('dbo.SalaryReleases', 'sr_denoms') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_denoms NVARCHAR(MAX) NULL;        -- notes handed over: JSON [{t,d,c}], total = sr_net
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_bank') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_bank DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherBank DEFAULT (0);
@@ -406,7 +410,7 @@ RETURN
                ISNULL(NULLIF(y.spm_reference, N''), CONCAT(N'Supplier payment #', y.spm_id)), 0, y.spm_amount, 'SupplierPayment', y.spm_id
         FROM dbo.SupplierPayments y WHERE p.mp_type = 'Cash' AND y.spm_shop = p.mp_shop AND y.spm_payment_mode = 'Cash'
 
-        -- Cash box: salary advances and salary paid in cash (employee's home shop)
+        -- Cash box: salary advances in cash (employee's home shop); salary paid in cash from sr_pot (NULL = cash box; Owner: owed more)
         UNION ALL
         SELECT a.sa_date, 8, N'Salary advance', CONCAT(N'Advance to ', e.e_name, ISNULL(N' - ' + NULLIF(a.sa_remarks, N''), N'')),
                CONCAT(N'Advance #', a.sa_id), 0, a.sa_amount, 'Salary', a.sa_id
@@ -414,9 +418,12 @@ RETURN
         WHERE p.mp_type = 'Cash' AND e.e_shop = p.mp_shop AND a.sa_payment_mode = 'Cash'
         UNION ALL
         SELECT r.sr_paid_date, 8, N'Salary', CONCAT(N'Salary ', FORMAT(r.sr_month, 'MMM yyyy'), N' - ', e.e_name),
-               CONCAT(N'Salary #', r.sr_id), 0, r.sr_net, 'Salary', r.sr_id
+               CONCAT(N'Salary #', r.sr_id),
+               CASE WHEN p.mp_type = 'Owner' THEN r.sr_net ELSE 0 END,
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE r.sr_net END, 'Salary', r.sr_id
         FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
-        WHERE p.mp_type = 'Cash' AND e.e_shop = p.mp_shop AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0
+        WHERE r.sr_paid_mode = 'Cash' AND r.sr_net > 0
+          AND (r.sr_pot = p.mp_id OR (r.sr_pot IS NULL AND p.mp_type = 'Cash' AND e.e_shop = p.mp_shop))
 
         -- Money entries (bank pots get theirs through fn_bankMovements)
         UNION ALL
@@ -451,7 +458,8 @@ BEGIN
         - ISNULL((SELECT SUM(a.sa_amount) FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
                   WHERE e.e_shop = @shop AND a.sa_date = @date AND a.sa_payment_mode = 'Cash'), 0)
         - ISNULL((SELECT SUM(r.sr_net) FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
-                  WHERE e.e_shop = @shop AND r.sr_paid_date = @date AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0), 0)
+                  WHERE r.sr_paid_date = @date AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0
+                    AND (r.sr_pot = @pot OR (r.sr_pot IS NULL AND e.e_shop = @shop))), 0)
         + ISNULL((SELECT SUM(me_amount) FROM dbo.MoneyEntries WHERE me_date = @date AND me_to_pot = @pot), 0)
         - ISNULL((SELECT SUM(me_amount) FROM dbo.MoneyEntries WHERE me_date = @date AND me_from_pot = @pot), 0);
 END;
@@ -566,6 +574,63 @@ BEGIN
     UPDATE dbo.PurchaseAdvances SET pa_pot = @pot, pa_return_pot = @return_pot, pa_extra_pots = @extra WHERE pa_id = @pa_id;
     EXEC dbo.recalcDailyCashFor @shop, @date;
     IF @settle IS NOT NULL AND @settle <> @date EXEC dbo.recalcDailyCashFor @shop, @settle;
+    SELECT @pa_id AS id, 'Saved' AS message;
+END;
+GO
+
+-- ─── Purchase money: notes counted when the cash is taken and when the balance is put back ───
+-- @take = notes out of the main pot (pa_pot, NULL = cash box), total = cash taken − extras; @ret = notes into the return pot
+-- (pa_return_pot, else pa_pot, else cash box), total = pa_cash_returned. NULL = keep, '' / '[]' = none.
+-- Kept notes whose total no longer matches the amount (amount changed by an older app) are cleared.
+-- Notes in hand (getMoneyNotes) takes them off / adds them to the pot. Owner's money has no notes.
+CREATE OR ALTER PROCEDURE dbo.setPurchaseAdvanceDenoms
+    @pa_id INT,
+    @take  NVARCHAR(MAX) = NULL,
+    @ret   NVARCHAR(MAX) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @shop INT, @main DECIMAL(14,2), @returned DECIMAL(14,2), @settled BIT, @pot INT, @rpot INT,
+            @old_take NVARCHAR(MAX), @old_ret NVARCHAR(MAX), @msg NVARCHAR(200) = NULL;
+    SELECT @shop = a.pa_shop, @main = t.amount, @returned = a.pa_cash_returned, @settled = CASE WHEN a.pa_status = 'Settled' THEN 1 ELSE 0 END,
+           @pot = ISNULL(a.pa_pot, c.mp_id), @rpot = COALESCE(a.pa_return_pot, a.pa_pot, c.mp_id),
+           @old_take = a.pa_take_denoms, @old_ret = a.pa_return_denoms
+    FROM dbo.PurchaseAdvances a
+    LEFT JOIN dbo.MoneyPots c ON c.mp_shop = a.pa_shop AND c.mp_type = 'Cash'
+    OUTER APPLY (SELECT SUM(x.amount) AS amount FROM dbo.fn_purchaseTakes() x WHERE x.pa_id = a.pa_id AND x.is_extra = 0) t
+    WHERE a.pa_id = @pa_id;
+    IF @shop IS NULL
+    BEGIN SELECT 0 AS id, 'Purchase money not found' AS message; RETURN; END;
+
+    DECLARE @cashPot BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @pot AND mp_type IN ('Cash', 'Change', 'Petty', 'Savings')) THEN 1 ELSE 0 END;
+    DECLARE @cashRet BIT = CASE WHEN EXISTS (SELECT 1 FROM dbo.MoneyPots WHERE mp_id = @rpot AND mp_type IN ('Cash', 'Change', 'Petty', 'Savings')) THEN 1 ELSE 0 END;
+
+    -- normalise: whole positive counts only, one row per note
+    DECLARE @keepTake BIT = CASE WHEN @take IS NULL THEN 1 ELSE 0 END, @keepRet BIT = CASE WHEN @ret IS NULL THEN 1 ELSE 0 END;
+    SET @take = ISNULL(@take, @old_take); SET @ret = ISNULL(@ret, @old_ret);
+    SET @take = CASE WHEN ISJSON(@take) = 1 THEN (SELECT j.t, j.d, SUM(j.c) AS c FROM OPENJSON(@take) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+                                              WHERE j.c > 0 AND j.d > 0 AND j.t IN ('N', 'C') GROUP BY j.t, j.d FOR JSON PATH) END;
+    SET @ret  = CASE WHEN ISJSON(@ret) = 1 THEN (SELECT j.t, j.d, SUM(j.c) AS c FROM OPENJSON(@ret) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+                                             WHERE j.c > 0 AND j.d > 0 AND j.t IN ('N', 'C') GROUP BY j.t, j.d FOR JSON PATH) END;
+    DECLARE @takeTot DECIMAL(14,2) = (SELECT SUM(j.d * j.c) FROM OPENJSON(ISNULL(@take, '[]')) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+    DECLARE @retTot  DECIMAL(14,2) = (SELECT SUM(j.d * j.c) FROM OPENJSON(ISNULL(@ret, '[]')) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+
+    IF @take IS NOT NULL AND (@cashPot = 0 OR @takeTot <> ISNULL(@main, 0))
+    BEGIN
+        IF @keepTake = 0 SET @msg = CASE WHEN @cashPot = 0 THEN 'Notes taken: only for cash pots' ELSE CONCAT('Notes taken (', @takeTot, ') must add up to the cash taken from the pot (', ISNULL(@main, 0), ')') END;
+        SET @take = NULL;
+    END;
+    IF @settled = 0 SET @ret = NULL;   -- not settled yet: nothing put back
+    IF @ret IS NOT NULL AND (@cashRet = 0 OR @retTot <> ISNULL(@returned, 0))
+    BEGIN
+        IF @keepRet = 0 AND @msg IS NULL SET @msg = CASE WHEN @cashRet = 0 THEN 'Notes put back: only for cash pots' ELSE CONCAT('Notes put back (', @retTot, ') must add up to the cash returned (', ISNULL(@returned, 0), ')') END;
+        SET @ret = NULL;
+    END;
+    IF @msg IS NOT NULL
+    BEGIN SELECT 0 AS id, @msg AS message; RETURN; END;
+
+    IF ISNULL(@old_take, N'') <> ISNULL(@take, N'') OR ISNULL(@old_ret, N'') <> ISNULL(@ret, N'')
+        UPDATE dbo.PurchaseAdvances SET pa_take_denoms = @take, pa_return_denoms = @ret WHERE pa_id = @pa_id;
     SELECT @pa_id AS id, 'Saved' AS message;
 END;
 GO
@@ -809,10 +874,11 @@ BEGIN
     DECLARE @start DATE = dbo.fn_moneyBookStart();
     DECLARE @k TABLE (shop INT, d DATE);
     INSERT INTO @k
-    SELECT DISTINCT e.e_shop, x.sr_paid_date
-    FROM (SELECT sr_employee, sr_paid_date FROM inserted UNION SELECT sr_employee, sr_paid_date FROM deleted) x
+    SELECT DISTINCT ISNULL(p.mp_shop, e.e_shop), x.sr_paid_date
+    FROM (SELECT sr_employee, sr_paid_date, sr_pot FROM inserted UNION SELECT sr_employee, sr_paid_date, sr_pot FROM deleted) x
     JOIN dbo.Employees e ON e.e_id = x.sr_employee
-    WHERE e.e_shop IS NOT NULL AND x.sr_paid_date >= @start;
+    LEFT JOIN dbo.MoneyPots p ON p.mp_id = x.sr_pot
+    WHERE ISNULL(p.mp_shop, e.e_shop) IS NOT NULL AND x.sr_paid_date >= @start;
     DECLARE @shop INT, @d DATE;
     DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT shop, d FROM @k;
     OPEN c; FETCH NEXT FROM c INTO @shop, @d;
@@ -1204,7 +1270,32 @@ BEGIN
     JOIN dbo.DailyCash d ON d.dc_shop = p.mp_shop AND d.dc_savings_account IS NULL AND d.dc_savings_source = 'Cash'
                         AND ISJSON(d.dc_savings_denoms) = 1
                         AND (d.dc_date > k.base_date OR (d.dc_date = k.base_date AND k.same_day = 1))
-    CROSS APPLY OPENJSON(d.dc_savings_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
+    CROSS APPLY OPENJSON(d.dc_savings_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    -- Purchase money: notes taken out of the main pot (pa_pot, NULL = cash box)
+    SELECT k.mp_id, j.t, j.d, -j.c
+    FROM @p k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.mp_id
+    JOIN dbo.PurchaseAdvances a ON a.pa_shop = p.mp_shop AND ISJSON(a.pa_take_denoms) = 1
+                               AND (a.pa_pot = k.mp_id OR (a.pa_pot IS NULL AND p.mp_type = 'Cash'))
+                               AND (a.pa_date > k.base_date OR (a.pa_date = k.base_date AND k.same_day = 1))
+    CROSS APPLY OPENJSON(a.pa_take_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    -- Purchase money: balance notes put back at settle (pa_return_pot, else pa_pot, else cash box)
+    SELECT k.mp_id, j.t, j.d, j.c
+    FROM @p k
+    JOIN dbo.MoneyPots p ON p.mp_id = k.mp_id
+    JOIN dbo.PurchaseAdvances a ON a.pa_shop = p.mp_shop AND a.pa_status = 'Settled' AND ISJSON(a.pa_return_denoms) = 1
+                               AND (ISNULL(a.pa_return_pot, a.pa_pot) = k.mp_id OR (ISNULL(a.pa_return_pot, a.pa_pot) IS NULL AND p.mp_type = 'Cash'))
+                               AND (a.pa_settle_date > k.base_date OR (a.pa_settle_date = k.base_date AND k.same_day = 1))
+    CROSS APPLY OPENJSON(a.pa_return_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    -- Salary paid in cash: notes handed over from sr_pot
+    SELECT k.mp_id, j.t, j.d, -j.c
+    FROM @p k
+    JOIN dbo.SalaryReleases r ON r.sr_pot = k.mp_id AND r.sr_paid_mode = 'Cash' AND ISJSON(r.sr_denoms) = 1
+                             AND (r.sr_paid_date > k.base_date OR (r.sr_paid_date = k.base_date AND k.same_day = 1))
+    CROSS APPLY OPENJSON(r.sr_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
 
     SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_sort,
            p.mp_opening_balance + ISNULL(b.net, 0) AS mp_balance,
@@ -1286,11 +1377,11 @@ BEGIN
     JOIN @pl k ON k.pot = CASE WHEN a.sa_payment_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = a.sa_account) ELSE @cash END
     WHERE e.e_shop = @shop AND a.sa_date BETWEEN @from AND @to;
     INSERT INTO @m
-    SELECT 2, N'Salary', N'Payment', k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, r.sr_net,
+    SELECT 2, N'Salary', CASE WHEN k.ptype = 'Owner' THEN N'Journal' ELSE N'Payment' END, k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, r.sr_net,
            CONCAT(FORMAT(r.sr_paid_date, 'dd-MM'), N' salary ', FORMAT(r.sr_month, 'MMM yy'), N' ', e.e_name)
     FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
-    JOIN @pl k ON k.pot = CASE WHEN r.sr_paid_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = r.sr_account) ELSE @cash END
-    WHERE e.e_shop = @shop AND r.sr_paid_date BETWEEN @from AND @to AND r.sr_net > 0;
+    JOIN @pl k ON k.pot = CASE WHEN r.sr_paid_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = r.sr_account) ELSE ISNULL(r.sr_pot, @cash) END
+    WHERE (e.e_shop = @shop OR (r.sr_paid_mode = 'Cash' AND r.sr_pot IS NOT NULL)) AND r.sr_paid_date BETWEEN @from AND @to AND r.sr_net > 0;
 
     -- 3. Contra: cash deposited, savings put aside, transfers between pots
     INSERT INTO @m

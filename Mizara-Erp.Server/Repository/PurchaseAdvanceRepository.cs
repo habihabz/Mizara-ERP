@@ -120,6 +120,16 @@ namespace Mizara_Erp.Server.Repository
                     param("extra", SqlDbType.NVarChar, p.pa_extra_pots)).ToList().FirstOrDefault();
                 if (pots != null && pots.id <= 0) result.message += " — " + pots.message;
             }
+
+            // Notes counted when taken / put back (null = keep; notes that no longer add up to the amount are cleared).
+            if (result.id > 0)
+            {
+                var notes = db.Set<DbResult>().FromSqlRaw("EXEC dbo.setPurchaseAdvanceDenoms @pa_id, @take, @ret",
+                    param("pa_id", SqlDbType.Int, result.id),
+                    param("take", SqlDbType.NVarChar, p.pa_take_denoms),
+                    param("ret", SqlDbType.NVarChar, p.pa_return_denoms)).ToList().FirstOrDefault();
+                if (notes != null && notes.id <= 0) result.message += " — " + notes.message;
+            }
             return result;
         }
 

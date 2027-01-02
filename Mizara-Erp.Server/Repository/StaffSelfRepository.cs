@@ -19,6 +19,9 @@ namespace Mizara_Erp.Server.Repository
         private static SqlParameter dec(string name, decimal? value) =>
             new SqlParameter(name, SqlDbType.Decimal) { Precision = 9, Scale = 6, Value = (object?)value ?? DBNull.Value };
 
+        private static SqlParameter money(string name, decimal? value) =>
+            new SqlParameter(name, SqlDbType.Decimal) { Precision = 18, Scale = 2, Value = (object?)value ?? DBNull.Value };
+
         private static string? month(string? m) =>
             DateTime.TryParseExact((m ?? "").Trim() + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
                 ? d.ToString("yyyy-MM") : null;
@@ -136,7 +139,9 @@ namespace Mizara_Erp.Server.Repository
             one("dbo.releaseSalary", p("employee", SqlDbType.Int, i.employee), p("month", SqlDbType.VarChar, month(i.month) ?? ""),
                 p("paid_mode", SqlDbType.VarChar, i.paid_mode ?? "Cash"), p("account", SqlDbType.Int, i.account),
                 p("paid_date", SqlDbType.Date, i.paid_date?.Date), p("remarks", SqlDbType.NVarChar, i.remarks ?? ""),
-                p("user", SqlDbType.Int, userId(username)));
+                p("user", SqlDbType.Int, userId(username)), p("pot", SqlDbType.Int, i.pot), p("denoms", SqlDbType.NVarChar, i.denoms),
+                money("amount", i.amount), money("net", i.net),
+                p("extra_type", SqlDbType.VarChar, i.extra_type));
 
         public DbResult unreleaseSalary(int id) => one("dbo.unreleaseSalary", p("id", SqlDbType.Int, id));
 

@@ -197,3 +197,10 @@
 .pm-autosave[data-state="local"] { color: #b9770e; }
 .pm-autosave[data-state="saving"] { color: #3a87ad; }
 .pm-autosave-note { color: #c0392b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
+
+/* Count by notes (purchase money taken / put back) */
+.pm-notes-line { font-size: 11.5px; color: #5a6b7b; margin-top: 2px; }
+.pm-notes-grid { margin-top: 6px; background: #fff; border: 1px solid #e3e8ee; border-radius: 6px; padding: 6px; }
+.pm-notes-head { font-size: 11.5px; font-weight: 600; color: #5a6b7b; margin-bottom: 4px; }
+.pm-notes-grid .table td, .pm-notes-grid .table th { padding: 2px 4px; font-size: 12px; vertical-align: middle; }
+.pm-notes-grid input { height: 26px; padding: 2px 4px; max-width: 80px; }
