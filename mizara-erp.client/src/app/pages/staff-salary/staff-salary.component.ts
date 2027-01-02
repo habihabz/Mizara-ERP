@@ -23,6 +23,7 @@ import { DENOMINATIONS } from '../../models/daily-cash.model';
 import { QbizoService } from '../../services/qbizo.service';
 import { SnackBarService } from '../../services/isnackbar.service';
 import { IErrorLogService } from '../../services/ierror.log.service';
+import { advancePayProblem } from '../../directives/advance-pay.component';
 import { ActionRendererComponent } from '../../directives/action.renderer';
 declare var $: any;
 
@@ -218,7 +219,7 @@ export class StaffSalaryComponent implements OnInit {
     { headerName: 'Staff', field: 'sa_employee_name', minWidth: 160, flex: 1 },
     { headerName: 'Amount', field: 'sa_amount', width: 120, cellStyle: { textAlign: 'right', fontWeight: 'bold' }, valueFormatter: p => this.money(p.value) },
     { headerName: 'Paid by', field: 'sa_payment_mode', width: 95 },
-    { headerName: 'Bank account', field: 'sa_account_name', width: 140 },
+    { headerName: 'Paid from', field: 'sa_account_name', width: 140, valueGetter: p => p.data?.sa_account_name || p.data?.sa_pot_name || '' },
     { headerName: 'Remarks', field: 'sa_remarks', minWidth: 150, flex: 1 },
     { headerName: 'Entered by', field: 'sa_cre_by_name', width: 110 },
     ...this.actions(d => this.editAdvance(d), d => this.deleteAdvance(d)),
@@ -286,8 +287,8 @@ export class StaffSalaryComponent implements OnInit {
     const a = this.advance;
     if (!a.sa_employee) return this.snack.showError('Please select a staff member');
     if (!a.sa_date) return this.snack.showError('Please enter the date');
-    if (!(+(a.sa_amount || 0) > 0)) return this.snack.showError('Amount must be more than zero');
-    if (a.sa_payment_mode === 'Bank' && !a.sa_account) return this.snack.showError('Please select the bank account');
+    const problem = advancePayProblem(a);
+    if (problem) return this.snack.showError(problem);
     a.sa_cre_by = this.currentUser.u_id;
     const body = { ...a, sa_month: a.sa_month ? a.sa_month + '-01' : null };
     this.api.createOrUpdateSalaryAdvance(body).subscribe((r: DbResult) => this.afterSave(r, '#ssAdvanceModal'), e => this.saveError('saveAdvance', e));

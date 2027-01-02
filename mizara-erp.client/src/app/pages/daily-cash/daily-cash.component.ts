@@ -28,6 +28,7 @@ import { IStaffSalaryService } from '../../services/istaff-salary.service';
 import { IEmployeeService } from '../../services/iemployee.service';
 import { IBankAccountService } from '../../services/ibank-account.service';
 import { IMasterDataService } from '../../services/imaster.data.service';
+import { advancePayProblem } from '../../directives/advance-pay.component';
 import { IMoneyBookService } from '../../services/imoney-book.service';
 import { QbizoService } from '../../services/qbizo.service';
 declare var $: any;
@@ -332,8 +333,8 @@ export class DailyCashComponent implements OnInit, OnDestroy {
   saveAdvance(): void {
     const a = this.advance;
     if (!a.sa_employee) { this.snackBarService.showError('Select the staff member'); return; }
-    if (!((a.sa_amount || 0) > 0)) { this.snackBarService.showError('Amount must be more than zero'); return; }
-    if (a.sa_payment_mode === 'Bank' && !a.sa_account) { this.snackBarService.showError('Select the bank account'); return; }
+    const problem = advancePayProblem(a);
+    if (problem) { this.snackBarService.showError(problem); return; }
     a.sa_cre_by = this.currentUser.u_id;
     const body = Object.assign(new SalaryAdvance(), a, { sa_month: a.sa_month ? a.sa_month + '-01' : null });
     this.istaffService.createOrUpdateSalaryAdvance(body).subscribe((r: DbResult) => {

@@ -297,6 +297,9 @@ class AdvanceEntry {
   String mode; // Cash / Bank
   int? account;
   String accountName;
+  int? pot; // cash: money book pot (null = cash box)
+  String potName;
+  String? denoms; // notes handed over, JSON [{t, d, c}]; total = amount
   String remarks;
   String createdBy;
 
@@ -310,6 +313,9 @@ class AdvanceEntry {
     this.mode = 'Cash',
     this.account,
     this.accountName = '',
+    this.pot,
+    this.potName = '',
+    this.denoms,
     this.remarks = '',
     this.createdBy = '',
   })  : date = date ?? DateUtils.dateOnly(DateTime.now()),
@@ -325,6 +331,9 @@ class AdvanceEntry {
         mode: Fmt.str(j['sa_payment_mode']).isEmpty ? 'Cash' : Fmt.str(j['sa_payment_mode']),
         account: Fmt.toInt(j['sa_account']) > 0 ? Fmt.toInt(j['sa_account']) : null,
         accountName: Fmt.str(j['sa_account_name']),
+        pot: Fmt.toInt(j['sa_pot']) > 0 ? Fmt.toInt(j['sa_pot']) : null,
+        potName: Fmt.str(j['sa_pot_name']),
+        denoms: Fmt.str(j['sa_denoms']).isEmpty ? null : Fmt.str(j['sa_denoms']),
         remarks: Fmt.str(j['sa_remarks']),
         createdBy: Fmt.str(j['sa_cre_by_name']),
       );
@@ -337,6 +346,8 @@ class AdvanceEntry {
         'sa_amount': amount,
         'sa_payment_mode': mode,
         'sa_account': mode == 'Bank' ? account : null,
+        'sa_pot': mode == 'Cash' ? pot : null,
+        'sa_denoms': mode == 'Cash' ? denoms : null,
         'sa_remarks': remarks.trim(),
         'sa_cre_by': userId,
       };

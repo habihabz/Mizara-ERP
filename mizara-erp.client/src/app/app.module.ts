@@ -26,6 +26,7 @@ import { LoadingInterceptor } from './Interceptor/loading.interceptor';
 // Shared directives / grid renderers
 import { Select2Directive } from './directives/select2.directive';
 import { DateRangeDirective } from './directives/date-range.directive';
+import { AdvancePayComponent } from './directives/advance-pay.component';
 import { MonthPickerComponent } from './directives/month-picker.component';
 import { ActionRendererComponent } from './directives/action.renderer';
 import { ButtonsRendererComponent } from './directives/buttons.renderer';
@@ -131,6 +132,7 @@ const jwtConfig: JwtModuleOptions = {
     Select2Directive,
     DateRangeDirective,
     MonthPickerComponent,
+    AdvancePayComponent,
     ActionRendererComponent,
     ButtonsRendererComponent,
     DistinctFilterComponent,

@@ -41,7 +41,7 @@ namespace Mizara_Erp.Server.Repository
                 param("month", SqlDbType.Date, monthStart(f.month))).ToList();
 
         public DbResult createOrUpdateSalaryAdvance(SalaryAdvance a) =>
-            one("EXEC dbo.createOrUpdateSalaryAdvance @sa_id, @sa_employee, @sa_date, @sa_month, @sa_amount, @sa_payment_mode, @sa_account, @sa_remarks, @user",
+            one("EXEC dbo.createOrUpdateSalaryAdvance @sa_id, @sa_employee, @sa_date, @sa_month, @sa_amount, @sa_payment_mode, @sa_account, @sa_remarks, @user, @sa_pot, @sa_denoms",
                 param("sa_id", SqlDbType.Int, a.sa_id),
                 param("sa_employee", SqlDbType.Int, a.sa_employee),
                 param("sa_date", SqlDbType.Date, a.sa_date.Date),
@@ -50,7 +50,9 @@ namespace Mizara_Erp.Server.Repository
                 param("sa_payment_mode", SqlDbType.VarChar, a.sa_payment_mode ?? "Cash"),
                 param("sa_account", SqlDbType.Int, a.sa_account),
                 param("sa_remarks", SqlDbType.NVarChar, a.sa_remarks ?? ""),
-                param("user", SqlDbType.Int, a.sa_cre_by));
+                param("user", SqlDbType.Int, a.sa_cre_by),
+                param("sa_pot", SqlDbType.Int, a.sa_pot),
+                param("sa_denoms", SqlDbType.NVarChar, a.sa_denoms));
 
         public DbResult deleteSalaryAdvance(int id) =>
             one("EXEC dbo.deleteSalaryAdvance @id", new SqlParameter("id", id));

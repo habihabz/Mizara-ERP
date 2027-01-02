@@ -97,6 +97,8 @@ IF COL_LENGTH('dbo.DailyCash', 'dc_deposit_denoms') IS NULL ALTER TABLE dbo.Dail
 IF COL_LENGTH('dbo.MoneyEntries', 'me_to_denoms') IS NULL ALTER TABLE dbo.MoneyEntries ADD me_to_denoms NVARCHAR(MAX) NULL;      -- transfer that changes notes: notes put into the to pot (same total)
 IF COL_LENGTH('dbo.SalaryReleases', 'sr_pot') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_pot INT NULL;                       -- pot the salary was paid from in cash (NULL = cash box of the employee's shop)
 IF COL_LENGTH('dbo.SalaryReleases', 'sr_denoms') IS NULL ALTER TABLE dbo.SalaryReleases ADD sr_denoms NVARCHAR(MAX) NULL;        -- notes handed over: JSON [{t,d,c}], total = sr_net
+IF COL_LENGTH('dbo.SalaryAdvances', 'sa_pot') IS NULL ALTER TABLE dbo.SalaryAdvances ADD sa_pot INT NULL;                       -- pot a cash advance was paid from (NULL = cash box of the employee's shop)
+IF COL_LENGTH('dbo.SalaryAdvances', 'sa_denoms') IS NULL ALTER TABLE dbo.SalaryAdvances ADD sa_denoms NVARCHAR(MAX) NULL;        -- notes handed over: JSON [{t,d,c}], total = sa_amount
 IF COL_LENGTH('dbo.Expenses', 'ex_pot')         IS NULL ALTER TABLE dbo.Expenses  ADD ex_pot INT NULL;   -- MoneyPots.mp_id when paid from another pot than the cash box
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_cash') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_cash DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherCash DEFAULT (0);
 IF COL_LENGTH('dbo.DailyCash', 'dc_other_bank') IS NULL ALTER TABLE dbo.DailyCash ADD dc_other_bank DECIMAL(14,2) NOT NULL CONSTRAINT DF_DailyCash_OtherBank DEFAULT (0);
@@ -410,12 +412,15 @@ RETURN
                ISNULL(NULLIF(y.spm_reference, N''), CONCAT(N'Supplier payment #', y.spm_id)), 0, y.spm_amount, 'SupplierPayment', y.spm_id
         FROM dbo.SupplierPayments y WHERE p.mp_type = 'Cash' AND y.spm_shop = p.mp_shop AND y.spm_payment_mode = 'Cash'
 
-        -- Cash box: salary advances in cash (employee's home shop); salary paid in cash from sr_pot (NULL = cash box; Owner: owed more)
+        -- Salary advances / salary paid in cash from sa_pot / sr_pot (NULL = cash box of the employee's home shop; Owner: owed more)
         UNION ALL
         SELECT a.sa_date, 8, N'Salary advance', CONCAT(N'Advance to ', e.e_name, ISNULL(N' - ' + NULLIF(a.sa_remarks, N''), N'')),
-               CONCAT(N'Advance #', a.sa_id), 0, a.sa_amount, 'Salary', a.sa_id
+               CONCAT(N'Advance #', a.sa_id),
+               CASE WHEN p.mp_type = 'Owner' THEN a.sa_amount ELSE 0 END,
+               CASE WHEN p.mp_type = 'Owner' THEN 0 ELSE a.sa_amount END, 'Salary', a.sa_id
         FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
-        WHERE p.mp_type = 'Cash' AND e.e_shop = p.mp_shop AND a.sa_payment_mode = 'Cash'
+        WHERE a.sa_payment_mode = 'Cash'
+          AND (a.sa_pot = p.mp_id OR (a.sa_pot IS NULL AND p.mp_type = 'Cash' AND e.e_shop = p.mp_shop))
         UNION ALL
         SELECT r.sr_paid_date, 8, N'Salary', CONCAT(N'Salary ', FORMAT(r.sr_month, 'MMM yyyy'), N' - ', e.e_name),
                CONCAT(N'Salary #', r.sr_id),
@@ -456,7 +461,8 @@ BEGIN
     DECLARE @pot INT = (SELECT mp_id FROM dbo.MoneyPots WHERE mp_shop = @shop AND mp_type = 'Cash');
     RETURN
         - ISNULL((SELECT SUM(a.sa_amount) FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
-                  WHERE e.e_shop = @shop AND a.sa_date = @date AND a.sa_payment_mode = 'Cash'), 0)
+                  WHERE a.sa_date = @date AND a.sa_payment_mode = 'Cash'
+                    AND (a.sa_pot = @pot OR (a.sa_pot IS NULL AND e.e_shop = @shop))), 0)
         - ISNULL((SELECT SUM(r.sr_net) FROM dbo.SalaryReleases r JOIN dbo.Employees e ON e.e_id = r.sr_employee
                   WHERE r.sr_paid_date = @date AND r.sr_paid_mode = 'Cash' AND r.sr_net > 0
                     AND (r.sr_pot = @pot OR (r.sr_pot IS NULL AND e.e_shop = @shop))), 0)
@@ -850,10 +856,11 @@ BEGIN
     DECLARE @start DATE = dbo.fn_moneyBookStart();
     DECLARE @k TABLE (shop INT, d DATE);
     INSERT INTO @k
-    SELECT DISTINCT e.e_shop, x.sa_date
-    FROM (SELECT sa_employee, sa_date FROM inserted UNION SELECT sa_employee, sa_date FROM deleted) x
+    SELECT DISTINCT ISNULL(p.mp_shop, e.e_shop), x.sa_date
+    FROM (SELECT sa_employee, sa_date, sa_pot FROM inserted UNION SELECT sa_employee, sa_date, sa_pot FROM deleted) x
     JOIN dbo.Employees e ON e.e_id = x.sa_employee
-    WHERE e.e_shop IS NOT NULL AND x.sa_date >= @start;
+    LEFT JOIN dbo.MoneyPots p ON p.mp_id = x.sa_pot
+    WHERE ISNULL(p.mp_shop, e.e_shop) IS NOT NULL AND x.sa_date >= @start;
     DECLARE @shop INT, @d DATE;
     DECLARE c CURSOR LOCAL FAST_FORWARD FOR SELECT shop, d FROM @k;
     OPEN c; FETCH NEXT FROM c INTO @shop, @d;
@@ -1295,7 +1302,14 @@ BEGIN
     FROM @p k
     JOIN dbo.SalaryReleases r ON r.sr_pot = k.mp_id AND r.sr_paid_mode = 'Cash' AND ISJSON(r.sr_denoms) = 1
                              AND (r.sr_paid_date > k.base_date OR (r.sr_paid_date = k.base_date AND k.same_day = 1))
-    CROSS APPLY OPENJSON(r.sr_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
+    CROSS APPLY OPENJSON(r.sr_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+    UNION ALL
+    -- Salary advances in cash: notes handed over from sa_pot
+    SELECT k.mp_id, j.t, j.d, -j.c
+    FROM @p k
+    JOIN dbo.SalaryAdvances a ON a.sa_pot = k.mp_id AND a.sa_payment_mode = 'Cash' AND ISJSON(a.sa_denoms) = 1
+                             AND (a.sa_date > k.base_date OR (a.sa_date = k.base_date AND k.same_day = 1))
+    CROSS APPLY OPENJSON(a.sa_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j;
 
     SELECT p.mp_id, p.mp_shop, ISNULL(s.s_name, N'') AS mp_shop_name, p.mp_type, p.mp_name, p.mp_sort,
            p.mp_opening_balance + ISNULL(b.net, 0) AS mp_balance,
@@ -1371,11 +1385,11 @@ BEGIN
 
     -- 2. Salary advances and salary paid (employees of the shop)
     INSERT INTO @m
-    SELECT 2, N'Salary', N'Payment', k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, a.sa_amount,
+    SELECT 2, N'Salary', CASE WHEN k.ptype = 'Owner' THEN N'Journal' ELSE N'Payment' END, k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, a.sa_amount,
            CONCAT(FORMAT(a.sa_date, 'dd-MM'), N' advance ', e.e_name)
     FROM dbo.SalaryAdvances a JOIN dbo.Employees e ON e.e_id = a.sa_employee
-    JOIN @pl k ON k.pot = CASE WHEN a.sa_payment_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = a.sa_account) ELSE @cash END
-    WHERE e.e_shop = @shop AND a.sa_date BETWEEN @from AND @to;
+    JOIN @pl k ON k.pot = CASE WHEN a.sa_payment_mode = 'Bank' THEN (SELECT x.pot FROM @pl x WHERE x.account = a.sa_account) ELSE ISNULL(a.sa_pot, @cash) END
+    WHERE (e.e_shop = @shop OR (a.sa_payment_mode = 'Cash' AND a.sa_pot IS NOT NULL)) AND a.sa_date BETWEEN @from AND @to;
     INSERT INTO @m
     SELECT 2, N'Salary', CASE WHEN k.ptype = 'Owner' THEN N'Journal' ELSE N'Payment' END, k.ledger, @salary, N'Indirect Expenses', k.ledger, k.grp, r.sr_net,
            CONCAT(FORMAT(r.sr_paid_date, 'dd-MM'), N' salary ', FORMAT(r.sr_month, 'MMM yy'), N' ', e.e_name)

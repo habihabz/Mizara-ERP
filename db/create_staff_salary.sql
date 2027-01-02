@@ -85,6 +85,11 @@ BEGIN
 END
 GO
 
+-- money book: pot a cash advance was paid from (NULL = cash box of the staff member's shop) and the notes handed over JSON [{t,d,c}]
+IF COL_LENGTH('dbo.SalaryAdvances', 'sa_pot') IS NULL ALTER TABLE dbo.SalaryAdvances ADD sa_pot INT NULL;
+IF COL_LENGTH('dbo.SalaryAdvances', 'sa_denoms') IS NULL ALTER TABLE dbo.SalaryAdvances ADD sa_denoms NVARCHAR(MAX) NULL;
+GO
+
 -- ─── Salary advances ─────────────────────────────────────────
 -- @month: any date in the salary month (NULL = all); @employee / @shop 0 = all
 CREATE OR ALTER PROCEDURE dbo.getSalaryAdvances
@@ -97,10 +102,11 @@ BEGIN
     DECLARE @m DATE = CASE WHEN @month IS NULL THEN NULL ELSE DATEFROMPARTS(YEAR(@month), MONTH(@month), 1) END;
     SELECT sa.sa_id, sa.sa_employee, e.e_code AS sa_employee_code, e.e_name AS sa_employee_name,
            sa.sa_date, sa.sa_month, sa.sa_amount, sa.sa_payment_mode, sa.sa_account, ba.ba_name AS sa_account_name,
-           sa.sa_remarks, sa.sa_cre_by, u.u_name AS sa_cre_by_name, sa.sa_cre_date
+           sa.sa_remarks, sa.sa_cre_by, u.u_name AS sa_cre_by_name, sa.sa_cre_date, sa.sa_pot, mp.mp_name AS sa_pot_name, sa.sa_denoms
     FROM dbo.SalaryAdvances sa
     INNER JOIN dbo.Employees e ON e.e_id = sa.sa_employee
     LEFT  JOIN dbo.BankAccounts ba ON ba.ba_id = sa.sa_account
+    LEFT  JOIN dbo.MoneyPots mp ON mp.mp_id = sa.sa_pot
     LEFT  JOIN dbo.Users u ON u.u_id = sa.sa_cre_by
     WHERE (@employee = 0 OR sa.sa_employee = @employee)
       AND (@shop = 0 OR e.e_shop = @shop)
@@ -109,6 +115,9 @@ BEGIN
 END
 GO
 
+-- Cash: @sa_pot = money book pot (a pot of the staff member's shop), @sa_denoms = notes handed over (cash pots only), total = @sa_amount.
+-- Notes are needed for a cash pot, except when an older entry without notes is edited and its amount stays the same.
+-- @sa_pot NULL = older app: the saved pot is kept, and the saved notes while the amount is the same.
 CREATE OR ALTER PROCEDURE dbo.createOrUpdateSalaryAdvance
     @sa_id            INT,
     @sa_employee      INT,
@@ -118,7 +127,9 @@ CREATE OR ALTER PROCEDURE dbo.createOrUpdateSalaryAdvance
     @sa_payment_mode  VARCHAR(10) = 'Cash',
     @sa_account       INT = NULL,
     @sa_remarks       NVARCHAR(500) = '',
-    @user             INT
+    @user             INT,
+    @sa_pot           INT = NULL,
+    @sa_denoms        NVARCHAR(MAX) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -140,10 +151,43 @@ BEGIN
        OR EXISTS (SELECT 1 FROM dbo.SalaryAdvances WHERE sa_id = @sa_id AND dbo.fn_salaryReleased(sa_employee, sa_month) = 'Y')
     BEGIN SELECT 0 AS id, 'The salary of that month is already released — undo the release first' AS message; RETURN; END
 
+    DECLARE @shop INT = (SELECT e_shop FROM dbo.Employees WHERE e_id = @sa_employee), @potType VARCHAR(10);
+    SET @sa_pot = NULLIF(@sa_pot, 0);
+    IF @sa_payment_mode = 'Bank'
+        SELECT @sa_pot = NULL, @sa_denoms = NULL;
+    ELSE IF @sa_pot IS NULL
+    BEGIN
+        SET @sa_denoms = NULL;
+        SELECT @sa_pot = a.sa_pot, @sa_denoms = CASE WHEN a.sa_amount = @sa_amount THEN a.sa_denoms END
+        FROM dbo.SalaryAdvances a JOIN dbo.MoneyPots p ON p.mp_id = a.sa_pot
+        WHERE a.sa_id = @sa_id AND a.sa_payment_mode = 'Cash' AND (@shop IS NULL OR p.mp_shop = @shop);
+    END
+    ELSE
+    BEGIN
+        SELECT @potType = mp_type FROM dbo.MoneyPots WHERE mp_id = @sa_pot AND mp_type <> 'Bank' AND (@shop IS NULL OR mp_shop = @shop);
+        IF @potType IS NULL
+        BEGIN SELECT 0 AS id, 'Please choose a money book pot of the staff member''s shop' AS message; RETURN; END
+        -- whole positive counts, one row per note
+        SET @sa_denoms = CASE WHEN ISJSON(@sa_denoms) = 1 THEN
+            (SELECT j.t, j.d, SUM(j.c) AS c FROM OPENJSON(@sa_denoms) WITH (t CHAR(1) '$.t', d DECIMAL(10,2) '$.d', c INT '$.c') j
+             WHERE j.c > 0 AND j.d > 0 AND j.t IN ('N', 'C') GROUP BY j.t, j.d FOR JSON PATH) END;
+        IF @sa_denoms IS NOT NULL
+        BEGIN
+            IF @potType NOT IN ('Cash', 'Change', 'Petty', 'Savings')
+            BEGIN SELECT 0 AS id, 'Notes can be counted only for a cash pot' AS message; RETURN; END
+            DECLARE @notes DECIMAL(18,2) = (SELECT SUM(j.d * j.c) FROM OPENJSON(@sa_denoms) WITH (d DECIMAL(10,2) '$.d', c INT '$.c') j);
+            IF @notes <> @sa_amount
+            BEGIN SELECT 0 AS id, CONCAT('The notes (', @notes, ') must add up to the advance (', @sa_amount, ')') AS message; RETURN; END
+        END
+        ELSE IF @potType IN ('Cash', 'Change', 'Petty', 'Savings')
+             AND NOT EXISTS (SELECT 1 FROM dbo.SalaryAdvances WHERE sa_id = @sa_id AND sa_denoms IS NULL AND sa_payment_mode = 'Cash' AND sa_amount = @sa_amount)
+        BEGIN SELECT 0 AS id, 'Please enter the notes paid' AS message; RETURN; END
+    END
+
     IF ISNULL(@sa_id, 0) = 0
     BEGIN
-        INSERT INTO dbo.SalaryAdvances (sa_employee, sa_date, sa_month, sa_amount, sa_payment_mode, sa_account, sa_remarks, sa_cre_by)
-        VALUES (@sa_employee, @sa_date, @sa_month, @sa_amount, @sa_payment_mode, @sa_account, NULLIF(@sa_remarks, ''), @user);
+        INSERT INTO dbo.SalaryAdvances (sa_employee, sa_date, sa_month, sa_amount, sa_payment_mode, sa_account, sa_remarks, sa_cre_by, sa_pot, sa_denoms)
+        VALUES (@sa_employee, @sa_date, @sa_month, @sa_amount, @sa_payment_mode, @sa_account, NULLIF(@sa_remarks, ''), @user, @sa_pot, @sa_denoms);
         SELECT CAST(SCOPE_IDENTITY() AS INT) AS id, 'Advance saved — deducted from ' + FORMAT(@sa_month, 'MMMM yyyy') + ' salary' AS message;
     END
     ELSE
@@ -153,7 +197,7 @@ BEGIN
         UPDATE dbo.SalaryAdvances
         SET sa_employee = @sa_employee, sa_date = @sa_date, sa_month = @sa_month, sa_amount = @sa_amount,
             sa_payment_mode = @sa_payment_mode, sa_account = @sa_account, sa_remarks = NULLIF(@sa_remarks, ''),
-            sa_upd_by = @user, sa_upd_date = dbo.GetGulfTime()
+            sa_pot = @sa_pot, sa_denoms = @sa_denoms, sa_upd_by = @user, sa_upd_date = dbo.GetGulfTime()
         WHERE sa_id = @sa_id;
         SELECT @sa_id AS id, 'Advance updated — deducted from ' + FORMAT(@sa_month, 'MMMM yyyy') + ' salary' AS message;
     END

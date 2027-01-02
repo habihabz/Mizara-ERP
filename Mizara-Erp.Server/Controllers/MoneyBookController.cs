@@ -46,7 +46,7 @@ namespace Mizara_Erp.Server.Controllers
         public IActionResult getMoneyBookJournal([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyBookJournal(filter), "build the journal");
 
         [HttpPost("getMoneyNotes")]
-        [MobileMenu("money_book", "purchases", "new_purchase", "staff_salary")]
+        [MobileMenu("money_book", "purchases", "new_purchase", "staff_salary", "daily_cash")]
         public IActionResult getMoneyNotes([FromBody] MoneyBookFilter filter) => run(() => imb.getMoneyNotes(filter), "count the notes");
 
         [HttpPost("getMoneyEntry")]

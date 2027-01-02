@@ -109,7 +109,7 @@ class _StaffSalaryDetailScreenState extends State<StaffSalaryDetailScreen> {
                 if (_advances.isEmpty) _none(),
                 ..._advances.map((a) => _line(
                       title: Fmt.money(a.amount),
-                      sub: '${Fmt.day(a.date)} · ${a.mode}${a.accountName.isNotEmpty ? ' · ${a.accountName}' : ''}'
+                      sub: '${Fmt.day(a.date)} · ${a.mode}${a.accountName.isNotEmpty ? ' · ${a.accountName}' : a.potName.isNotEmpty ? ' · ${a.potName}' : ''}'
                           '${a.remarks.isNotEmpty ? '\n${a.remarks}' : ''}',
                       onTap: r.released ? null : () => _after(AdvanceFormScreen.open(context, entry: a)),
                     )),

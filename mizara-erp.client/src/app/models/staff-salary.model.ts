@@ -12,6 +12,9 @@ export class SalaryAdvance {
   sa_remarks: string = '';
   sa_cre_by: number = 0;
   sa_cre_by_name: string = '';
+  sa_pot: number | null = null;        // cash: money book pot (null = cash box)
+  sa_pot_name: string = '';
+  sa_denoms: string | null = null;     // notes handed over: JSON [{t,d,c}]
 }
 
 export class StaffPurchase {

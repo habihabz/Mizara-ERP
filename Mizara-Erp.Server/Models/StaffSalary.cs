@@ -20,6 +20,11 @@ namespace Mizara_Erp.Server.Models
         public int sa_cre_by { get; set; }
         public string? sa_cre_by_name { get; set; }
         public DateTime? sa_cre_date { get; set; }
+        /// <summary>Cash: money book pot it was paid from (null = cash box).</summary>
+        public int? sa_pot { get; set; }
+        public string? sa_pot_name { get; set; }
+        /// <summary>Notes handed over, JSON [{t, d, c}]; total = sa_amount.</summary>
+        public string? sa_denoms { get; set; }
     }
 
     /// <summary>Goods a staff member bought in the shop, linked to the Qbizo till bill; deducted from the salary of stp_month.</summary>

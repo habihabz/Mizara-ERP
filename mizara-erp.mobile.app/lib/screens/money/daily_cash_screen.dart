@@ -411,7 +411,7 @@ class _DailyCashScreenState extends State<DailyCashScreen> {
                 _entryCard(
                   'Salary advances today', Icons.person_rounded, AppTheme.primary, 'Add',
                   () => _afterForm(AdvanceFormScreen.open(context, month: DateTime.now())),
-                  _advances.map((a) => _entryRow(a.employeeName, a.mode == 'Bank' ? (a.accountName.isEmpty ? 'Bank' : a.accountName) : 'Cash',
+                  _advances.map((a) => _entryRow(a.employeeName, a.mode == 'Bank' ? (a.accountName.isEmpty ? 'Bank' : a.accountName) : (a.potName.isEmpty ? 'Cash' : a.potName),
                       a.amount, () => _afterForm(AdvanceFormScreen.open(context, entry: a)))).toList(),
                   _advances.fold(0.0, (s, a) => s + a.amount),
                   note: _staffNote.isEmpty ? null : _staffNote,

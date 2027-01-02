@@ -7,6 +7,7 @@ import '../../core/utils/format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/purchase_provider.dart';
 import '../../providers/staff_provider.dart';
+import 'advance_pay_field.dart';
 import 'bill_screen.dart';
 
 /// Shared form pieces for the salary advance and staff purchase forms.
@@ -164,7 +165,8 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
         ? AdvanceEntry(employee: widget.employee, month: widget.month ?? DateTime.now())
         : AdvanceEntry(
             id: e.id, employee: e.employee, employeeName: e.employeeName, date: e.date, month: e.month, amount: e.amount,
-            mode: e.mode, account: e.account, accountName: e.accountName, remarks: e.remarks, createdBy: e.createdBy);
+            mode: e.mode, account: e.account, accountName: e.accountName, pot: e.pot, potName: e.potName,
+            denoms: e.denoms, remarks: e.remarks, createdBy: e.createdBy);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<StaffProvider>().loadStaff();
       context.read<PurchaseProvider>().loadLookups();
@@ -175,10 +177,10 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
     String? problem;
     if (_a.employee == 0) {
       problem = 'Please select a staff member';
+    } else if (_a.mode == 'Bank' ? _a.account == null : _a.pot == null) {
+      problem = 'Please choose where the advance is paid from';
     } else if (_a.amount <= 0) {
-      problem = 'Amount must be more than zero';
-    } else if (_a.mode == 'Bank' && _a.account == null) {
-      problem = 'Please select the bank account';
+      problem = 'Please enter the notes or the amount paid';
     }
     if (problem != null) return toast(problem, error: true);
     setState(() => _saving = true);
@@ -210,6 +212,7 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
   @override
   Widget build(BuildContext context) {
     final accounts = context.watch<PurchaseProvider>().accounts;
+    final shop = context.watch<StaffProvider>().activeStaff.where((s) => s.id == _a.employee).firstOrNull?.shopId ?? 0;
     return Scaffold(
       appBar: AppBar(
         title: Text(_isNew ? 'Salary Advance' : 'Edit Advance'),
@@ -224,28 +227,13 @@ class _AdvanceFormScreenState extends State<AdvanceFormScreen> with _FormBits {
             staffField(_a.employee, (v) => setState(() => _a.employee = v)),
             dateField('Date given *', _a.date, (d) => setState(() => _a.date = d)),
             monthField(_a.month, (m) => setState(() => _a.month = m)),
-            amountField(_a.amount, (v) => _a.amount = v),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'Cash', label: Text('Cash'), icon: Icon(Icons.payments_outlined)),
-                  ButtonSegment(value: 'Bank', label: Text('Bank'), icon: Icon(Icons.account_balance_outlined)),
-                ],
-                selected: {_a.mode},
-                onSelectionChanged: (s) => setState(() => _a.mode = s.first),
-              ),
-            ),
-            if (_a.mode == 'Bank')
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: DropdownButtonFormField<int>(
-                  initialValue: accounts.any((x) => x.id == _a.account) ? _a.account : null,
-                  isExpanded: true,
-                  decoration: dec('Bank account *'),
-                  items: accounts.map((x) => DropdownMenuItem(value: x.id, child: Text(x.name))).toList(),
-                  onChanged: (v) => setState(() => _a.account = v),
-                ),
+            if (_a.employee > 0)
+              AdvancePayField(
+                key: ValueKey(shop),
+                entry: _a,
+                shop: shop,
+                banks: accounts,
+                onChanged: () => setState(() {}),
               ),
             remarksField(_a.remarks, (v) => _a.remarks = v),
             const SizedBox(height: 4),
