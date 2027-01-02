@@ -231,8 +231,8 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 .dc-empty .btn { margin-top: 6px; }
 
 /* ─── Money inputs ────────────────────────────────────────── */
-.dc-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-.dc-grid3 { display: grid; grid-template-columns: 1.1fr 1fr 1.2fr; gap: 8px; }
+.dc-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.dc-grid3 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px; }
 .dc-money label { display: block; font-size: 11.5px; color: #73879C; font-weight: 600; margin-bottom: 3px; }
 .m-input {
   display: flex; align-items: center;
@@ -247,6 +247,7 @@ input[type=number].cnt, .m-input input { -moz-appearance: textfield; }
 }
 .m-input input:focus { outline: none; }
 .m-select {
+  max-width: 100%; text-overflow: ellipsis;
   width: 100%; height: 32px; margin-top: 0;
   border: 1px solid #d8dee4; border-radius: 5px; background: #fbfcfd;
   font-size: 12.5px; color: #2A3F54; padding: 0 6px;
