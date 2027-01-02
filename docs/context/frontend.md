@@ -86,6 +86,7 @@ Gentelella shell (dark sidebar `#2A3F54`, teal accents), Bootstrap 4 forms, teal
 | :--- | :--- |
 | Dropdown | `<select appSelect2 id="fltr_<x>" class="form-control" (selectionChanged)="onXChange($event)">` first option `<option value="0">All</option>`; reset `$('#fltr_x').val('0').trigger('change.select2')` |
 | Date range | `appDateRange` directive, or Material `mat-date-range-input` + picker (Cancel/Apply) bound to `FormGroup({start,end})` |
+| Month | `<app-month-picker [(ngModel)]="month" (ngModelChange)="load()">` (`directives/month-picker.component.ts`, `yyyy-MM` string, `inputId`, `small`); never `<input type="month">` (year is hard to pick in Chrome) |
 | On/off | `<mat-slide-toggle>` + `.toggle-text mb-1` caption stating the mode |
 | Search / Clear | `d-flex gap-2`: `btn btn-primary` (`fa fa-search`), `btn btn-outline-secondary` (`fa fa-eraser`) — Clear resets all and re-queries |
 

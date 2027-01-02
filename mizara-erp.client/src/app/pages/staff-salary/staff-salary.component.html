@@ -19,7 +19,7 @@
     <div class="form-row align-items-end">
       <div class="col-sm-3 col-md-2 form-group mb-2">
         <label>Salary month</label>
-        <input type="month" class="form-control form-control-sm" [(ngModel)]="filter.month" (change)="load()">
+        <app-month-picker [small]="true" [(ngModel)]="filter.month" (ngModelChange)="load()"></app-month-picker>
       </div>
       <div class="col-sm-3 col-md-2 form-group mb-2">
         <label>Shop</label>
@@ -213,7 +213,7 @@
           <div class="col form-group"><label>Date <span class="req">*</span></label>
             <input type="date" class="form-control" [(ngModel)]="advance.sa_date"></div>
           <div class="col form-group"><label>Deduct from salary of</label>
-            <input type="month" class="form-control" [(ngModel)]="advance.sa_month"></div>
+            <app-month-picker [(ngModel)]="advance.sa_month"></app-month-picker></div>
         </div>
         <div class="form-row">
           <div class="col form-group"><label>Amount <span class="req">*</span></label>
@@ -261,7 +261,7 @@
           <div class="col form-group"><label>Date <span class="req">*</span></label>
             <input type="date" class="form-control" [(ngModel)]="addition.sad_date"></div>
           <div class="col form-group"><label>Add to salary of</label>
-            <input type="month" class="form-control" [(ngModel)]="addition.sad_month"></div>
+            <app-month-picker [(ngModel)]="addition.sad_month"></app-month-picker></div>
         </div>
         <div class="form-group"><label>Amount <span class="req">*</span></label>
           <input type="number" class="form-control" min="0" step="0.01" [(ngModel)]="addition.sad_amount"></div>
@@ -309,7 +309,7 @@
           <div class="col form-group"><label>Date <span class="req">*</span></label>
             <input type="date" class="form-control" [(ngModel)]="purchase.stp_date"></div>
           <div class="col form-group"><label>Deduct from salary of</label>
-            <input type="month" class="form-control" [(ngModel)]="purchase.stp_month"></div>
+            <app-month-picker [(ngModel)]="purchase.stp_month"></app-month-picker></div>
         </div>
         <div class="form-group"><label>Amount to deduct <span class="req">*</span></label>
           <input type="number" class="form-control" min="0" step="0.01" [(ngModel)]="purchase.stp_amount"></div>

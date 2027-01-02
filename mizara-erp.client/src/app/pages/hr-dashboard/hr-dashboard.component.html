@@ -20,7 +20,7 @@
         </div>
         <div class="col-md-2">
           <label for="hdMonth">Month</label>
-          <input id="hdMonth" type="month" class="form-control" [(ngModel)]="month" (change)="load()">
+          <app-month-picker inputId="hdMonth" [(ngModel)]="month" (ngModelChange)="load()"></app-month-picker>
         </div>
         <div class="col-md-2">
           <label for="hdMonths">Trend</label>

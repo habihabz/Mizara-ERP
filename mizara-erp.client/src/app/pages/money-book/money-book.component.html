@@ -110,7 +110,7 @@
             <div class="row mb-2 align-items-end">
                 <div class="col-md-3 col-sm-6">
                     <label for="mbMonth">Month</label>
-                    <input type="month" id="mbMonth" class="form-control" [(ngModel)]="month" (change)="loadJournal()">
+                    <app-month-picker inputId="mbMonth" [(ngModel)]="month" (ngModelChange)="loadJournal()"></app-month-picker>
                 </div>
                 <div class="col-md-9 col-sm-6 text-right">
                     <span class="text-muted mr-3">{{ voucherCount }} vouchers</span>
